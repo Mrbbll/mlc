@@ -1,5 +1,7 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
+import com.mlc.mlc.combat.CombatAttributes;
+import com.mlc.mlc.combat.CombatTypes;
 import java.util.List;
 import java.util.Map;
 
@@ -32,6 +34,19 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
     public static final int ACTIVATION_DELAY_TICKS = 200;
     /** 每次有效暴击增加的眩晕值；满一百点触发眩晕，数值越小越难触发。 */
     public static final double STUN_PER_CRITICAL = 8;
+    /** 按难度设置防御类型与暴击抗性；概率使用零至一的小数。 */
+    public static CombatAttributes.Defender combatAttributes(String difficulty) {
+        return switch (difficulty) {
+            case "normal" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
+            case "hard" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
+            case "hardcore" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
+            case "ex" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
+            case "ins" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
+            case "tm" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
+            case "lu" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
+            default -> throw new IllegalArgumentException("未知圣徒难度：" + difficulty);
+        };
+    }
     public static final List<CameraPoint> INTRO_POINTS = List.of(
             // 示例：new CameraPoint(20, 78, 70, 0, 10, 60),
             //       new CameraPoint(25, 76, 80, 90, 5, 60)

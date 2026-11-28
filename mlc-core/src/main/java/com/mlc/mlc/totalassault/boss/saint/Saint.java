@@ -1,5 +1,6 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
+import com.mlc.mlc.combat.CombatAttributes;
 import com.mlc.mlc.totalassault.boss.AssaultBoss;
 import com.mlc.mlc.totalassault.boss.BossAttributes;
 import com.mlc.mlc.totalassault.boss.BossHandle;
@@ -26,6 +27,7 @@ public final class Saint implements AssaultBoss {
     public record Progress(double ultimate, double stun) {}
     @Override public String id() { return "saint"; }
     @Override public String displayName() { return "圣徒"; }
+    @Override public CombatAttributes.Defender combatAttributes(String difficulty) { return SaintDifficulty.combatAttributes(difficulty); }
     @Override public Set<String> bannedModels() { return Set.of(); }
     @Override public Set<Material> bannedMaterials() { return Set.of(); }
 

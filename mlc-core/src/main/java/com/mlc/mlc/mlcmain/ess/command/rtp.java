@@ -1,6 +1,5 @@
 package com.mlc.mlc.mlcmain.ess.command;
 
-import com.mlc.mlc.mlcmain.lobby.LobbyWorld;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
@@ -41,9 +40,10 @@ public class rtp implements CommandExecutor {
     @Override
     public boolean onCommand(@NotNull CommandSender commandSender, @NotNull Command command, @NotNull String s, @NotNull String @NotNull [] strings) {
         if (commandSender instanceof Player player) {
-            if(player.getWorld().getName().equals(LobbyWorld.lobbyworld.getName())){
-                player.sendMessage(miniMessage.deserialize("<red><b>你不能在这个世界里使用随机传送"));
-                return false;
+            // 只允许服务器的第一个世界（主世界）使用随机传送。
+            if (instance.getServer().getWorlds().isEmpty() || !player.getWorld().equals(instance.getServer().getWorlds().getFirst())) {
+                player.sendMessage(miniMessage.deserialize("<red><b>只能在主世界使用随机传送。"));
+                return true;
             }
             long lastUse = COOL_DOWN_MAP.getOrDefault(player, 0L);
             long remaining = lastUse + COOL_DOWN * 1000L - System.currentTimeMillis();
@@ -64,6 +64,11 @@ public class rtp implements CommandExecutor {
      * 尝试随机传送，遇到岩浆等危险地表则重新选点重试
      */
     private void tryRtp(Player player, Random random, int attemptsLeft) {
+        if (!player.isOnline()) return;
+        if (instance.getServer().getWorlds().isEmpty() || !player.getWorld().equals(instance.getServer().getWorlds().getFirst())) {
+            player.setSendViewDistance(instance.getServer().getViewDistance());
+            return;
+        }
         if (attemptsLeft <= 0) {
             player.setSendViewDistance(instance.getServer().getViewDistance());
             player.sendMessage(Component.text("尝试 " + MAX_ATTEMPTS + " 次后仍无法找到安全位置，请稍后再试"));
@@ -91,6 +96,11 @@ public class rtp implements CommandExecutor {
             // 4. 预加载曼哈顿距离 ≤ 10 的菱形区块，全部加载完再传送
             preloadChunks(world, x >> 4, z >> 4, CHUNK_MANHATTAN_DIST)
                 .thenAccept(v -> {
+                    // 异步加载期间玩家可能进入挑战世界或离线，此时不能继续传送。
+                    if (!player.isOnline() || !player.getWorld().equals(world)) {
+                        if (player.isOnline()) player.setSendViewDistance(instance.getServer().getViewDistance());
+                        return;
+                    }
                     player.teleportAsync(safeLocation, PlayerTeleportEvent.TeleportCause.PLUGIN)
                         .thenAccept(result -> {
                             if (result) {

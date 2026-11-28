@@ -1,6 +1,7 @@
 package com.mlc.mlc.mlcmain.menu.listener;
 
 import com.mlc.mlc.mlcmain.lobby.LobbyWorld;
+import com.mlc.mlc.totalassault.TaText;
 import com.mlc.mlc.mlcmain.menu.Mlcmenu;
 import com.mlc.mlc.mlcmain.menu.BuybackShop;
 import com.mlc.mlc.mlcmain.mlcitem.itemgui.Gui;
@@ -31,6 +32,11 @@ public class menuopenlistener implements Listener {
     public void onopen(PlayerSwapHandItemsEvent event) {
         Player player = event.getPlayer();
         if (player.isSneaking()) {
+            if (player.getWorld().getName().startsWith("ta_")) {
+                event.setCancelled(true);
+                player.sendMessage(TaText.line("<#ffb4a8>总力战出战期间不能打开快捷菜单。"));
+                return;
+            }
             Mlcmenu.open(player);
             event.setCancelled(true);
         }

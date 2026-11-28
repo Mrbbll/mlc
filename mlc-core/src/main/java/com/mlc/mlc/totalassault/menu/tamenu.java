@@ -158,6 +158,10 @@ public final class tamenu {
             AssaultBoss definition = boss.get();
             lore.add("<#aab8b0>Boss：<#ffffff>" + escape(definition.displayName()));
             lore.add("<#aab8b0>最大血量：<#ffffff>" + definition.attributes(difficulty).health());
+            var combat = definition.combatAttributes(difficulty);
+            lore.add("<#aab8b0>防御类型：<#ffffff>" + escape(combat.type().displayName()));
+            lore.add("<#aab8b0>暴击抗性：<#ffffff>" + (combat.criticalResistance() * 100) + "%");
+            lore.add("<#aab8b0>伤害浮动：<#ffffff>±5%");
             List<AssaultBoss.SkillInfo> skills = definition.skillInfo(difficulty);
             if (!skills.isEmpty()) {
                 int page = Math.floorMod(requestedPage, skills.size());

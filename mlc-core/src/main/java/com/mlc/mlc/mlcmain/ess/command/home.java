@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.ess.command;
 
+import com.mlc.mlc.totalassault.TaText;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Location;
@@ -25,6 +26,10 @@ public class home implements CommandExecutor {
     @Override
     public boolean onCommand(@NotNull CommandSender commandSender, @NotNull Command command, @NotNull String s, @NotNull String @NotNull [] strings) {
         Player player = (Player) commandSender;
+        if (player.getWorld().getName().startsWith("ta_")) {
+            player.sendMessage(TaText.line("<#ffb4a8>总力战出战期间不能使用回家指令。"));
+            return true;
+        }
         UUID uuid = player.getUniqueId();
 
         //多参
