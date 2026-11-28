@@ -49,10 +49,11 @@ public class Mlcmenu {
     public static final int SLOT_QUESTION = 23;
     public static final int SLOT_LOBBY = 25;
     public static final int SLOT_SHOP = 28;
+    public static final int SLOT_BUYBACK = 37;
     public static final int SLOT_RECIPE = 30;
     public static final int SLOT_ITEMS = 32;
     public static final int SLOT_CHAT_FORMAT = 34;
-    public static final int SLOT_TOTAL_ASSAULT = 37;
+    public static final int SLOT_TOTAL_ASSAULT = 39;
 
     // 超链接URL
     public static final String MAP_URL = "http://43.248.188.28:19423/";
@@ -169,6 +170,10 @@ public class Mlcmenu {
                 "mlc:crystal_coin",
                 "<!i><#ffff55>» 点击打开建材商店"
         ));
+        menuinv.setItem(SLOT_BUYBACK, createMenuItem(
+                Material.HOPPER, "<!i><#ffaa00>收购商店", null,
+                "<!i><#aaaaaa>出售物品，超过每日额度后按低价收购",
+                "<!i><#ffff55>» 点击打开收购商店"));
         menuinv.setItem(SLOT_ITEMS,createMenuItem(
                 Material.ECHO_SHARD,
                 "<!i><#ffaa00>特殊物品",

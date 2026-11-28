@@ -2,6 +2,7 @@ package com.mlc.mlc.mlcmain.menu.listener;
 
 import com.mlc.mlc.mlcmain.lobby.LobbyWorld;
 import com.mlc.mlc.mlcmain.menu.Mlcmenu;
+import com.mlc.mlc.mlcmain.menu.BuybackShop;
 import com.mlc.mlc.mlcmain.mlcitem.itemgui.Gui;
 import com.mlc.mlc.mlcmain.menu.Tpagui;
 import com.mlc.mlc.mlcmain.menu.RecipeMenu;
@@ -107,6 +108,11 @@ public class menuopenlistener implements Listener {
             case Mlcmenu.SLOT_SHOP:
                 player.closeInventory();
                 player.performCommand("shop");
+                break;
+            case Mlcmenu.SLOT_BUYBACK:
+                Bukkit.getScheduler().runTask(instance, () -> {
+                    if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) BuybackShop.open(player);
+                });
                 break;
             case Mlcmenu.SLOT_RECIPE:
                 Bukkit.getScheduler().runTask(instance, () -> {

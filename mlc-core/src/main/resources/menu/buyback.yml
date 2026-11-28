@@ -1,0 +1,82 @@
+# 每位玩家的每种商品分别计算每日普通价格额度，按服务器本地时间零点重置。
+# 超出额度的部分按 over-limit-price 结算；修改后使用 /mlcreload。
+# MLC 物品示例：type: mlcitem，id: 1（Mlcitems.itemsmap 编号）。
+products:
+  diamond:
+    type: material
+    id: "DIAMOND"
+    price: 50
+    daily-limit: 64
+    over-limit-price: 10
+  veggies_bellpepper_crate:
+    type: craftengine
+    id: "veggiesdelight:bellpepper_crate"
+    price: 9
+    daily-limit: 128
+    over-limit-price: 0.9
+  veggies_broccoli_crate:
+    type: craftengine
+    id: "veggiesdelight:broccoli_crate"
+    price: 9
+    daily-limit: 128
+    over-limit-price: 0.9
+  veggies_cauliflower_crate:
+    type: craftengine
+    id: "veggiesdelight:cauliflower_crate"
+    price: 9
+    daily-limit: 128
+    over-limit-price: 0.9
+  veggies_garlic_crate:
+    type: craftengine
+    id: "veggiesdelight:garlic_crate"
+    price: 9
+    daily-limit: 128
+    over-limit-price: 0.9
+  veggies_sweet_potato_crate:
+    type: craftengine
+    id: "veggiesdelight:sweet_potato_crate"
+    price: 9
+    daily-limit: 128
+    over-limit-price: 0.9
+  veggies_turnip_crate:
+    type: craftengine
+    id: "veggiesdelight:turnip_crate"
+    price: 9
+    daily-limit: 128
+    over-limit-price: 0.9
+  veggies_zucchini_crate:
+    type: craftengine
+    id: "veggiesdelight:zucchini_crate"
+    price: 9
+    daily-limit: 128
+    over-limit-price: 0.9
+  senluo_straw_block:
+    type: craftengine
+    id: "kaleidoscopecookery:straw_block"
+    price: 9
+    daily-limit: 128
+    over-limit-price: 0.9
+  senluo_tomato:
+    type: craftengine
+    id: "kaleidoscopecookery:tomato"
+    price: 1
+    daily-limit: 1280
+    over-limit-price: 0.1
+  senluo_lettuce:
+    type: craftengine
+    id: "kaleidoscopecookery:lettuce"
+    price: 1
+    daily-limit: 1280
+    over-limit-price: 0.1
+  senluo_green_chili:
+    type: craftengine
+    id: "kaleidoscopecookery:green_chili"
+    price: 1
+    daily-limit: 1280
+    over-limit-price: 0.1
+  senluo_red_chili:
+    type: craftengine
+    id: "kaleidoscopecookery:red_chili"
+    price: 1
+    daily-limit: 1280
+    over-limit-price: 0.1

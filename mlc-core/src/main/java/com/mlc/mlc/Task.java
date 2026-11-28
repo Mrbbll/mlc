@@ -34,6 +34,7 @@ import com.mlc.mlc.mlcmain.menu.RecipeMenu;
 import com.mlc.mlc.mlcmain.menu.WalletMenu;
 import com.mlc.mlc.mlcmain.menu.chatformatmenu;
 import com.mlc.mlc.mlcmain.menu.buildershop;
+import com.mlc.mlc.mlcmain.menu.BuybackShop;
 import com.mlc.mlc.mlcmain.menu.commands.menu;
 import com.mlc.mlc.mlcmain.menu.commands.shop;
 import com.mlc.mlc.mlcmain.menu.commands.recipe;
@@ -121,6 +122,7 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(new Opencreates(), instance);
         Bukkit.getPluginManager().registerEvents(new menuopenlistener(), instance);
         Bukkit.getPluginManager().registerEvents(new buildershop(), instance);
+        Bukkit.getPluginManager().registerEvents(new BuybackShop(), instance);
         Bukkit.getPluginManager().registerEvents(new RecipeMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new WalletMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new chatformatmenu(), instance);

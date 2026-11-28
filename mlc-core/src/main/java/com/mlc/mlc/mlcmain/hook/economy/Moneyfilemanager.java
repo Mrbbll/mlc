@@ -68,6 +68,7 @@ public class Moneyfilemanager {
 
             String index = "CREATE INDEX IF NOT EXISTS idx_player_uuid ON money_data (player_uuid)";
             statement.executeUpdate(index);
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS buyback_daily (player_uuid TEXT NOT NULL, product TEXT NOT NULL, day TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (player_uuid, product, day))");
 
             plugin.getLogger().info("\n\n数据库表创建完成\n\n");
         } catch (SQLException e) {
@@ -211,6 +212,60 @@ public class Moneyfilemanager {
         } catch (SQLException e) {
             instance.getLogger().severe("钱包存款失败: " + e.getMessage());
             return false;
+        }
+    }
+
+    public record BuybackResult(int regularAmount, int reducedAmount, double payment) {}
+
+    public static int buybackCount(UUID player, String product, String day) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT amount FROM buyback_daily WHERE player_uuid = ? AND product = ? AND day = ?")) {
+            statement.setString(1, player.toString());
+            statement.setString(2, product);
+            statement.setString(3, day);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next() ? result.getInt(1) : 0;
+            }
+        }
+    }
+
+    /** 余额与每日计数在同一事务中提交；失败时调用方不得移除物品。 */
+    public static BuybackResult buyback(UUID player, String product, String day, int amount,
+                                        int limit, double price, double reducedPrice) throws SQLException {
+        if (amount <= 0 || !hasPlayer(player)) throw new SQLException("无效的出售数量或账户");
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                int previous = 0;
+                try (PreparedStatement select = connection.prepareStatement("SELECT amount FROM buyback_daily WHERE player_uuid = ? AND product = ? AND day = ?")) {
+                    select.setString(1, player.toString()); select.setString(2, product); select.setString(3, day);
+                    try (ResultSet result = select.executeQuery()) { if (result.next()) previous = result.getInt(1); }
+                }
+                int regular = Math.min(amount, Math.max(0, limit - previous));
+                int reduced = amount - regular;
+                double payment = java.math.BigDecimal.valueOf(price).multiply(java.math.BigDecimal.valueOf(regular))
+                        .add(java.math.BigDecimal.valueOf(reducedPrice).multiply(java.math.BigDecimal.valueOf(reduced))).doubleValue();
+                if (!Double.isFinite(payment)) throw new SQLException("出售金额无效");
+                double balance;
+                try (PreparedStatement update = connection.prepareStatement("UPDATE money_data SET money = ROUND(money + ?, 2) WHERE player_uuid = ? AND money <= ? RETURNING money")) {
+                    update.setDouble(1, payment); update.setString(2, player.toString()); update.setDouble(3, Integer.MAX_VALUE - payment);
+                    try (ResultSet result = update.executeQuery()) {
+                        if (!result.next()) throw new SQLException("账户不存在或余额超过上限");
+                        balance = result.getDouble(1);
+                    }
+                }
+                try (PreparedStatement update = connection.prepareStatement("INSERT INTO buyback_daily (player_uuid, product, day, amount) VALUES (?, ?, ?, ?) ON CONFLICT(player_uuid, product, day) DO UPDATE SET amount = excluded.amount")) {
+                    update.setString(1, player.toString()); update.setString(2, product); update.setString(3, day);
+                    update.setInt(4, (int) Math.min((long) limit, (long) previous + amount));
+                    update.executeUpdate();
+                }
+                connection.commit();
+                playermoneyMap.put(player, balance);
+                return new BuybackResult(regular, reduced, payment);
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
+            }
         }
     }
 

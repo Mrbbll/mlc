@@ -5,6 +5,7 @@ import com.mlc.mlc.mlcmain.hook.economy.Moneyfilemanager;
 import com.mlc.mlc.mlcmain.hook.xearomap.XaeroMapHook;
 import com.mlc.mlc.mlcmain.items.itemfunc.balloon.Balloon;
 import com.mlc.mlc.mlcmain.menu.buildershop;
+import com.mlc.mlc.mlcmain.menu.BuybackShop;
 import com.mlc.mlc.mlcmain.menu.WalletMenu;
 import com.mlc.mlc.mlcmain.web.MlcWeb;
 import com.mlc.mlc.totalassault.Totalassault;
@@ -85,6 +86,7 @@ public final class Mlc extends JavaPlugin {
         //初始化静态变量
         instance = this;
         buildershop.initConfig();
+        BuybackShop.initConfig();
         fileConfiguration = instance.getConfig();
         wordsnum = this.getConfig().getInt("words");
         damagetype = new NamespacedKey(this,"damagetype");
@@ -117,6 +119,7 @@ public final class Mlc extends JavaPlugin {
         try {
             Task.task();
             buildershop.reload();
+            BuybackShop.reload();
         } catch (URISyntaxException | NoSuchAlgorithmException | IOException e) {
             throw new RuntimeException(e);
         }
