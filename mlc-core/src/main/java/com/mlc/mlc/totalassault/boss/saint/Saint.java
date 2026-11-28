@@ -102,6 +102,17 @@ public final class Saint implements AssaultBoss {
             tracker = BetterModel.model(MODEL_ID)
                     .orElseThrow(() -> new IllegalStateException("BetterModel 中未找到圣徒模型：" + MODEL_ID))
                     .getOrCreate(BukkitAdapter.adapt(entity));
+            idle();
+        }
+
+        /** 技能结束后恢复待机；兼容模型文件中名称带前导制表符的旧动画。 */
+        void idle() {
+            stop();
+            if (tracker.animate("idle")) currentAnimation = "idle";
+            else if (tracker.animate("\tidle")) currentAnimation = "\tidle";
+            else if (reportedFailures.add("idle")) {
+                Bukkit.getLogger().warning("圣徒待机动画无法播放，请检查 BetterModel 模型中的动画名称：idle");
+            }
         }
 
         /** 新技能会替换上一技能的动画，避免循环动画在技能结束后继续播放。 */

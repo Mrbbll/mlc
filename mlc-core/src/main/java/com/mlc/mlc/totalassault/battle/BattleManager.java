@@ -80,6 +80,8 @@ public final class BattleManager implements Listener {
         int tick;
         int titleTicks;
         boolean attached;
+        int trackingWaitTicks;
+        int nextCameraUpdate;
         Intro(ItemDisplay camera, Location playerSpawn, Saint.Progress progress, List<SaintDifficulty.CameraPoint> points) {
             this.camera = camera; this.playerSpawn = playerSpawn; this.progress = progress; this.points = points;
         }
@@ -133,6 +135,7 @@ public final class BattleManager implements Listener {
             player.setNoDamageTicks(0);
             if (!teleport(player, arena.playerSpawn().location(world))) throw new IllegalStateException("传送失败");
             moved = true;
+            clearEffects(player);
             boss = definition.spawn(arena.bossSpawn().location(world), challenge.difficulty(), challenge.bossHealth());
             Saint.Progress progress = definition.id().equals("saint")
                     ? Datamanager.saintProgress(challenge.id()) : new Saint.Progress(0, 0);
@@ -204,6 +207,7 @@ public final class BattleManager implements Listener {
         clearIntro(player);
         battle.boss().remove();
         cleanInventory(player, battle.identities());
+        clearEffects(player);
         player.setGameMode(battle.originalMode());
         player.setMaximumNoDamageTicks(battle.originalMaximumNoDamageTicks());
         if (move && !player.isDead()) {
@@ -259,8 +263,8 @@ public final class BattleManager implements Listener {
         }
         player.sendMessage(TaText.line("<#b8ffde>入场演出中，按 Shift 跳过。"));
         updateIntroTitle(player, intro);
-        // 等待实体跟踪数据发送给客户端，再绑定旁观目标；过早绑定可能导致客户端仍停在原视角。
-        intro.task = Bukkit.getScheduler().runTaskTimer(plugin, () -> advanceIntro(player, intro), 3L, 1L);
+        // 在任务中等待玩家实际开始跟踪镜头实体，再绑定旁观目标。
+        intro.task = Bukkit.getScheduler().runTaskTimer(plugin, () -> advanceIntro(player, intro), 1L, 1L);
     }
 
     /** 使用平滑插值沿配置点位移动，并对朝向使用最短旋转路径。 */
@@ -272,6 +276,10 @@ public final class BattleManager implements Listener {
         }
         try {
             if (!intro.attached) {
+                if (!intro.camera.isTrackedBy(player)) {
+                    if (++intro.trackingWaitTicks > 100) throw new IllegalStateException("玩家未能加载入场镜头实体");
+                    return;
+                }
                 internalCameraChanges.add(player.getUniqueId());
                 internalTeleports.add(player.getUniqueId());
                 try { player.setSpectatorTarget(intro.camera); }
@@ -287,19 +295,27 @@ public final class BattleManager implements Listener {
             if (intro.titleTicks % SaintDifficulty.INTRO_TITLE_CHARACTER_TICKS == 0) updateIntroTitle(player, intro);
             SaintDifficulty.CameraPoint from = intro.points.get(intro.segment);
             SaintDifficulty.CameraPoint to = intro.points.get(intro.segment + 1);
-            double t = Math.min(1.0, (double) ++intro.tick / from.durationTicks());
-            double smooth = t * t * (3 - 2 * t);
-            float yawDelta = (float) ((((to.yaw() - from.yaw()) % 360) + 540) % 360 - 180);
-            Location next = new Location(intro.camera.getWorld(),
-                    from.x() + (to.x() - from.x()) * smooth,
-                    from.y() + (to.y() - from.y()) * smooth,
-                    from.z() + (to.z() - from.z()) * smooth,
-                    (float) (from.yaw() + yawDelta * smooth),
-                    (float) (from.pitch() + (to.pitch() - from.pitch()) * smooth));
-            if (!intro.camera.teleport(next)) throw new IllegalStateException("镜头实体移动失败");
-            if (t >= 1) {
+            if (intro.tick == intro.nextCameraUpdate) {
+                // 展示实体的传送插值最多支持 59 刻；长镜头分段交由客户端平滑移动。
+                int duration = Math.min(40, from.durationTicks() - intro.tick);
+                double t = (double) (intro.tick + duration) / from.durationTicks();
+                double smooth = t * t * (3 - 2 * t);
+                float yawDelta = (float) ((((to.yaw() - from.yaw()) % 360) + 540) % 360 - 180);
+                Location next = new Location(intro.camera.getWorld(),
+                        from.x() + (to.x() - from.x()) * smooth,
+                        from.y() + (to.y() - from.y()) * smooth,
+                        from.z() + (to.z() - from.z()) * smooth,
+                        (float) (from.yaw() + yawDelta * smooth),
+                        (float) (from.pitch() + (to.pitch() - from.pitch()) * smooth));
+                intro.camera.setTeleportDuration(duration);
+                if (!intro.camera.teleport(next)) throw new IllegalStateException("镜头实体移动失败");
+                intro.nextCameraUpdate = intro.tick + duration;
+            }
+            intro.tick++;
+            if (intro.tick >= from.durationTicks()) {
                 intro.segment++;
                 intro.tick = 0;
+                intro.nextCameraUpdate = 0;
                 if (intro.segment >= intro.points.size() - 1) completeIntro(player, intro);
             }
         } catch (RuntimeException exception) {
@@ -412,11 +428,20 @@ public final class BattleManager implements Listener {
             clearIntro(player);
             battle.boss().remove();
             cleanInventory(player, battle.identities());
+            clearEffects(player);
             player.setGameMode(battle.originalMode());
             player.setMaximumNoDamageTicks(battle.originalMaximumNoDamageTicks());
             if (!player.isDead()) returnToLobby(player);
             player.sendMessage(TaText.line("<#b8ffde>挑战已结束。"));
         } catch (SQLException | RuntimeException exception) { plugin.getLogger().log(Level.SEVERE, "结束过期挑战失败", exception); }
+    }
+
+    /** 出入战斗时移除药水效果，避免大厅与战斗互相携带状态。 */
+    private void clearEffects(Player player) {
+        for (var effect : List.copyOf(player.getActivePotionEffects())) {
+            player.removePotionEffect(effect.getType());
+        }
+        player.setFreezeTicks(0);
     }
 
     /** 逐格移除非入场物品，保留入场物品当前的数量和状态。 */
@@ -494,10 +519,17 @@ public final class BattleManager implements Listener {
             tamenu.open(event.getPlayer());
         }
     }
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onTeleport(PlayerTeleportEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         if (intros.containsKey(id) && event.getCause() == PlayerTeleportEvent.TeleportCause.SPECTATE) return;
+        // 拒绝未经总力战管理器安排的跨世界入场，避免其他传送方式绕过单人限制。
+        if (!internalTeleports.contains(id) && event.getTo().getWorld().getName().startsWith("ta_")
+                && !event.getFrom().getWorld().equals(event.getTo().getWorld())) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(TaText.line("<#ffb4a8>不能通过传送进入总力战场地。"));
+            return;
+        }
         if (!internalTeleports.contains(id) && battles.containsKey(id)) finish(event.getPlayer(), "回退", false);
     }
     @EventHandler
@@ -525,6 +557,8 @@ public final class BattleManager implements Listener {
     public void onDeath(PlayerDeathEvent event) {
         if (!battles.containsKey(event.getEntity().getUniqueId())) return;
         event.setKeepInventory(true);
+        event.setKeepLevel(true);
+        event.setDroppedExp(0);
         event.getDrops().clear();
         finish(event.getEntity(), "保存", false);
     }

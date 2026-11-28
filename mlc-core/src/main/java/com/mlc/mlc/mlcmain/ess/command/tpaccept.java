@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.ess.command;
 
+import com.mlc.mlc.totalassault.TaText;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
@@ -50,6 +51,14 @@ public class tpaccept implements CommandExecutor {
             if (requester == null || !requester.isOnline()) {
                 player.sendMessage(Component.text("请求者已离线！", TextColor.fromHexString("#f73636")));
                 Tpaheremap.remove(playerUUID);
+                return true;
+            }
+
+            // 请求发出后双方可能进入总力战，接受时必须重新检查。
+            if (player.getWorld().getName().startsWith("ta_") || requester.getWorld().getName().startsWith("ta_")) {
+                Tpaheremap.remove(playerUUID);
+                player.sendMessage(TaText.line("<#ffb4a8>总力战出战期间不能使用传送请求。"));
+                requester.sendMessage(TaText.line("<#ffb4a8>传送请求已取消，玩家正在总力战出战。"));
                 return true;
             }
 

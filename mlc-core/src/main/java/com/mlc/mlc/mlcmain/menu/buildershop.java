@@ -40,9 +40,10 @@ public final class buildershop implements Listener {
     private static final int NEXT = 52;
 
     private enum Category {
-        BUILDING("建材", Material.BRICKS, 2, "building-products"),
-        EGGS("刷怪蛋", Material.CREEPER_SPAWN_EGG, 4, "egg-products"),
-        REDSTONE("红石元件", Material.REDSTONE, 6, "redstone-products");
+        BUILDING("建材", Material.BRICKS, 1, "building-products"),
+        EGGS("刷怪蛋", Material.CREEPER_SPAWN_EGG, 3, "egg-products"),
+        REDSTONE("红石元件", Material.REDSTONE, 5, "redstone-products"),
+        MLC_ITEMS("MLC 物品", Material.ECHO_SHARD, 7, "mlc-products");
 
         private final String name;
         private final Material icon;
@@ -104,6 +105,8 @@ public final class buildershop implements Listener {
         for (Category category : Category.values()) {
             ConfigurationSection section = config.getConfigurationSection("builder-shop." + category.configKey);
             if (section == null) {
+                // 旧版配置没有此分类时将其视为空分类；错误的配置类型仍需报告。
+                if (category == Category.MLC_ITEMS && !config.contains("builder-shop." + category.configKey)) continue;
                 instance.getLogger().severe("商店配置缺少 builder-shop." + category.configKey + "，保留原有商品");
                 return false;
             }

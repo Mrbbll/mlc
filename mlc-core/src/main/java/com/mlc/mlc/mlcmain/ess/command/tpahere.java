@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.ess.command;
 
+import com.mlc.mlc.totalassault.TaText;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.TextColor;
@@ -29,6 +30,12 @@ public class tpahere implements CommandExecutor {
         }
         if (player.getUniqueId().equals(target.getUniqueId())) {
             player.sendMessage(Component.text("你不能向自己发送传送请求！",TextColor.fromHexString("#f73636")));
+            return true;
+        }
+
+        // 总力战场地仅允许挑战者本人进入，也不能从出战中召唤或被召唤。
+        if (player.getWorld().getName().startsWith("ta_") || target.getWorld().getName().startsWith("ta_")) {
+            player.sendMessage(TaText.line("<#ffb4a8>总力战出战期间不能使用传送请求。"));
             return true;
         }
 

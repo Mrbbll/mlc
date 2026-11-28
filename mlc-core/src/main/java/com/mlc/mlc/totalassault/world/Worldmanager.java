@@ -17,6 +17,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
+import org.bukkit.GameRules;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.entity.Player;
@@ -67,7 +68,7 @@ public final class Worldmanager {
      * 创建前会检查是否存在同名已加载世界或同名世界目录，
      * 避免误用原来的世界。
      */
-    public static World createWorld(UUID challengeId) {
+    public static World createWorld(UUID challengeId, Filereader.ArenaConfig.Point playerSpawn) {
         if (!Bukkit.isPrimaryThread()) {
             throw new IllegalStateException("创建挑战世界必须在主线程执行");
         }
@@ -105,6 +106,15 @@ public final class Worldmanager {
         if (world == null) {
             throw new IllegalStateException("创建挑战世界失败：" + name);
         }
+
+        // 边界以玩家出生点为中心，大小是边长，而不是半径。
+        world.getWorldBorder().setCenter(playerSpawn.x(), playerSpawn.z());
+        world.getWorldBorder().setSize(500);
+        // 禁止自然生成生物和怪物，不影响插件主动创建 Boss 或后续的小怪。
+        world.setGameRule(GameRules.SPAWN_MOBS, false);
+        world.setGameRule(GameRules.SPAWN_MONSTERS, false);
+        // 挑战世界死亡时保留物品和经验，避免经验球掉落。
+        world.setGameRule(GameRules.KEEP_INVENTORY, true);
 
         return world;
     }

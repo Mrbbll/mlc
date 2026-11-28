@@ -1,6 +1,7 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
 import com.mlc.mlc.totalassault.boss.BossHandle;
+import com.mlc.mlc.totalassault.boss.AssaultBossBar;
 import com.mlc.mlc.totalassault.TaText;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -87,6 +88,7 @@ final class SaintSkills implements BossHandle {
     private final List<Bullet> bullets = new ArrayList<>();
     private Player player;
     private BukkitTask task;
+    private AssaultBossBar bossBar;
     private double ultimate;
     private double stun;
     private long lastTime;
@@ -154,25 +156,30 @@ final class SaintSkills implements BossHandle {
         this.lastTime = System.nanoTime();
         this.activeAt = this.lastTime + SaintDifficulty.ACTIVATION_DELAY_TICKS * 50_000_000L;
         this.nextDialogue = this.activeAt + 20_000_000_000L;
+        // 控制器只在镜头结束或跳过后启动，因此入场镜头期间不会显示进度条。
+        bossBar = new AssaultBossBar(player, "圣徒", entity.getHealth(), maximumHealth, this.stun, this.ultimate);
         task = plugin.getServer().getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
     @Override
     public void onCritical() {
         if (task == null || stunnedUntil > System.nanoTime() || pendingStun) return;
-        stun = Math.min(FULL, stun + 20);
+        stun = Math.min(FULL, stun + SaintDifficulty.STUN_PER_CRITICAL);
         if (stun < FULL) return;
         stun = 0;
         if (current == 3) pendingStun = true;
         else {
             long now = System.nanoTime();
             finishSkill(now);
+            // 眩晕生效时打断蓄力；之后仍按原规则重新累计。
+            ultimate = 0;
             stunnedUntil = now + 5_000_000_000L;
         }
     }
 
     private void tick() {
         if (!entity.isValid() || entity.isDead() || !player.isOnline() || !player.getWorld().equals(entity.getWorld())) return;
+        bossBar.update(entity.getHealth(), maximumHealth, stun, ultimate);
         // 持续朝向玩家；已锁定的范围技能方向仍沿用施法开始时的方向。
         facePlayer();
         long now = System.nanoTime();
@@ -214,7 +221,12 @@ final class SaintSkills implements BossHandle {
                 return;
             }
             finishSkill(now);
-            if (pendingStun) { pendingStun = false; stunnedUntil = now + 5_000_000_000L; }
+            if (pendingStun) {
+                pendingStun = false;
+                // 大招施放期间积满眩晕时，等施放结束才清空充能并触发眩晕。
+                ultimate = 0;
+                stunnedUntil = now + 5_000_000_000L;
+            }
             return;
         }
         if (now < nextSkillAt) return;
@@ -252,7 +264,7 @@ final class SaintSkills implements BossHandle {
             default -> 0;
         };
         if (recoveryTicks > 0) nextSkillAt = Math.max(nextSkillAt, now + recoveryTicks * 50_000_000L);
-        model.stop();
+        model.idle();
         current = -1;
     }
 
@@ -499,6 +511,7 @@ final class SaintSkills implements BossHandle {
     @Override
     public void remove() {
         if (task != null) { task.cancel(); task = null; }
+        if (bossBar != null) { bossBar.remove(); bossBar = null; }
         bullets.forEach(Bullet::remove);
         bullets.clear();
         try { model.close(); } finally { entity.remove(); }

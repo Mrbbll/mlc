@@ -84,7 +84,7 @@ public final class ChallengeCreator implements Listener {
                 Filereader.ArenaConfig arena = Filereader.ArenaConfig.load(plugin);
                 Datamanager.prepareWorld(playerId, worldName, now);
                 registered = true;
-                World world = Worldmanager.createWorld(challengeId);
+                World world = Worldmanager.createWorld(challengeId, arena.playerSpawn());
                 player.sendMessage(TaText.line("<#b8ffde>正在准备挑战世界，请稍候；准备完成后才会消耗挑战票。"));
                 Worldmanager.pasteArenaAsync(plugin, world, arena,
                         () -> finish(playerId, challengeId, difficultyId, worldName),
