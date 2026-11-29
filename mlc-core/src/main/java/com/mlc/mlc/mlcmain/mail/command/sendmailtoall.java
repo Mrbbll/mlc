@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.mail.command;
 
+import com.mlc.mlc.mlcmain.mail.MailService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
@@ -59,9 +60,8 @@ public class sendmailtoall implements CommandExecutor {
         }
         List<String> playernames = new sendmailtoall().findplayernames();
         ItemStack copy = item.clone();
-        sendmail mail = new sendmail();
         for (String playername : playernames) {
-            mail.savetomailgui(copy, playername);
+            MailService.sendItems(Bukkit.getOfflinePlayer(playername).getUniqueId(), List.of(copy), null);
         }
         return playernames.size();
     }

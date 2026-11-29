@@ -142,4 +142,28 @@ CREATE TABLE ta_reward_delivery (
         OR (status = 'DELIVERED' AND delivered_at_ms IS NOT NULL))
 );
 
-PRAGMA user_version = 4;
+-- 总力战虚拟硬币余额。
+CREATE TABLE ta_coin_wallet (
+    player_uuid TEXT PRIMARY KEY,
+    balance INTEGER NOT NULL CHECK (balance >= 0),
+    updated_at_ms INTEGER NOT NULL
+);
+
+-- 总力战商店限购记录；scope_key 为活动 ID、每日日期或 LIFETIME。
+CREATE TABLE ta_shop_purchase (
+    player_uuid TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    scope_key TEXT NOT NULL,
+    count INTEGER NOT NULL CHECK (count >= 0),
+    updated_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (player_uuid, item_id, scope_key)
+);
+
+-- 活动结束排行结算标记，防止重复结算。
+CREATE TABLE ta_activity_settlement (
+    activity_id TEXT PRIMARY KEY REFERENCES ta_activity(id),
+    settled_at_ms INTEGER NOT NULL,
+    player_count INTEGER NOT NULL CHECK (player_count >= 0)
+);
+
+PRAGMA user_version = 5;

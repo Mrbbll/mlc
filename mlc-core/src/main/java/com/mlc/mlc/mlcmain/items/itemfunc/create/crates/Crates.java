@@ -105,8 +105,9 @@ public class Crates {
 
     private static List<Material> materialsEndingWith(String suffix) {
         return Arrays.stream(Material.values())
-                .filter(Material::isItem)
+                .filter(material -> !material.isLegacy())
                 .filter(material -> material.name().endsWith(suffix))
+                .filter(Material::isItem)
                 .toList();
     }
 

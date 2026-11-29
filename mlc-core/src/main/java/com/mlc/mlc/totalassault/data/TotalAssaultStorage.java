@@ -31,6 +31,10 @@ public final class TotalAssaultStorage {
                                long achievedAtMillis, List<HistoryAttempt> attempts) {}
     public record HistoryPage(long total, int limit, int offset, List<HistoryScore> scores) {}
     public record ActivitySummary(String id, String name, String bossId) {}
+    public enum ShopPurchaseStatus { SUCCESS, INSUFFICIENT_COINS, LIMIT_REACHED }
+    public record ShopPurchaseResult(ShopPurchaseStatus status, long balanceAfter, int purchasedCount) {}
+    public enum SweepStatus { SUCCESS, ACTIVITY_INACTIVE, HAS_ACTIVE_CHALLENGE, NOT_CLEARED, NO_TICKETS }
+    public record SweepResult(SweepStatus status, int remainingTickets) {}
 
     /** 返回已登记的活动，包括尚无通关成绩的活动。 */
     synchronized List<ActivitySummary> activities() throws SQLException {
@@ -59,12 +63,26 @@ public final class TotalAssaultStorage {
                 if (version == 1) { migrateSaintProgress(); version = 2; }
                 if (version == 2) { migrateTicketBonus(); version = 3; }
                 if (version == 3) { migrateExtraSlots(); version = 4; }
-                if (version != 4) throw new SQLException("Unsupported total assault database version: " + version);
+                if (version == 4) { migrateRewardAndShop(); version = 5; }
+                if (version != 5) throw new SQLException("Unsupported total assault database version: " + version);
             }
         } catch (SQLException | IOException | RuntimeException e) {
             try { connection.close(); } catch (SQLException close) { e.addSuppressed(close); }
             throw e;
         }
+    }
+
+    /** 扩展总力战硬币、商店限购与排行结算标记表，保留原有全部数据。 */
+    private void migrateRewardAndShop() throws SQLException {
+        transaction(() -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE IF NOT EXISTS ta_coin_wallet (player_uuid TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK (balance >= 0), updated_at_ms INTEGER NOT NULL)");
+                statement.execute("CREATE TABLE IF NOT EXISTS ta_shop_purchase (player_uuid TEXT NOT NULL, item_id TEXT NOT NULL, scope_key TEXT NOT NULL, count INTEGER NOT NULL CHECK (count >= 0), updated_at_ms INTEGER NOT NULL, PRIMARY KEY (player_uuid,item_id,scope_key))");
+                statement.execute("CREATE TABLE IF NOT EXISTS ta_activity_settlement (activity_id TEXT PRIMARY KEY REFERENCES ta_activity(id), settled_at_ms INTEGER NOT NULL, player_count INTEGER NOT NULL CHECK (player_count >= 0))");
+                statement.execute("PRAGMA user_version = 5");
+            }
+            return null;
+        });
     }
 
     /** 扩展辅助槽位约束，原有出战和物品快照在同一事务内完整保留。 */
@@ -552,6 +570,154 @@ public final class TotalAssaultStorage {
     /** 仅在幂等邮件服务确认投递成功后调用。 */
     synchronized void markRewardDelivered(String key, Instant now) throws SQLException {
         require(update("UPDATE ta_reward_delivery SET status='DELIVERED',delivered_at_ms=? WHERE reward_key=? AND status='PENDING'", now.toEpochMilli(), key) == 1, "Pending reward not found");
+    }
+
+    synchronized boolean hasRewardKey(String key) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("SELECT 1 FROM ta_reward_delivery WHERE reward_key=?")) {
+            ps.setString(1, key);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    synchronized long coinBalance(UUID player) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("SELECT balance FROM ta_coin_wallet WHERE player_uuid=?")) {
+            ps.setString(1, player.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : 0L;
+            }
+        }
+    }
+
+    synchronized long addCoins(UUID player, long delta, Instant now) throws SQLException {
+        if (delta == 0) return coinBalance(player);
+        require(delta > 0, "Coin delta must be positive");
+        long ts = now.toEpochMilli();
+        return transaction(() -> {
+            long current = coinBalance(player);
+            long next = Math.addExact(current, delta);
+            update("INSERT INTO ta_coin_wallet(player_uuid,balance,updated_at_ms) VALUES(?,?,?) "
+                    + "ON CONFLICT(player_uuid) DO UPDATE SET balance=excluded.balance,updated_at_ms=excluded.updated_at_ms",
+                    player.toString(), next, ts);
+            return next;
+        });
+    }
+
+    synchronized int shopPurchaseCount(UUID player, String itemId, String scopeKey) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT count FROM ta_shop_purchase WHERE player_uuid=? AND item_id=? AND scope_key=?")) {
+            ps.setString(1, player.toString());
+            ps.setString(2, itemId);
+            ps.setString(3, scopeKey);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+    }
+
+    /** 在单一事务内校验限购与余额，并扣除总力战硬币、累计限购次数。 */
+    synchronized ShopPurchaseResult purchaseShopItem(UUID player, String itemId, String scopeKey,
+                                                     long cost, int limit, Instant now) throws SQLException {
+        require(cost >= 0, "Cost must be non-negative");
+        long ts = now.toEpochMilli();
+        return transaction(() -> {
+            int purchased = scopeKey == null ? 0 : shopPurchaseCount(player, itemId, scopeKey);
+            long balance = coinBalance(player);
+            if (limit > 0 && scopeKey != null && purchased >= limit) {
+                return new ShopPurchaseResult(ShopPurchaseStatus.LIMIT_REACHED, balance, purchased);
+            }
+            if (balance < cost) {
+                return new ShopPurchaseResult(ShopPurchaseStatus.INSUFFICIENT_COINS, balance, purchased);
+            }
+            long nextBalance = balance - cost;
+            update("INSERT INTO ta_coin_wallet(player_uuid,balance,updated_at_ms) VALUES(?,?,?) "
+                    + "ON CONFLICT(player_uuid) DO UPDATE SET balance=excluded.balance,updated_at_ms=excluded.updated_at_ms",
+                    player.toString(), nextBalance, ts);
+            int nextPurchased = purchased;
+            if (limit > 0 && scopeKey != null) {
+                nextPurchased = purchased + 1;
+                update("INSERT INTO ta_shop_purchase(player_uuid,item_id,scope_key,count,updated_at_ms) VALUES(?,?,?,?,?) "
+                        + "ON CONFLICT(player_uuid,item_id,scope_key) DO UPDATE SET count=excluded.count,updated_at_ms=excluded.updated_at_ms",
+                        player.toString(), itemId, scopeKey, nextPurchased, ts);
+            }
+            return new ShopPurchaseResult(ShopPurchaseStatus.SUCCESS, nextBalance, nextPurchased);
+        });
+    }
+
+    /** 在单一事务内校验扫荡条件、扣 1 张票并（如有）入队扫荡奖励，避免扣票丢奖。 */
+    synchronized SweepResult sweepDifficulty(UUID player, String activity, String difficulty,
+                                             Reward reward, Instant now) throws SQLException {
+        return transaction(() -> {
+            long time = now.toEpochMilli();
+            if (!active(activity, time)) {
+                return new SweepResult(SweepStatus.ACTIVITY_INACTIVE, 0);
+            }
+            if (findActiveChallenge(player).isPresent()) {
+                return new SweepResult(SweepStatus.HAS_ACTIVE_CHALLENGE, 0);
+            }
+            try (PreparedStatement ps = connection.prepareStatement("SELECT 1 FROM ta_world_preparation WHERE player_uuid=?")) {
+                ps.setString(1, player.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) return new SweepResult(SweepStatus.HAS_ACTIVE_CHALLENGE, 0);
+                }
+            }
+            int order;
+            try (PreparedStatement ps = connection.prepareStatement("SELECT difficulty_order FROM ta_difficulty WHERE activity_id=? AND difficulty_id=?")) {
+                ps.setString(1, activity);
+                ps.setString(2, difficulty);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) return new SweepResult(SweepStatus.NOT_CLEARED, 0);
+                    order = rs.getInt(1);
+                }
+            }
+            int highest = highestClearedDifficulty(player, activity);
+            if (order > highest) {
+                return new SweepResult(SweepStatus.NOT_CLEARED, 0);
+            }
+            String day = ticketDay(now).toString();
+            ensureTicket(player, activity, day);
+            int consumed = update("UPDATE ta_ticket_day SET remaining=remaining-1 WHERE activity_id=? AND player_uuid=? AND ticket_day=? AND remaining>0",
+                    activity, player.toString(), day);
+            if (consumed == 0) {
+                consumed = update("UPDATE ta_ticket_bonus SET remaining=remaining-1 WHERE activity_id=? AND player_uuid=? AND ticket_day=? AND remaining>0",
+                        activity, player.toString(), day);
+            }
+            if (consumed == 0) {
+                return new SweepResult(SweepStatus.NO_TICKETS, 0);
+            }
+            if (reward != null) {
+                update("INSERT INTO ta_reward_delivery(reward_key,activity_id,player_uuid,challenge_id,reward_kind,payload,status,created_at_ms) VALUES(?,?,?,?,?,?,'PENDING',?) ON CONFLICT(reward_key) DO NOTHING",
+                        reward.key(), reward.activityId(), reward.player().toString(), reward.challengeId(), reward.kind(), reward.payload(), time);
+            }
+            int remaining = 0;
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT d.remaining+COALESCE(b.remaining,0) FROM ta_ticket_day d LEFT JOIN ta_ticket_bonus b "
+                            + "ON b.activity_id=d.activity_id AND b.player_uuid=d.player_uuid AND b.ticket_day=d.ticket_day "
+                            + "WHERE d.activity_id=? AND d.player_uuid=? AND d.ticket_day=?")) {
+                ps.setString(1, activity);
+                ps.setString(2, player.toString());
+                ps.setString(3, day);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) remaining = rs.getInt(1);
+                }
+            }
+            return new SweepResult(SweepStatus.SUCCESS, remaining);
+        });
+    }
+
+    synchronized boolean isActivitySettled(String activityId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("SELECT 1 FROM ta_activity_settlement WHERE activity_id=?")) {
+            ps.setString(1, activityId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    synchronized boolean markActivitySettled(String activityId, int playerCount, Instant now) throws SQLException {
+        return update("INSERT INTO ta_activity_settlement(activity_id,settled_at_ms,player_count) VALUES(?,?,?) "
+                + "ON CONFLICT(activity_id) DO NOTHING", activityId, now.toEpochMilli(), Math.max(0, playerCount)) == 1;
     }
 
     synchronized void close() throws SQLException { connection.close(); }

@@ -1,0 +1,152 @@
+# 总力战奖励配置；修改后可执行 /ta reload 立即生效。
+#
+# 物品写法（每项格式："<来源>:<标识> <数量>"，数量省略默认为 1）：
+#   - mlc:<Mlcitems编号>     例如：mlc:14（抽奖箱）、mlc:16（附魔升级符文）、mlc:17（附魔保护符文）、
+#                                 mlc:19（装备修复符文）、mlc:20（稳定符文）
+#   - crate:<Cratesitems编号> 例如：crate:1
+#   - fes:<Fesitems编号>      例如：fes:1
+#   - material:<原版材质名>   例如：material:DIAMOND 5
+#
+# 命令写法（控制台执行，可选）：
+#   支持占位符 %player%（玩家名）、%uuid%（玩家 UUID）、%rank%（名次）、%tier%（档位名）
+
+# 1. 每日单次通关奖励（每次消耗挑战票击败 Boss 发放）
+clear:
+  normal:
+    money: 500
+    ta-coins: 15
+    items: []
+    commands: []
+  hard:
+    money: 800
+    ta-coins: 25
+    items: []
+    commands: []
+  hardcore:
+    money: 1200
+    ta-coins: 40
+    items: []
+    commands: []
+  ex:
+    money: 1800
+    ta-coins: 60
+    items: []
+    commands: []
+  ins:
+    money: 2600
+    ta-coins: 90
+    items:
+      - "mlc:19 1"
+    commands: []
+  tm:
+    money: 3600
+    ta-coins: 130
+    items:
+      - "mlc:17 1"
+    commands: []
+  lu:
+    money: 5000
+    ta-coins: 180
+    items:
+      - "mlc:16 1"
+    commands: []
+
+# 2. 当期难度首次通关奖励（每期活动每个难度仅发放 1 次；跳级不补发未领的低难度）
+first-clear:
+  normal:
+    money: 1000
+    ta-coins: 30
+    items:
+      - "mlc:14 1"
+      - "mlc:19 1"
+    commands: []
+  hard:
+    money: 1500
+    ta-coins: 50
+    items:
+      - "mlc:14 1"
+      - "mlc:20 1"
+    commands: []
+  hardcore:
+    money: 2200
+    ta-coins: 80
+    items:
+      - "mlc:14 2"
+      - "mlc:17 1"
+    commands: []
+  ex:
+    money: 3200
+    ta-coins: 120
+    items:
+      - "mlc:14 3"
+      - "mlc:16 1"
+    commands: []
+  ins:
+    money: 4500
+    ta-coins: 170
+    items:
+      - "mlc:14 4"
+      - "mlc:16 2"
+      - "mlc:17 1"
+    commands: []
+  tm:
+    money: 6500
+    ta-coins: 240
+    items:
+      - "mlc:14 6"
+      - "mlc:16 3"
+      - "mlc:17 2"
+    commands: []
+  lu:
+    money: 10000
+    ta-coins: 350
+    items:
+      - "mlc:14 8"
+      - "mlc:16 4"
+      - "mlc:17 3"
+      - "mlc:20 2"
+    commands: []
+
+# 3. 活动结束排行结算（按顺序匹配第一个满足条件的档位）
+#    max-rank <= 0 表示无名次上限（兜底档）；也支持额外配置 max-percent（1~100）。
+rank:
+  platinum:
+    display-name: "<#7ce8ff>铂金档"
+    max-rank: 1
+    money: 15000
+    ta-coins: 400
+    items:
+      - "mlc:14 10"
+      - "mlc:16 4"
+      - "mlc:17 3"
+      - "mlc:20 2"
+    commands: []
+  gold:
+    display-name: "<#ffd166>黄金档"
+    max-rank: 2
+    money: 10000
+    ta-coins: 280
+    items:
+      - "mlc:14 7"
+      - "mlc:16 3"
+      - "mlc:17 2"
+    commands: []
+  silver:
+    display-name: "<#d8e2dc>白银档"
+    max-rank: 4
+    money: 6000
+    ta-coins: 180
+    items:
+      - "mlc:14 4"
+      - "mlc:16 2"
+      - "mlc:17 1"
+    commands: []
+  bronze:
+    display-name: "<#cd7f32>青铜档"
+    max-rank: 0
+    money: 3000
+    ta-coins: 100
+    items:
+      - "mlc:14 2"
+      - "mlc:19 2"
+    commands: []

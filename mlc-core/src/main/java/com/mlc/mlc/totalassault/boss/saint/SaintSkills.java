@@ -76,13 +76,27 @@ final class SaintSkills implements BossHandle {
     private static final SoundCue TRACKING_SHOT = new SoundCue("minecraft:entity.snowball.throw", 0.6f, 1.3f);
     private static final SoundCue BARRAGE_SHOT = new SoundCue("minecraft:entity.arrow.shoot", 0.45f, 1.6f);
     private static final SoundCue LIGHTNING_ZONE_TICK = new SoundCue("minecraft:block.beacon.deactivate", 0.65f, 1.8f);
+    private static final Particle.DustOptions NORMAL_OUTER_COLOR = new Particle.DustOptions(Color.WHITE, 1.15f);
+    private static final Particle.DustOptions NORMAL_INNER_COLOR = new Particle.DustOptions(Color.fromRGB(255, 224, 130), 1.0f);
+    private static final Particle.DustOptions LIGHTNING_OUTER_COLOR = new Particle.DustOptions(Color.fromRGB(110, 220, 255), 1.25f);
+    private static final Particle.DustOptions LIGHTNING_INNER_COLOR = new Particle.DustOptions(Color.fromRGB(255, 232, 115), 1.1f);
     private static final Particle.DustOptions LIGHTNING_ZONE_COLOR = new Particle.DustOptions(Color.fromRGB(95, 210, 255), 1.1f);
+    private static final Particle.DustOptions SHOCKWAVE_FILL_COLOR = new Particle.DustOptions(Color.YELLOW, 1.0f);
+    private static final Particle.DustOptions SHOCKWAVE_EDGE_COLOR = new Particle.DustOptions(Color.fromRGB(255, 168, 56), 1.35f);
+    private static final Particle.DustOptions MOVE_TRAIL_COLOR = new Particle.DustOptions(Color.fromRGB(145, 232, 255), 0.9f);
+    private static final Particle.DustOptions BARRAGE_RING_COLOR = new Particle.DustOptions(Color.fromRGB(255, 215, 102), 1.2f);
+    private static final Particle.DustOptions BARRAGE_TRAIL_COLOR = new Particle.DustOptions(Color.fromRGB(255, 230, 140), 0.85f);
+    private static final Particle.DustOptions ULTIMATE_OUTER_COLOR = new Particle.DustOptions(Color.fromRGB(199, 125, 255), 1.8f);
+    private static final Particle.DustOptions ULTIMATE_CHARGE_COLOR = new Particle.DustOptions(Color.fromRGB(255, 209, 102), 1.6f);
+    private static final Particle.DustOptions ULTIMATE_CRITICAL_COLOR = new Particle.DustOptions(Color.fromRGB(255, 93, 143), 1.9f);
+    private static final Particle.DustOptions ULTIMATE_PILLAR_COLOR = new Particle.DustOptions(Color.fromRGB(226, 210, 240), 1.4f);
     /** 普通技能的轮换顺序；大招由进度单独触发。 */
     private static final SaintDifficulty.Skill[] ROTATION = {
             SaintDifficulty.Skill.NORMAL_ATTACK, SaintDifficulty.Skill.LIGHTNING, SaintDifficulty.Skill.SHOCKWAVE,
             SaintDifficulty.Skill.MOVE, SaintDifficulty.Skill.BARRAGE
     };
     private final Mannequin entity;
+    private final Location spawnLocation;
     private final double maximumHealth;
     private final Saint.Model model;
     private final long[] ready = new long[ROTATION.length];
@@ -162,6 +176,7 @@ final class SaintSkills implements BossHandle {
 
     SaintSkills(Mannequin entity, double maximumHealth, Saint.Model model, SaintDifficulty difficulty) {
         this.entity = entity;
+        this.spawnLocation = entity.getLocation().clone();
         this.maximumHealth = maximumHealth;
         this.model = model;
         this.difficulty = difficulty;
@@ -247,10 +262,12 @@ final class SaintSkills implements BossHandle {
             preview();
             if (now < hitAt) return;
             hit(now);
+            if (task == null) return;
             SaintDifficulty.AreaSkill settings = areaSkill(current);
             if (++strikes < settings.strikes()) {
                 // 普通攻击的每一轮重新锁定玩家，其他技能沿用最初的目标位置。
                 if (current == 0) target = player.getLocation().clone();
+                previewTicks = 0;
                 hitAt = now + settings.strikeIntervalTicks() * 50_000_000L;
                 return;
             }
@@ -291,15 +308,28 @@ final class SaintSkills implements BossHandle {
 
     /** 普通技能结束后等待该技能设置的间隔；大招仍由进度条独立触发。 */
     private void finishSkill(long now) {
-        int recoveryTicks = switch (current) {
-            case 0, 1, 2 -> areaSkill(current).recoveryTicks();
+        int finished = current;
+        int recoveryTicks = switch (finished) {
+            case 0, 1, 2 -> areaSkill(finished).recoveryTicks();
             case 4 -> difficulty.projectile(SaintDifficulty.Skill.MOVE).recoveryTicks();
             case 5 -> difficulty.projectile(SaintDifficulty.Skill.BARRAGE).recoveryTicks();
             default -> 0;
         };
         if (recoveryTicks > 0) nextSkillAt = Math.max(nextSkillAt, now + recoveryTicks * 50_000_000L);
+        if (finished == 3 || (finished == 4 && movePoint < movePoints.size())) {
+            returnToGround();
+        }
         model.idle();
         current = -1;
+    }
+
+    /** 大招结束或移动追踪弹在空中被打断时，送回初始地面出生点，避免滞留空中。 */
+    private void returnToGround() {
+        Location ground = spawnLocation.clone();
+        ground.setYaw(entity.getLocation().getYaw());
+        ground.setPitch(entity.getLocation().getPitch());
+        entity.teleport(ground);
+        facePlayer();
     }
 
     private void begin(int skill, long now) {
@@ -377,26 +407,177 @@ final class SaintSkills implements BossHandle {
         double radius = settings.radius();
         double half = Math.toRadians(settings.halfAngleDegrees());
         double base = settings.halfAngleDegrees() < 180 ? Math.atan2(direction.getZ(), direction.getX()) : 0;
-        if (current == 2) {
-            // 每四刻绘制一次扇形，沿每隔五度的射线以半格间距填充粒子。
-            if (previewTicks++ % 4 != 0) return;
-            Particle.DustOptions yellow = new Particle.DustOptions(Color.YELLOW, 1.0f);
-            double angleStep = Math.toRadians(5);
-            for (double offset = -half; offset < half; offset += angleStep) {
-                drawShockwaveLine(center, base + offset, radius, yellow);
-            }
-            drawShockwaveLine(center, base + half, radius, yellow);
+        if (current == 3) {
+            previewUltimate(center, radius, settings.warningTicks());
             return;
         }
-        for (int i = 0; i <= 24; i++) {
-            double angle = base - half + 2 * half * i / 24;
-            Location point = center.clone().add(Math.cos(angle) * radius, 0.2, Math.sin(angle) * radius);
-            if (current == 1 || current == 2) {
-                entity.getWorld().spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0,
-                        new Particle.DustOptions(Color.YELLOW, 1.0f));
-            } else {
-                entity.getWorld().spawnParticle(Particle.END_ROD, point, 1, 0, 0, 0, 0);
+        if (current == 2) {
+            // 每四刻绘制一次扇形，沿每隔五度的射线以半格间距填充粒子，并高亮边线与外弧。
+            if (previewTicks++ % 4 != 0) return;
+            double angleStep = Math.toRadians(5);
+            drawShockwaveLine(center, base - half, radius, SHOCKWAVE_EDGE_COLOR);
+            for (double offset = -half + angleStep; offset < half; offset += angleStep) {
+                drawShockwaveLine(center, base + offset, radius, SHOCKWAVE_FILL_COLOR);
             }
+            drawShockwaveLine(center, base + half, radius, SHOCKWAVE_EDGE_COLOR);
+            var world = entity.getWorld();
+            for (int i = 0; i <= 24; i++) {
+                double angle = base - half + 2 * half * i / 24;
+                Location arc = center.clone().add(Math.cos(angle) * radius, 0.25, Math.sin(angle) * radius);
+                world.spawnParticle(Particle.DUST, arc, 1, 0, 0, 0, 0, SHOCKWAVE_EDGE_COLOR);
+                if (i % 4 == 0) world.spawnParticle(Particle.GLOW, arc.clone().add(0, 0.2, 0), 1, 0, 0, 0, 0);
+            }
+            return;
+        }
+        if (current == 0) {
+            int totalTicks = strikes == 0 ? settings.warningTicks() : settings.strikeIntervalTicks();
+            previewNormalAttack(center, radius, totalTicks);
+            return;
+        }
+        if (current == 1) {
+            previewLightning(center, radius, settings.warningTicks());
+        }
+    }
+
+    /** 蚀界连环预警：白色外圈 + 随每次攻击倒计时收缩的星金内环。 */
+    private void previewNormalAttack(Location center, double radius, int totalTicks) {
+        int tick = previewTicks++;
+        if (tick % 2 != 0) return;
+        var world = entity.getWorld();
+        double progress = Math.min(1.0, (double) tick / Math.max(1, totalTicks));
+        double innerRadius = Math.max(0.4, radius * (1.0 - progress));
+        for (int i = 0; i < 36; i++) {
+            double angle = 2 * Math.PI * i / 36;
+            Location outer = center.clone().add(Math.cos(angle) * radius, 0.2, Math.sin(angle) * radius);
+            world.spawnParticle(Particle.DUST, outer, 1, 0, 0, 0, 0, NORMAL_OUTER_COLOR);
+            if (i % 6 == 0) {
+                world.spawnParticle(Particle.END_ROD, outer.clone().add(0, 0.1, 0), 1, 0, 0, 0, 0);
+            }
+        }
+        for (int i = 0; i < 20; i++) {
+            double angle = 2 * Math.PI * i / 20 + tick * 0.15;
+            Location inner = center.clone().add(Math.cos(angle) * innerRadius, 0.25, Math.sin(angle) * innerRadius);
+            world.spawnParticle(Particle.DUST, inner, 1, 0, 0, 0, 0, NORMAL_INNER_COLOR);
+        }
+        world.spawnParticle(Particle.GLOW, center.clone().add(0, 0.4, 0), 2, 0.4, 0.2, 0.4, 0);
+    }
+
+    /** 苍雷神罚预警：蓝金双色电光外环、收缩内环与自下而上的引雷电火花。 */
+    private void previewLightning(Location center, double radius, int warningTicks) {
+        int tick = previewTicks++;
+        if (tick % 2 != 0) return;
+        var world = entity.getWorld();
+        double progress = Math.min(1.0, (double) tick / Math.max(1, warningTicks));
+        double innerRadius = Math.max(0.4, radius * (1.0 - progress));
+        for (int i = 0; i < 40; i++) {
+            double angle = 2 * Math.PI * i / 40;
+            Location outer = center.clone().add(Math.cos(angle) * radius, 0.2, Math.sin(angle) * radius);
+            world.spawnParticle(Particle.DUST, outer, 1, 0, 0, 0, 0, i % 2 == 0 ? LIGHTNING_OUTER_COLOR : LIGHTNING_INNER_COLOR);
+        }
+        for (int i = 0; i < 20; i++) {
+            double angle = 2 * Math.PI * i / 20 - tick * 0.18;
+            Location inner = center.clone().add(Math.cos(angle) * innerRadius, 0.25, Math.sin(angle) * innerRadius);
+            world.spawnParticle(Particle.DUST, inner, 1, 0, 0, 0, 0, LIGHTNING_INNER_COLOR);
+        }
+        // 引雷电弧向上汇聚
+        for (double y = 0.4; y <= 2.0 + progress * 5.0; y += 1.1) {
+            world.spawnParticle(Particle.ELECTRIC_SPARK, center.clone().add(0, y, 0), 2, 0.25, 0.15, 0.25, 0.03);
+        }
+        world.spawnParticle(Particle.TRIAL_SPAWNER_DETECTION_OMINOUS, center.clone().add(0, 0.4, 0), 4, 0.7, 0.3, 0.7, 0.02);
+    }
+
+    /** 大招「终焉·万象归墟」蓄力粒子：外圈紫金法阵、向内收缩倒计时环、旋转光柱与中心螺旋升天。 */
+    private void previewUltimate(Location center, double radius, int warningTicks) {
+        int tick = previewTicks++;
+        if (tick % 2 != 0) return;
+        var world = entity.getWorld();
+        double progress = Math.min(1.0, (double) tick / Math.max(1, warningTicks));
+        double spin = tick * 0.08;
+
+        // 1. 20 格大招外圈紫金边界
+        for (int i = 0; i < 72; i++) {
+            double angle = 2 * Math.PI * i / 72 + spin * 0.25;
+            Location point = center.clone().add(Math.cos(angle) * radius, 0.25, Math.sin(angle) * radius);
+            world.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, ULTIMATE_OUTER_COLOR);
+            if (i % 6 == 0) {
+                world.spawnParticle(Particle.END_ROD, point.clone().add(0, 0.4, 0), 1, 0, 0.15, 0, 0.02);
+            }
+        }
+
+        // 2. 向中心收缩的倒计时蓄力环（临近爆发由金色转为绯红色）
+        double innerRadius = Math.max(1.0, radius * (1.0 - progress));
+        Particle.DustOptions chargeColor = progress >= 0.75 ? ULTIMATE_CRITICAL_COLOR : ULTIMATE_CHARGE_COLOR;
+        for (int i = 0; i < 48; i++) {
+            double angle = 2 * Math.PI * i / 48 - spin * 0.5;
+            Location point = center.clone().add(Math.cos(angle) * innerRadius, 0.35 + progress * 0.6, Math.sin(angle) * innerRadius);
+            world.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, chargeColor);
+        }
+
+        // 3. 6 道随时间向内收拢并旋转的天幕光柱
+        double pillarRadius = radius * (0.65 - 0.35 * progress);
+        double pillarHeight = 3.0 + progress * 7.0;
+        for (int p = 0; p < 6; p++) {
+            double angle = 2 * Math.PI * p / 6 + spin;
+            double px = Math.cos(angle) * pillarRadius;
+            double pz = Math.sin(angle) * pillarRadius;
+            for (double y = 0.4; y <= pillarHeight; y += 1.0) {
+                world.spawnParticle(Particle.DUST, center.clone().add(px, y, pz), 1, 0, 0, 0, 0, ULTIMATE_PILLAR_COLOR);
+            }
+        }
+
+        // 4. 圣徒周身双螺旋星尘升腾与虚空坍缩粒子
+        for (int arm = 0; arm < 2; arm++) {
+            double armOffset = arm * Math.PI;
+            for (int step = 0; step < 8; step++) {
+                double h = step * 0.9 + (tick % 10) * 0.08;
+                double a = spin * 2.5 + armOffset + step * 0.65;
+                double r = 1.8 - step * 0.12;
+                Location spiral = center.clone().add(Math.cos(a) * r, h, Math.sin(a) * r);
+                world.spawnParticle(Particle.END_ROD, spiral, 1, 0, 0, 0, 0);
+                if (step % 2 == 0) {
+                    world.spawnParticle(Particle.WITCH, spiral, 1, 0.08, 0.08, 0.08, 0.01);
+                }
+            }
+        }
+        world.spawnParticle(Particle.REVERSE_PORTAL, center.clone().add(0, 2.0, 0), 20, 2.5, 2.0, 2.5, 0.15);
+    }
+
+    /** 大招爆发瞬间粒子：中心超新星爆发、多层星辉冲击环与天降星陨。 */
+    private void spawnUltimateBurst(Location center, double radius) {
+        var world = entity.getWorld();
+        Location core = center.clone().add(0, 1.5, 0);
+        world.spawnParticle(Particle.EXPLOSION_EMITTER, core, 2, 1.5, 1.0, 1.5, 0);
+        world.spawnParticle(Particle.SONIC_BOOM, core, 1, 0, 0, 0, 0);
+        world.spawnParticle(Particle.FIREWORK, core, 80, 1.2, 1.2, 1.2, 0.45);
+        world.spawnParticle(Particle.END_ROD, core, 60, 1.0, 1.0, 1.0, 0.35);
+
+        // 5 层同心冲击波扩散环覆盖整个 20 格范围
+        for (int ring = 1; ring <= 5; ring++) {
+            double r = radius * ring / 5.0;
+            int points = 24 + ring * 12;
+            Particle.DustOptions color = ring % 2 == 0 ? ULTIMATE_OUTER_COLOR : ULTIMATE_CHARGE_COLOR;
+            for (int i = 0; i < points; i++) {
+                double angle = 2 * Math.PI * i / points;
+                double cx = Math.cos(angle) * r;
+                double cz = Math.sin(angle) * r;
+                world.spawnParticle(Particle.DUST, center.clone().add(cx, 0.6, cz), 1, 0.1, 0.3, 0.1, 0, color);
+                if (i % 3 == 0) {
+                    world.spawnParticle(Particle.END_ROD, center.clone().add(cx, 0.4, cz), 1, 0, 0.5, 0, 0.12);
+                }
+            }
+        }
+
+        // 场内随机 12 道天降星陨光束
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        for (int i = 0; i < 12; i++) {
+            double angle = random.nextDouble(0, 2 * Math.PI);
+            double dist = Math.sqrt(random.nextDouble()) * radius;
+            double sx = Math.cos(angle) * dist;
+            double sz = Math.sin(angle) * dist;
+            for (double y = 0.3; y <= 10.0; y += 0.9) {
+                world.spawnParticle(Particle.END_ROD, center.clone().add(sx, y, sz), 1, 0.05, 0, 0.05, 0.01);
+            }
+            world.spawnParticle(Particle.WITCH, center.clone().add(sx, 0.6, sz), 12, 0.6, 0.4, 0.6, 0.05);
         }
     }
 
@@ -415,9 +596,12 @@ final class SaintSkills implements BossHandle {
     private void hit(long now) {
         Location center = current == 0 || current == 1 ? target : entity.getLocation();
         SaintDifficulty.AreaSkill settings = areaSkill(current);
-        if (current == 1) {
+        if (current == 0) {
+            spawnNormalAttackBurst(center, settings.radius());
+        } else if (current == 1) {
             // 召唤纯视觉虚拟闪电实体模拟雷击，并在落点生成持续伤害区。
             entity.getWorld().strikeLightningEffect(center);
+            spawnLightningBurst(center, settings.radius());
             if (settings.zoneDurationTicks() > 0 && settings.zoneIntervalTicks() > 0 && settings.zoneDamage() > 0) {
                 zones.add(new HazardZone(
                         center.clone(),
@@ -428,6 +612,10 @@ final class SaintSkills implements BossHandle {
                         settings.zoneDurationTicks() * 50_000_000L
                 ));
             }
+        } else if (current == 2) {
+            spawnShockwaveBurst(center, settings.radius(), settings.halfAngleDegrees());
+        } else if (current == 3) {
+            spawnUltimateBurst(center, settings.radius());
         }
         // 即使玩家成功躲开，也能听到技能落下的声音。
         playSound(center, sounds(current).hit());
@@ -450,6 +638,53 @@ final class SaintSkills implements BossHandle {
         }
         if (settings.slownessTicks() > 0 && !player.isDead()) {
             player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, settings.slownessTicks(), settings.slownessAmplifier()));
+        }
+    }
+
+    /** 蚀界连环落点爆发粒子：白色星芒升腾 + 1.21 星辉旋涡与暴击星火。 */
+    private void spawnNormalAttackBurst(Location center, double radius) {
+        var world = entity.getWorld();
+        Location base = center.clone().add(0, 0.4, 0);
+        world.spawnParticle(Particle.END_ROD, base, 18, radius * 0.35, 0.8, radius * 0.35, 0.08);
+        world.spawnParticle(Particle.VAULT_CONNECTION, base.clone().add(0, 0.5, 0), 14, radius * 0.4, 0.5, radius * 0.4, 0.06);
+        world.spawnParticle(Particle.WITCH, base, 14, radius * 0.45, 0.3, radius * 0.45, 0.04);
+        world.spawnParticle(Particle.CRIT, base.clone().add(0, 0.3, 0), 12, radius * 0.3, 0.4, radius * 0.3, 0.15);
+    }
+
+    /** 苍雷神罚雷击瞬间粒子：苍蓝电弧与 1.21 灾厄雷火花爆裂。 */
+    private void spawnLightningBurst(Location center, double radius) {
+        var world = entity.getWorld();
+        for (int i = 0; i < 24; i++) {
+            double angle = 2 * Math.PI * i / 24;
+            Location point = center.clone().add(Math.cos(angle) * radius * 0.85, 0.35, Math.sin(angle) * radius * 0.85);
+            world.spawnParticle(Particle.SOUL_FIRE_FLAME, point, 1, 0.08, 0.25, 0.08, 0.04);
+            world.spawnParticle(Particle.ELECTRIC_SPARK, point, 2, 0.1, 0.3, 0.1, 0.08);
+        }
+        world.spawnParticle(Particle.OMINOUS_SPAWNING, center.clone().add(0, 0.8, 0), 24, radius * 0.4, 0.8, radius * 0.4, 0.08);
+    }
+
+    /** 裂空之息爆发粒子：音爆 + 1.21 烈风气浪沿 90° 扇形横扫。 */
+    private void spawnShockwaveBurst(Location center, double radius, double halfAngleDegrees) {
+        var world = entity.getWorld();
+        double baseAngle = Math.atan2(direction.getZ(), direction.getX());
+        double half = Math.toRadians(halfAngleDegrees);
+        Location front = center.clone().add(direction.clone().multiply(2.0)).add(0, 1.2, 0);
+        world.spawnParticle(Particle.SONIC_BOOM, front, 1, 0, 0, 0, 0);
+        world.spawnParticle(Particle.GUST, front, 1, 0, 0, 0, 0);
+        for (int layer = 1; layer <= 3; layer++) {
+            double dist = radius * layer / 3.0;
+            int count = 8 + layer * 4;
+            for (int i = 0; i <= count; i++) {
+                double angle = baseAngle - half + 2 * half * i / count;
+                Location point = center.clone().add(Math.cos(angle) * dist, 0.8, Math.sin(angle) * dist);
+                world.spawnParticle(Particle.SMALL_GUST, point, 1, 0.1, 0.1, 0.1, 0.02);
+                if (i % 2 == 0) {
+                    world.spawnParticle(Particle.END_ROD, point, 1, 0.1, 0.2, 0.1, 0.08);
+                }
+                if (layer == 2 && i % 3 == 0) {
+                    world.spawnParticle(Particle.SWEEP_ATTACK, point, 1, 0, 0, 0, 0);
+                }
+            }
         }
     }
 
@@ -490,6 +725,8 @@ final class SaintSkills implements BossHandle {
             Location spark = zone.center.clone().add(Math.cos(angle) * dist, 0.25 + random.nextDouble(0, 0.5), Math.sin(angle) * dist);
             world.spawnParticle(Particle.ELECTRIC_SPARK, spark, 1, 0.05, 0.1, 0.05, 0.02);
         }
+        world.spawnParticle(Particle.TRIAL_SPAWNER_DETECTION_OMINOUS, zone.center.clone().add(0, 0.3, 0), 3,
+                zone.radius * 0.4, 0.2, zone.radius * 0.4, 0.01);
     }
 
     /** 按当前难度设定的持续时间和间隔，移动并发射追踪弹或固定方向的弹幕。 */
@@ -503,11 +740,19 @@ final class SaintSkills implements BossHandle {
             next.setPitch(entity.getLocation().getPitch());
             entity.teleport(next);
             facePlayer();
+            if (previewTicks++ % 2 == 0) {
+                var world = entity.getWorld();
+                Location trail = next.clone().add(0, 1.0, 0);
+                world.spawnParticle(Particle.WITCH, trail, 3, 0.25, 0.4, 0.25, 0.01);
+                world.spawnParticle(Particle.REVERSE_PORTAL, trail, 4, 0.25, 0.4, 0.25, 0.03);
+                world.spawnParticle(Particle.END_ROD, trail, 1, 0.15, 0.25, 0.15, 0.01);
+            }
             if (now >= nextAction && progress < 1) {
                 fireBullet(true);
                 nextAction = now + settings.intervalTicks() * 50_000_000L;
             }
             if (progress >= 1) {
+                spawnMoveNodeRing(entity.getLocation());
                 movePoint++;
                 if (movePoint >= movePoints.size()) {
                     finishSkill(now);
@@ -522,6 +767,9 @@ final class SaintSkills implements BossHandle {
             return;
         }
         facePlayer();
+        if (previewTicks++ % 2 == 0) {
+            drawBarrageHalo(entity.getLocation());
+        }
         SaintDifficulty.ProjectileSkill settings = difficulty.projectile(SaintDifficulty.Skill.BARRAGE);
         if (now - skillStart >= settings.durationTicks() * 50_000_000L) {
             finishSkill(now);
@@ -529,6 +777,43 @@ final class SaintSkills implements BossHandle {
             fireBullet(false);
             nextAction = now + settings.intervalTicks() * 50_000_000L;
         }
+    }
+
+    /** 幻影追魂折返点星环粒子。 */
+    private void spawnMoveNodeRing(Location center) {
+        var world = entity.getWorld();
+        for (int i = 0; i < 16; i++) {
+            double angle = 2 * Math.PI * i / 16;
+            Location point = center.clone().add(Math.cos(angle) * 1.4, 0.8, Math.sin(angle) * 1.4);
+            world.spawnParticle(Particle.SNOWFLAKE, point, 1, 0, 0.05, 0, 0.02);
+        }
+        world.spawnParticle(Particle.TRIAL_SPAWNER_DETECTION_OMINOUS, center.clone().add(0, 1.0, 0), 8, 0.6, 0.5, 0.6, 0.02);
+    }
+
+    /** 星陨天幕头顶旋转竖直金色法阵粒子（正对玩家方向）。 */
+    private void drawBarrageHalo(Location center) {
+        var world = entity.getWorld();
+        double spin = previewTicks * 0.12;
+        Vector forward = player.getLocation().toVector().subtract(center.toVector()).setY(0);
+        if (forward.lengthSquared() < 0.0001) {
+            forward = new Vector(0, 0, 1);
+        } else {
+            forward.normalize();
+        }
+        double rightX = -forward.getZ();
+        double rightZ = forward.getX();
+        Location haloCenter = center.clone().add(0, 2.8, 0);
+        for (int i = 0; i < 24; i++) {
+            double angle = 2 * Math.PI * i / 24 + spin;
+            double horizontal = Math.cos(angle) * 1.8;
+            double vertical = Math.sin(angle) * 1.8;
+            Location point = haloCenter.clone().add(rightX * horizontal, vertical, rightZ * horizontal);
+            world.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, BARRAGE_RING_COLOR);
+            if (i % 6 == 0) {
+                world.spawnParticle(Particle.TRIAL_SPAWNER_DETECTION, point, 1, 0.05, 0.05, 0.05, 0.01);
+            }
+        }
+        world.spawnParticle(Particle.ENCHANT, haloCenter, 6, 0.9, 0.9, 0.9, 0.2);
     }
 
     /** 生成位置在圣徒头顶附近随机偏移，追踪弹每刻修正方向，弹幕按发射方向飞行。 */
@@ -574,17 +859,26 @@ final class SaintSkills implements BossHandle {
                 }
             }
             bullet.location.add(bullet.velocity);
-            if (bullet.location.getBlock().getType().isSolid()) { bullet.remove(); iterator.remove(); continue; }
+            if (bullet.location.getBlock().getType().isSolid()) {
+                spawnBulletImpact(bullet);
+                bullet.remove();
+                iterator.remove();
+                continue;
+            }
             if (bullet.tracking) {
                 if (bullet.display != null) bullet.display.teleport(bullet.location);
-                entity.getWorld().spawnParticle(Particle.BLOCK, bullet.location, 4, 0.05, 0.05, 0.05, 0,
+                entity.getWorld().spawnParticle(Particle.BLOCK, bullet.location, 3, 0.05, 0.05, 0.05, 0,
                         Material.ICE.createBlockData());
+                entity.getWorld().spawnParticle(Particle.DUST, bullet.location, 1, 0, 0, 0, 0, MOVE_TRAIL_COLOR);
+                entity.getWorld().spawnParticle(Particle.SNOWFLAKE, bullet.location, 1, 0.04, 0.04, 0.04, 0.01);
             } else {
                 entity.getWorld().spawnParticle(Particle.END_ROD, bullet.location, 1, 0, 0, 0, 0);
+                entity.getWorld().spawnParticle(Particle.DUST, bullet.location, 1, 0.03, 0.03, 0.03, 0, BARRAGE_TRAIL_COLOR);
             }
             if (player.getBoundingBox().expand(0.3).contains(bullet.location.toVector())) {
                 // 先从迭代器移除，伤害事件可能同步结束出战并清空剩余弹幕。
                 iterator.remove();
+                spawnBulletImpact(bullet);
                 bullet.remove();
                 playSound(bullet.location, bullet.tracking ? MOVE_SOUNDS.hit() : BARRAGE_SOUNDS.hit());
                 player.damage(bullet.damage, entity);
@@ -593,6 +887,18 @@ final class SaintSkills implements BossHandle {
                     player.setFreezeTicks(Math.max(player.getFreezeTicks(), bullet.freezeTicks));
                 }
             }
+        }
+    }
+
+    private void spawnBulletImpact(Bullet bullet) {
+        var world = entity.getWorld();
+        if (bullet.tracking) {
+            world.spawnParticle(Particle.SNOWFLAKE, bullet.location, 10, 0.25, 0.25, 0.25, 0.06);
+            world.spawnParticle(Particle.SMALL_GUST, bullet.location, 1, 0, 0, 0, 0);
+            world.spawnParticle(Particle.BLOCK, bullet.location, 8, 0.2, 0.2, 0.2, 0.05, Material.ICE.createBlockData());
+        } else {
+            world.spawnParticle(Particle.VAULT_CONNECTION, bullet.location, 6, 0.2, 0.2, 0.2, 0.05);
+            world.spawnParticle(Particle.FIREWORK, bullet.location, 5, 0.15, 0.15, 0.15, 0.08);
         }
     }
 

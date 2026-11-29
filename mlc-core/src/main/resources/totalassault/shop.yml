@@ -1,0 +1,52 @@
+# 总力战硬币兑换商店配置；修改后可执行 /ta reload 立即生效。
+#
+# limit-type 说明：
+#   - ACTIVITY  ：每期活动限购（在下一期新活动开启前均可继续兑换，新活动自动刷新）
+#   - DAILY     ：每日限购（每日北京时间 04:00 刷新）
+#   - LIFETIME  ：永久限购
+#   - UNLIMITED ：不限购
+#
+# item 写法："<来源>:<标识> <数量>"（支持 mlc:<id> / crate:<id> / fes:<id> / material:<NAME>）
+
+items:
+  crate_box:
+    item: "mlc:14 1"
+    cost: 60
+    limit-type: "ACTIVITY"
+    limit: 10
+
+  upgrade_rune:
+    item: "mlc:16 1"
+    cost: 80
+    limit-type: "ACTIVITY"
+    limit: 8
+
+  protection_rune:
+    item: "mlc:17 1"
+    cost: 65
+    limit-type: "ACTIVITY"
+    limit: 8
+
+  stability_rune:
+    item: "mlc:20 1"
+    cost: 55
+    limit-type: "ACTIVITY"
+    limit: 8
+
+  repair_rune:
+    item: "mlc:19 1"
+    cost: 40
+    limit-type: "ACTIVITY"
+    limit: 10
+
+  healfood_pack:
+    item: "mlc:2 4"
+    cost: 25
+    limit-type: "DAILY"
+    limit: 3
+
+  crystal_gem:
+    item: "mlc:12 1"
+    cost: 120
+    limit-type: "UNLIMITED"
+    limit: 0

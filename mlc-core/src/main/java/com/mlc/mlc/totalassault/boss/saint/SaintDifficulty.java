@@ -129,45 +129,45 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
         return switch (id) {
             case "normal" -> new SaintDifficulty(40, Map.ofEntries(
                     Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(9.6, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(14.4, 3, 180, 30, 12, 1, 0, 60, 0, 0, 4.0, 80, 20)), // 落雷 + 持续伤害区
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(14.4, 3, 180, 30, 12, 1, 0, 60, 0, 0, 0.8, 80, 4)), // 落雷 + 持续伤害区
                     Map.entry(Skill.MOVE, new ProjectileSkill(7.2, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
                     Map.entry(Skill.ULTIMATE, new AreaSkill(24, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "hard" -> new SaintDifficulty(100, Map.ofEntries(
                     Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(14.4, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(21.6, 3, 180, 30, 12, 1, 0, 60, 0, 0, 6.0, 80, 20)), // 落雷 + 持续伤害区
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(21.6, 3, 180, 30, 12, 1, 0, 60, 0, 0, 1.2, 80, 4)), // 落雷 + 持续伤害区
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(24, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(10.8, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
                     Map.entry(Skill.ULTIMATE, new AreaSkill(36, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "hardcore" -> new SaintDifficulty(300, Map.ofEntries(
                     Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(19.2, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(30, 3, 180, 30, 12, 1, 0, 60, 0, 0, 8.0, 100, 20)), // 落雷 + 持续伤害区
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(30, 3, 180, 30, 12, 1, 0, 60, 0, 0, 1.6, 100, 4)), // 落雷 + 持续伤害区
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(33.6, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(14.4, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
                     Map.entry(Skill.ULTIMATE, new AreaSkill(48, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "ex" -> new SaintDifficulty(500, Map.ofEntries(
                     Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(28.8, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(48, 3, 180, 30, 12, 1, 0, 60, 0, 0, 12.0, 100, 20)), // 落雷 + 持续伤害区
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(48, 3, 180, 30, 12, 1, 0, 60, 0, 0, 2.4, 100, 4)), // 落雷 + 持续伤害区
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(50.4, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(24, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
                     Map.entry(Skill.BARRAGE, new ProjectileSkill(19.2, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
                     Map.entry(Skill.ULTIMATE, new AreaSkill(78, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "ins" -> new SaintDifficulty(1000, Map.ofEntries(
                     Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(48, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(78, 3, 180, 30, 12, 1, 0, 60, 60, 0, 18.0, 120, 20)), // 落雷：迟缓 60 刻，一级 + 持续伤害区
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(78, 3, 180, 30, 12, 1, 0, 60, 60, 0, 3.6, 120, 4)), // 落雷：迟缓 60 刻，一级 + 持续伤害区
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(72, 12, 45, 40, 16, 1, 0, 60, 60, 0)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(36, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60, 140)), // 移动追踪弹
                     Map.entry(Skill.BARRAGE, new ProjectileSkill(30, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
                     Map.entry(Skill.ULTIMATE, new AreaSkill(120, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "tm" -> new SaintDifficulty(2000, Map.ofEntries(
                     Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(60, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(102, 3, 180, 30, 12, 1, 0, 60, 120, 1, 24.0, 120, 20)), // 落雷：迟缓 120 刻，2级 + 持续伤害区
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(102, 3, 180, 30, 12, 1, 0, 60, 120, 1, 4.8, 120, 4)), // 落雷：迟缓 120 刻，2级 + 持续伤害区
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(96, 12, 45, 40, 16, 1, 0, 60, 60, 0)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(48, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60, 140)), // 移动追踪弹
                     Map.entry(Skill.BARRAGE, new ProjectileSkill(42, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
                     Map.entry(Skill.ULTIMATE, new AreaSkill(156, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "lu" -> new SaintDifficulty(4000, Map.ofEntries(
                     Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(84, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(132, 3, 180, 30, 12, 1, 0, 60, 180, 1, 32.0, 120, 20)), // 落雷：迟缓 180 刻，2级 + 持续伤害区
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(132, 3, 180, 30, 12, 1, 0, 60, 180, 1, 6.4, 120, 4)), // 落雷：迟缓 180 刻，2级 + 持续伤害区
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(126, 12, 45, 40, 16, 1, 0, 60, 60, 0)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(66, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60, 140)), // 移动追踪弹
                     Map.entry(Skill.BARRAGE, new ProjectileSkill(60, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕

@@ -425,4 +425,38 @@ public final class Datamanager {
     public static void markRewardDelivered(String key, Instant now) throws SQLException {
         storage().markRewardDelivered(key, now);
     }
+    /** 检查指定奖励业务键是否已创建（用于判断首通奖励是否已发放）。 */
+    public static boolean hasRewardKey(String key) throws SQLException {
+        return storage().hasRewardKey(key);
+    }
+    /** 读取玩家当前总力战硬币余额。 */
+    public static long coinBalance(UUID player) throws SQLException {
+        return storage().coinBalance(player);
+    }
+    /** 向玩家增加总力战硬币并返回增加后的余额。 */
+    public static long addCoins(UUID player, long delta, Instant now) throws SQLException {
+        return storage().addCoins(player, delta, now);
+    }
+    /** 读取玩家在指定限购周期内已购买某商品的次数。 */
+    public static int shopPurchaseCount(UUID player, String itemId, String scopeKey) throws SQLException {
+        return storage().shopPurchaseCount(player, itemId, scopeKey);
+    }
+    /** 原子执行商店购买：校验限购与余额、扣币并更新已购次数。 */
+    public static TotalAssaultStorage.ShopPurchaseResult purchaseShopItem(UUID player, String itemId, String scopeKey,
+                                                                          long cost, int limit, Instant now) throws SQLException {
+        return storage().purchaseShopItem(player, itemId, scopeKey, cost, limit, now);
+    }
+    /** 原子执行扫荡：校验活动/进度/票数、扣 1 张票并将扫荡奖励写入待投递队列。 */
+    public static TotalAssaultStorage.SweepResult sweepDifficulty(UUID player, String activity, String difficulty,
+                                                                  TotalAssaultStorage.Reward reward, Instant now) throws SQLException {
+        return storage().sweepDifficulty(player, activity, difficulty, reward, now);
+    }
+    /** 查询活动是否已完成排行结算。 */
+    public static boolean isActivitySettled(String activityId) throws SQLException {
+        return storage().isActivitySettled(activityId);
+    }
+    /** 幂等标记活动已完成排行结算。 */
+    public static boolean markActivitySettled(String activityId, int playerCount, Instant now) throws SQLException {
+        return storage().markActivitySettled(activityId, playerCount, now);
+    }
 }

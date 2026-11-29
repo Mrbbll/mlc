@@ -7,6 +7,9 @@ import com.mlc.mlc.totalassault.boss.BossRegistry;
 import com.mlc.mlc.totalassault.data.Datamanager;
 import com.mlc.mlc.totalassault.data.Filereader;
 import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
+import com.mlc.mlc.totalassault.reward.RewardBundle;
+import com.mlc.mlc.totalassault.reward.RewardService;
+import com.mlc.mlc.totalassault.shop.TaShopMenu;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
@@ -46,6 +49,8 @@ public final class tamenu {
     private static ChallengeCreator challengeCreator;
     private static BattleManager battleManager;
     private static BossRegistry bosses;
+    private static RewardService rewardService;
+    private static TaShopMenu shopMenu;
 
     private enum Page { MAIN, ATTEMPTS, ITEMS, OPERATIONS, RANKING }
 
@@ -67,10 +72,12 @@ public final class tamenu {
 
     private tamenu() {}
 
-    public static void init(JavaPlugin owner, Filereader.ActivityConfig config, ChallengeCreator creator, BattleManager manager) {
+    public static void init(JavaPlugin owner, Filereader.ActivityConfig config, ChallengeCreator creator,
+                            BattleManager manager, RewardService rewards, TaShopMenu shop) {
         plugin = owner; activity = config; challengeCreator = creator; battleManager = manager;
+        rewardService = rewards; shopMenu = shop;
         bosses = new BossRegistry();
-        owner.getServer().getPluginManager().registerEvents(new Listener(), owner);
+        owner.getServer().getPluginManager().registerEvents(new Listener(shop), owner);
     }
 
     /** 正在挑战的玩家直接打开操作页面；其他玩家进入难度选择页面。 */
@@ -122,14 +129,19 @@ public final class tamenu {
         boolean active = !now.isBefore(activity.start()) && now.isBefore(end);
         var current = Datamanager.findActiveChallenge(player.getUniqueId());
         var score = Datamanager.bestScore(player.getUniqueId(), activity.id());
-        int unlocked = Datamanager.highestClearedDifficulty(player.getUniqueId(), activity.id()) + 1;
+        int highestCleared = Datamanager.highestClearedDifficulty(player.getUniqueId(), activity.id());
+        int unlocked = highestCleared + 1;
         Integer tickets = active ? Datamanager.remainingTickets(player.getUniqueId(), activity.id(), now) : null;
+        long coins = Datamanager.coinBalance(player.getUniqueId());
         Holder holder = inventory(player, Page.MAIN, 0, null, 0, "总力战");
         holder.inventory.setItem(INFO, icon(Material.NETHER_STAR, "<#b8ffde>" + escape(activity.name()),
                 "<#aab8b0>Boss：<#ffffff>" + escape(activity.bossId()),
                 "<#aab8b0>活动：" + (active ? "<#b8ffde>进行中" : now.isBefore(activity.start()) ? "<#ffd166>尚未开始" : "<#ffb4a8>已结束"),
                 "<#aab8b0>开始：<#ffffff>" + DATE.format(activity.start()) + " 北京时间",
                 "<#aab8b0>结束：<#ffffff>" + DATE.format(end) + " 北京时间"));
+        holder.inventory.setItem(SMALL_BACK, icon(Material.EMERALD, "<#7ce8ff>总力战商店",
+                "<#aab8b0>当前硬币：<#ffd166>" + coins + " 枚",
+                "<#b8ffde>» 点击打开兑换商店"));
         holder.inventory.setItem(SMALL_STATUS, icon(Material.PAPER, "<#ffd166>挑战票",
                 tickets == null ? "<#aab8b0>活动未开放" : "<#aab8b0>今日剩余：<#ffffff>" + tickets,
                 "<#71877a>每日北京时间 04:00 刷新"));
@@ -144,14 +156,15 @@ public final class tamenu {
         for (int i = 0; i < activity.difficulties().size() && i < 7; i++) {
             String difficulty = activity.difficulties().get(i);
             boolean available = i <= unlocked;
-            holder.inventory.setItem(10 + i, difficultyIcon(difficulty, available, 0));
+            boolean cleared = i <= highestCleared;
+            holder.inventory.setItem(10 + i, difficultyIcon(player.getUniqueId(), difficulty, available, cleared, 0));
             holder.actions.add(difficulty);
         }
         player.openInventory(holder.inventory);
     }
 
     /** 每个难度图标单独保存技能页码，数值始终来自该 Boss 的实际难度数据。 */
-    private static ItemStack difficultyIcon(String difficulty, boolean available, int requestedPage) {
+    private static ItemStack difficultyIcon(UUID playerId, String difficulty, boolean available, boolean cleared, int requestedPage) {
         List<String> lore = new ArrayList<>();
         var boss = bosses.find(activity.bossId());
         if (boss.isPresent()) {
@@ -173,7 +186,22 @@ public final class tamenu {
                 lore.add("<#71877a>Shift 左键：下一技能　Shift 右键：上一技能");
             } else lore.add("<#71877a>该 Boss 暂无技能说明");
         } else lore.add("<#ffb4a8>Boss 尚未注册");
+        if (rewardService != null) {
+            RewardBundle clear = rewardService.config().clearReward(difficulty);
+            RewardBundle first = rewardService.config().firstClearReward(difficulty);
+            if (!clear.isEmpty()) {
+                lore.add("<#aab8b0>通关奖励：<#7ce8ff>" + clear.taCoins() + " 硬币"
+                        + (clear.money() > 0 ? " <#aab8b0>+ <#ffd166>" + (long) clear.money() + " 金币" : ""));
+            }
+            if (!first.isEmpty()) {
+                boolean claimed = rewardService.hasClaimedFirstClear(playerId, difficulty);
+                lore.add("<#aab8b0>本期首通：" + (claimed ? "<#71877a>已领取" : "<#b8ffde>未领取（+" + first.taCoins() + " 硬币及邮箱奖励）"));
+            }
+        }
         lore.add(available ? "<#b8ffde>已解锁，左键准备挑战" : "<#ffb4a8>通关上一难度后解锁");
+        if (cleared) {
+            lore.add("<#7ce8ff>右键：消耗 1 张票快速扫荡（发放单次通关奖励）");
+        }
         return icon(available ? Material.IRON_SWORD : Material.GRAY_DYE,
                 (available ? "<#ffd166>" : "<#71877a>") + escape(difficulty), lore.toArray(String[]::new));
     }
@@ -309,7 +337,23 @@ public final class tamenu {
             int page = Math.floorMod(holder.skillPages.getOrDefault(difficulty, 0) + delta, count);
             holder.skillPages.put(difficulty, page);
             ItemStack previous = holder.inventory.getItem(slot);
-            holder.inventory.setItem(slot, difficultyIcon(difficulty, previous != null && previous.getType() == Material.IRON_SWORD, page));
+            boolean available = previous != null && previous.getType() == Material.IRON_SWORD;
+            boolean cleared = false;
+            try {
+                cleared = index <= Datamanager.highestClearedDifficulty(player.getUniqueId(), activity.id());
+            } catch (SQLException ignored) { }
+            holder.inventory.setItem(slot, difficultyIcon(player.getUniqueId(), difficulty, available, cleared, page));
+            return;
+        }
+        if (holder.page == Page.MAIN && slot >= 10 && slot <= 16 && event.getClick() == ClickType.RIGHT) {
+            int i = slot - 10;
+            if (i < holder.actions.size() && rewardService != null) {
+                String difficulty = holder.actions.get(i);
+                later(player, () -> {
+                    rewardService.sweep(player, difficulty);
+                    open(player);
+                });
+            }
             return;
         }
         if (event.getClick() != ClickType.LEFT) return;
@@ -336,6 +380,7 @@ public final class tamenu {
             }
             return;
         }
+        if (holder.page == Page.MAIN && slot == SMALL_BACK && shopMenu != null) { later(player, () -> shopMenu.open(player)); return; }
         if (holder.page == Page.MAIN && slot == SMALL_RECORD) { later(player, () -> show(player, Page.ATTEMPTS, 0, player.getUniqueId(), -1, null)); return; }
         if (holder.page == Page.MAIN && slot == SMALL_CONTROL) { later(player, () -> show(player, Page.OPERATIONS, 0, null, 0, null)); return; }
         if (holder.page == Page.ATTEMPTS && slot == RANKING) { later(player, () -> show(player, Page.RANKING, Math.max(0, holder.returnPage), null, 0, null)); return; }
@@ -386,6 +431,6 @@ public final class tamenu {
     }
     public static void shutdown() {
         for (Player player : Bukkit.getOnlinePlayers()) if (player.getOpenInventory().getTopInventory().getHolder() instanceof Holder) player.closeInventory();
-        activity = null; challengeCreator = null; battleManager = null; bosses = null; plugin = null;
+        activity = null; challengeCreator = null; battleManager = null; bosses = null; rewardService = null; shopMenu = null; plugin = null;
     }
 }

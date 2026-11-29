@@ -17,6 +17,7 @@ import com.mlc.mlc.totalassault.data.Filereader;
 import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
 import com.mlc.mlc.totalassault.data.difficulties;
 import com.mlc.mlc.totalassault.menu.tamenu;
+import com.mlc.mlc.totalassault.reward.RewardService;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
@@ -67,6 +68,7 @@ public final class BattleManager implements Listener {
     private final JavaPlugin plugin;
     private final Filereader.ActivityConfig activity;
     private final BossRegistry bosses;
+    private final RewardService rewardService;
     private final NamespacedKey controlKey;
     private final EquipmentAttributes equipmentAttributes;
     /** 记录伤害事件的暴击判定，供最终有效伤害触发眩晕使用。 */
@@ -100,9 +102,14 @@ public final class BattleManager implements Listener {
     }
 
     public BattleManager(JavaPlugin plugin, Filereader.ActivityConfig activity, BossRegistry bosses) {
+        this(plugin, activity, bosses, null);
+    }
+
+    public BattleManager(JavaPlugin plugin, Filereader.ActivityConfig activity, BossRegistry bosses, RewardService rewardService) {
         this.plugin = plugin;
         this.activity = activity;
         this.bosses = bosses;
+        this.rewardService = rewardService;
         this.controlKey = new NamespacedKey(plugin, "totalassault_control");
         this.equipmentAttributes = new EquipmentAttributes(plugin);
         Bukkit.getPluginManager().registerEvents(this, plugin);
@@ -214,8 +221,13 @@ public final class BattleManager implements Listener {
             player.sendMessage(TaText.line("<#b8ffde>挑战状态保存失败，请联系管理员。"));
             return;
         }
-        // 必须等通关记录提交成功后再通报，避免失败或回退的出战被误报。
-        if (action.equals("通关")) broadcastCompletion(player, battle, millis);
+        // 必须等通关记录提交成功后再通报和发奖，避免失败或回退的出战被误报。
+        if (action.equals("通关")) {
+            broadcastCompletion(player, battle, millis);
+            if (rewardService != null) {
+                rewardService.grantClearRewards(player, battle.challenge().id(), battle.challenge().difficulty());
+            }
+        }
         battles.remove(player.getUniqueId());
         clearIntro(player);
         battle.boss().remove();
@@ -539,14 +551,34 @@ public final class BattleManager implements Listener {
     public void onTeleport(PlayerTeleportEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         if (intros.containsKey(id) && event.getCause() == PlayerTeleportEvent.TeleportCause.SPECTATE) return;
+        boolean sameWorld = event.getTo() != null && event.getFrom().getWorld().equals(event.getTo().getWorld());
         // 拒绝未经总力战管理器安排的跨世界入场，避免其他传送方式绕过单人限制。
-        if (!internalTeleports.contains(id) && event.getTo().getWorld().getName().startsWith("ta_")
-                && !event.getFrom().getWorld().equals(event.getTo().getWorld())) {
+        if (!internalTeleports.contains(id) && event.getTo() != null
+                && event.getTo().getWorld().getName().startsWith("ta_") && !sameWorld) {
             event.setCancelled(true);
             event.getPlayer().sendMessage(TaText.line("<#ffb4a8>不能通过传送进入总力战场地。"));
             return;
         }
-        if (!internalTeleports.contains(id) && battles.containsKey(id)) finish(event.getPlayer(), "回退", false);
+        if (internalTeleports.contains(id) || !battles.containsKey(id)) return;
+        // 同世界内使用末影珍珠、紫颂果等正常位移道具直接放行，不触发回退。
+        if (sameWorld && isAllowedArenaTeleport(event.getCause())) return;
+        // 跨世界传送保留原目的地；同世界其他传送回退后在下一刻送回大厅，避免玩家滞留场地。
+        finish(event.getPlayer(), "回退", false);
+        if (sameWorld) {
+            Player player = event.getPlayer();
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (player.isOnline() && player.getWorld().getName().startsWith("ta_")) {
+                    returnToLobby(player);
+                }
+            });
+        }
+    }
+
+    static boolean isAllowedArenaTeleport(PlayerTeleportEvent.TeleportCause cause) {
+        return cause == PlayerTeleportEvent.TeleportCause.ENDER_PEARL
+                || cause == PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT
+                || cause == PlayerTeleportEvent.TeleportCause.DISMOUNT
+                || cause == PlayerTeleportEvent.TeleportCause.EXIT_BED;
     }
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {

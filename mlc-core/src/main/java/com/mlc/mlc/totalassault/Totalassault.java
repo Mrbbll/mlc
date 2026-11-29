@@ -4,6 +4,8 @@ import com.mlc.mlc.totalassault.data.Datamanager;
 import com.mlc.mlc.totalassault.data.Filereader;
 import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
 import com.mlc.mlc.totalassault.menu.tamenu;
+import com.mlc.mlc.totalassault.reward.RewardService;
+import com.mlc.mlc.totalassault.shop.TaShopMenu;
 import com.mlc.mlc.totalassault.world.Worldmanager;
 import com.mlc.mlc.totalassault.battle.BattleManager;
 import com.mlc.mlc.totalassault.boss.BossRegistry;
@@ -24,6 +26,8 @@ public final class Totalassault {
     private static BukkitTask expirationTask;
     private static ChallengeCreator challengeCreator;
     private static BattleManager battleManager;
+    private static RewardService rewardService;
+    private static TaShopMenu shopMenu;
 
     private Totalassault() {}
 
@@ -40,12 +44,18 @@ public final class Totalassault {
                 plugin.getLogger().warning("活动 Boss 未注册或尚未实现，无法创建挑战：" + activity.bossId());
             }
             challengeCreator = new ChallengeCreator(plugin, activity, bosses);
-            battleManager = new BattleManager(plugin, activity, bosses);
-            tamenu.init(plugin, activity, challengeCreator, battleManager);
+            rewardService = new RewardService(plugin, activity);
+            shopMenu = new TaShopMenu(plugin, activity);
+            int recoveredRewards = rewardService.deliverPending(Instant.now());
+            if (recoveredRewards > 0) {
+                plugin.getLogger().info("[总力战] 启动时已补发 " + recoveredRewards + " 笔待投递奖励。");
+            }
+            battleManager = new BattleManager(plugin, activity, bosses, rewardService);
+            tamenu.init(plugin, activity, challengeCreator, battleManager, rewardService, shopMenu);
             // Paper 插件需要通过接口注册命令，不能从插件描述文件中获取命令。
             plugin.registerCommand("ta", "打开总力战菜单", (source, args) -> {
                 if (args.length > 0) {
-                    giveTickets(plugin, source.getSender(), activity, args);
+                    handleAdminCommand(plugin, source.getSender(), activity, args);
                     return;
                 }
                 if (!(source.getSender() instanceof Player player)) {
@@ -56,28 +66,73 @@ public final class Totalassault {
             });
             expirationTask = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
                 try {
+                    Instant now = Instant.now();
                     battleManager.tick();
-                    Datamanager.expireChallenges(Instant.now());
+                    Datamanager.expireChallenges(now);
                     cleanupFinishedWorlds(plugin);
+                    rewardService.tick(now);
                 } catch (SQLException e) {
                     plugin.getLogger().log(java.util.logging.Level.SEVERE, "检查总力战过期状态失败", e);
                 }
             }, 20L, 20L);
         } catch (SQLException | RuntimeException e) {
+            if (shopMenu != null) { shopMenu.shutdown(); shopMenu = null; }
+            rewardService = null;
             tamenu.shutdown();
             try { Datamanager.shutdown(); } catch (SQLException close) { e.addSuppressed(close); }
             throw e;
         }
     }
 
+    /** 分发总力战管理员子命令（赠票、手动结算、重载奖励与商店配置）。 */
+    private static void handleAdminCommand(JavaPlugin plugin, CommandSender sender,
+                                           Filereader.ActivityConfig activity, String[] args) {
+        if (!sender.isOp()) {
+            sender.sendMessage(TaText.line("<#ffb4a8>只有管理员可以使用总力战管理命令。"));
+            return;
+        }
+        String sub = args[0].toLowerCase(java.util.Locale.ROOT);
+        switch (sub) {
+            case "give" -> giveTickets(plugin, sender, activity, args);
+            case "settle" -> settleRanking(plugin, sender, args);
+            case "reload" -> reloadConfigs(plugin, sender);
+            default -> sender.sendMessage(TaText.line(
+                    "<#ffd166>用法：/ta give <玩家名或UUID> <数量> | /ta settle [force] | /ta reload"));
+        }
+    }
+
+    /** 管理员手动触发当期排行结算（活动未结束时需追加 force）。 */
+    private static void settleRanking(JavaPlugin plugin, CommandSender sender, String[] args) {
+        if (args.length > 2 || (args.length == 2 && !args[1].equalsIgnoreCase("force"))) {
+            sender.sendMessage(TaText.line("<#ffd166>用法：/ta settle [force]"));
+            return;
+        }
+        boolean force = args.length == 2;
+        try {
+            RewardService.SettlementResult result = rewardService.settleRanking(force, Instant.now());
+            sender.sendMessage(TaText.line((result.executed() ? "<#b8ffde>" : "<#ffd166>") + result.message()));
+        } catch (SQLException exception) {
+            plugin.getLogger().log(Level.SEVERE, "执行总力战排行结算失败", exception);
+            sender.sendMessage(TaText.line("<#ffb4a8>排行结算失败，请检查服务器日志。"));
+        }
+    }
+
+    /** 管理员热重载奖励与总力战商店配置。 */
+    private static void reloadConfigs(JavaPlugin plugin, CommandSender sender) {
+        try {
+            rewardService.reload();
+            shopMenu.reload();
+            sender.sendMessage(TaText.line("<#b8ffde>已重载总力战奖励配置（rewards.yml）与商店配置（shop.yml）。"));
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(Level.SEVERE, "重载总力战配置失败", exception);
+            sender.sendMessage(TaText.line("<#ffb4a8>重载失败，请检查 YAML 格式及服务器日志。"));
+        }
+    }
+
     /** 管理员向指定玩家增加当前活动、当前刷新日的挑战票。 */
     private static void giveTickets(JavaPlugin plugin, CommandSender sender,
                                     Filereader.ActivityConfig activity, String[] args) {
-        if (!sender.isOp()) {
-            sender.sendMessage(TaText.line("<#ffb4a8>只有管理员可以使用总力战赠票命令。"));
-            return;
-        }
-        if (args.length != 3 || !args[0].equalsIgnoreCase("give")) {
+        if (args.length != 3) {
             sender.sendMessage(TaText.line("<#ffd166>用法：/ta give <玩家名或UUID> <数量>"));
             return;
         }
@@ -169,6 +224,11 @@ public final class Totalassault {
             expirationTask.cancel();
             expirationTask = null;
         }
+        if (shopMenu != null) {
+            shopMenu.shutdown();
+            shopMenu = null;
+        }
+        rewardService = null;
         tamenu.shutdown();
         Datamanager.shutdown();
     }
