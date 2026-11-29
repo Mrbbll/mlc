@@ -5,10 +5,14 @@ import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
 import com.mlc.mlc.totalassault.data.difficulties;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionType;
 
 import java.sql.SQLException;
 import java.time.Instant;
@@ -28,8 +32,10 @@ public final class TotalAssaultSource {
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
 
     public record Activity(String id, String name, String bossId) {}
+    public record PotionEffectInfo(String type, int amplifier, int duration) {}
     public record Item(String slot, String material, String name, int amount, String itemModel,
-                       Integer damage, List<String> lore, Map<String, Integer> enchantments) {}
+                       Integer damage, List<String> lore, Map<String, Integer> enchantments,
+                       String potionType, List<PotionEffectInfo> potionEffects, String potionColor) {}
     public record Attempt(int number, long battleMillis, double bossHealthAfter, List<Item> items) {}
     public record Entry(String activityId, String activityName, String bossId, String uuid, String name,
                         String difficulty, long score, long battleMillis, long achievedAtMillis,
@@ -104,11 +110,42 @@ public final class TotalAssaultSource {
             List<String> lore = meta == null || meta.lore() == null ? List.of() : meta.lore().stream().map(PLAIN::serialize).toList();
             Map<String, Integer> enchantments = new LinkedHashMap<>();
             stack.getEnchantments().forEach((enchantment, level) -> enchantments.put(enchantment.getKey().toString(), level));
+            String potionType = null;
+            List<PotionEffectInfo> potionEffects = null;
+            String potionColor = null;
+            if (meta instanceof PotionMeta potionMeta) {
+                PotionType baseType = potionMeta.getBasePotionType();
+                List<PotionEffectInfo> effects = new ArrayList<>();
+                if (baseType != null) {
+                    potionType = baseType.getKey().toString();
+                    for (PotionEffect effect : baseType.getPotionEffects()) {
+                        effects.add(toPotionEffectInfo(effect));
+                    }
+                }
+                if (potionMeta.hasCustomEffects()) {
+                    for (PotionEffect effect : potionMeta.getCustomEffects()) {
+                        effects.add(toPotionEffectInfo(effect));
+                    }
+                }
+                if (!effects.isEmpty()) {
+                    potionEffects = List.copyOf(effects);
+                }
+                if (potionMeta.hasColor()) {
+                    Color color = potionMeta.getColor();
+                    if (color != null) {
+                        potionColor = String.format("#%06x", color.asRGB() & 0xFFFFFF);
+                    }
+                }
+            }
             return new Item(item.slot(), stack.getType().getKey().toString(), name, stack.getAmount(), model,
-                    damage, lore, Map.copyOf(enchantments));
+                    damage, lore, Map.copyOf(enchantments), potionType, potionEffects, potionColor);
         } catch (RuntimeException exception) {
             plugin.getLogger().warning("无法读取总力战物品快照：" + item.slot());
-            return new Item(item.slot(), "", "物品快照无法读取", 0, null, null, List.of(), Map.of());
+            return new Item(item.slot(), "", "物品快照无法读取", 0, null, null, List.of(), Map.of(), null, null, null);
         }
+    }
+
+    private static PotionEffectInfo toPotionEffectInfo(PotionEffect effect) {
+        return new PotionEffectInfo(effect.getType().getKey().toString(), effect.getAmplifier(), effect.getDuration());
     }
 }
