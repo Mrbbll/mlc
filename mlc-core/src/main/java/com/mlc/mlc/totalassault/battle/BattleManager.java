@@ -528,10 +528,8 @@ public final class BattleManager implements Listener {
     }
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
-        // 右键空气事件可能被原版预先标记为取消，不能用 ignoreCancelled 跳过。
         if (event.getHand() == EquipmentSlot.HAND
                 && (event.getAction() == Action.RIGHT_CLICK_AIR || event.getAction() == Action.RIGHT_CLICK_BLOCK)
-                && (event.getAction() == Action.RIGHT_CLICK_AIR || !event.isCancelled())
                 && battles.containsKey(event.getPlayer().getUniqueId()) && isControl(event.getItem())) {
             event.setCancelled(true);
             tamenu.open(event.getPlayer());
