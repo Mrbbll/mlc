@@ -24,6 +24,7 @@ public class EnchantmentMaxLevel {
         maxLevelMap.put(Enchantment.UNBREAKING,10);
         maxLevelMap.put(Enchantment.QUICK_CHARGE,5);
         maxLevelMap.put(Enchantment.POWER,7);
+        maxLevelMap.put(Enchantment.LOOTING,6);
     }
 
     public static int getMaxLevel(Enchantment enchantment) {

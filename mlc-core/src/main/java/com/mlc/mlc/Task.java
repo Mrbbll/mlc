@@ -7,6 +7,7 @@ import com.mlc.mlc.mlcmain.chat.commands.Item;
 import com.mlc.mlc.mlcmain.chat.listener.Chatlistener;
 import com.mlc.mlc.mlcmain.damageindicator.DamageIndicatorService;
 import com.mlc.mlc.mlcmain.enchantments.listener.Villanplus;
+import com.mlc.mlc.mlcmain.fastxporb.xporb;
 import com.mlc.mlc.mlcmain.fish.FishingEffects;
 import com.mlc.mlc.mlcmain.fish.listener.FishingListener;
 import com.mlc.mlc.mlcmain.items.itemfunc.create.crates.listener.Opencreates;
@@ -133,6 +134,7 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(new EnchantRestricter(), instance);
         Bukkit.getPluginManager().registerEvents(new Anvilcost(), instance);
         Bukkit.getPluginManager().registerEvents(new Villanplus(), instance);
+        Bukkit.getPluginManager().registerEvents(new xporb(), instance);
 
 
 

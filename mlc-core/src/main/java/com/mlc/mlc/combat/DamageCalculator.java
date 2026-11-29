@@ -14,12 +14,18 @@ public final class DamageCalculator {
         double resistance = Double.isFinite(defender.criticalResistance()) ? defender.criticalResistance() : 0;
         double chance = Math.clamp(attacker.criticalChance() - resistance, 0, 1);
         boolean critical = ThreadLocalRandom.current().nextDouble() < chance;
-        double multiplier = CombatTypes.multiplier(attacker.type(), defender.type());
+        double multiplier = CombatTypes.playerAttackMultiplier(attacker.type(), defender.type());
         if (critical) multiplier *= attacker.criticalDamage();
         return new Result(damage * multiplier * variation(), critical);
     }
 
-    public static double bossAttack(double damage) { return damage * variation(); }
+    public static double bossAttack(double damage) {
+        return bossAttack(damage, CombatTypes.Attack.NONE, CombatTypes.Defense.NONE);
+    }
+
+    public static double bossAttack(double damage, CombatTypes.Attack bossAttack, CombatTypes.Defense playerDefense) {
+        return damage * CombatTypes.bossAttackMultiplier(bossAttack, playerDefense) * variation();
+    }
 
     private static double variation() {
         return ThreadLocalRandom.current().nextDouble(MIN_VARIATION, MAX_VARIATION);

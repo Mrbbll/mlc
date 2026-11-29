@@ -26,8 +26,14 @@ items:
       - "<#ff3300>1111"
     tooltips: "mlc:mlc"
     tagged:
-      armortype:
-      damagetype:
+      # 攻击类型：NONE / EXPLOSIVE / PIERCING / MYSTIC / SONIC
+      attack_type:
+      # 防御类型：NONE / LIGHT / HEAVY / SPECIAL / ELASTIC
+      defense_type:
+      # 暴击率（0 ~ 1 小数，例如 0.25 表示 25%）
+      critical_chance:
+      # 暴击伤害倍率（>= 1，例如 2.0 表示 200%）
+      critical_damage:
       # 填写 1、2 或 3 将物品加入对应奖励池，留空则不参与抽奖。
       cratesraritytier:
     durability:

@@ -1,5 +1,6 @@
 package com.mlc.mlc.totalassault.battle;
 
+import com.mlc.mlc.combat.CombatTypes;
 import com.mlc.mlc.combat.DamageCalculator;
 import com.mlc.mlc.combat.EquipmentAttributes;
 import com.mlc.mlc.totalassault.boss.AssaultBoss;
@@ -22,10 +23,14 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.Location;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.ThrowableProjectile;
+import org.bukkit.entity.Trident;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -360,8 +365,9 @@ public final class BattleManager implements Listener {
             if (!teleport(player, intro.playerSpawn)) throw new IllegalStateException("入场演出结束后传送失败");
             Entity bossEntity = Bukkit.getEntity(battle.boss().entityId());
             if (!(bossEntity instanceof LivingEntity living) || !living.isValid()) throw new IllegalStateException("入场演出结束时 Boss 不存在");
-            battle.boss().start(plugin, player, intro.progress.ultimate(), intro.progress.stun());
+            // 先解除入场镜头施加的无敌，再交由 Boss 控制器按自身激活延迟管理无敌状态。
             living.setInvulnerable(false);
+            battle.boss().start(plugin, player, intro.progress.ultimate(), intro.progress.stun());
             battles.put(id, new Battle(battle.challenge(), battle.attemptId(), battle.boss(), System.nanoTime(),
                     battle.originalMode(), battle.originalMaximumNoDamageTicks(), battle.identities()));
             // 无论镜头自然结束还是玩家跳过，都在战斗真正开始时显示同一句台词。
@@ -574,33 +580,66 @@ public final class BattleManager implements Listener {
         event.getDrops().clear();
         finish(event.getEntity(), "保存", false);
     }
-    /** 为本场玩家与 Boss 的直接攻击计算总力战倍率。 */
+    /** 为本场玩家（含远程投射物）与 Boss 的攻击计算总力战倍率。 */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCombatDamage(EntityDamageByEntityEvent event) {
-        if (event.getDamager() instanceof Player player) {
-            Battle battle = battles.get(player.getUniqueId());
+        Player attacker = attackingPlayer(event.getDamager());
+        if (attacker != null) {
+            Battle battle = battles.get(attacker.getUniqueId());
             if (battle == null || !battle.boss().entityId().equals(event.getEntity().getUniqueId())) return;
             AssaultBoss definition = bosses.find(activity.bossId()).orElse(null);
             if (definition == null || event.getDamage() <= 0) return;
-            var result = DamageCalculator.playerAttack(event.getDamage(), equipmentAttributes.read(player),
+            var result = DamageCalculator.playerAttack(event.getDamage(),
+                    equipmentAttributes.read(attackingItem(event.getDamager(), attacker)),
                     definition.combatAttributes(battle.challenge().difficulty()));
             event.setDamage(result.damage());
-            criticalHits.put(event, result.critical() || event.isCritical());
+            criticalHits.put(event, result.critical());
         } else if (event.getEntity() instanceof Player player) {
             Battle battle = battles.get(player.getUniqueId());
             if (battle != null && battle.boss().entityId().equals(event.getDamager().getUniqueId()) && event.getDamage() > 0) {
-                event.setDamage(DamageCalculator.bossAttack(event.getDamage()));
+                AssaultBoss definition = bosses.find(activity.bossId()).orElse(null);
+                CombatTypes.Attack bossAttack = definition == null
+                        ? CombatTypes.Attack.NONE
+                        : definition.attackType(battle.challenge().difficulty());
+                CombatTypes.Defense playerDefense = equipmentAttributes.readDefense(player);
+                event.setDamage(DamageCalculator.bossAttack(event.getDamage(), bossAttack, playerDefense));
             }
         }
     }
 
-    /** 仅在伤害最终有效时累计眩晕；两种暴击同一次只计算一次。 */
+    /** 仅在伤害最终有效且触发战斗系统暴击时累计眩晕。 */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onCritical(EntityDamageByEntityEvent event) {
         Boolean critical = criticalHits.remove(event);
-        if (event.isCancelled() || !Boolean.TRUE.equals(critical) || !(event.getDamager() instanceof Player player) || event.getFinalDamage() <= 0) return;
+        Player player = attackingPlayer(event.getDamager());
+        if (event.isCancelled() || !Boolean.TRUE.equals(critical) || player == null || event.getFinalDamage() <= 0) return;
         Battle battle = battles.get(player.getUniqueId());
         if (battle != null && battle.boss().entityId().equals(event.getEntity().getUniqueId())) battle.boss().onCritical();
+    }
+
+    static Player attackingPlayer(Entity damager) {
+        if (damager instanceof Player player) return player;
+        if (damager instanceof Projectile projectile && projectile.getShooter() instanceof Player shooter) {
+            return shooter;
+        }
+        return null;
+    }
+
+    static ItemStack attackingItem(Entity damager, Player player) {
+        if (damager instanceof Trident trident) {
+            return trident.getItemStack();
+        }
+        if (damager instanceof AbstractArrow arrow) {
+            ItemStack weapon = arrow.getWeapon();
+            if (weapon != null && !weapon.getType().isAir()) return weapon;
+        }
+        if (damager instanceof ThrowableProjectile throwable) {
+            ItemStack item = throwable.getItem();
+            if (!item.getType().isAir()) return item;
+        }
+        ItemStack mainHand = player.getInventory().getItemInMainHand();
+        if (!mainHand.getType().isAir()) return mainHand;
+        return player.getInventory().getItemInOffHand();
     }
     @EventHandler
     public void onBossDeath(EntityDeathEvent event) {

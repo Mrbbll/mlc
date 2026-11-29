@@ -1,6 +1,7 @@
 package com.mlc.mlc.totalassault.boss;
 
 import com.mlc.mlc.combat.CombatAttributes;
+import com.mlc.mlc.combat.CombatTypes;
 import org.bukkit.Location;
 import org.bukkit.Material;
 
@@ -17,6 +18,8 @@ public interface AssaultBoss {
     /** 用于通关通报的纯文字名称，展示时由调用方转义并套用格式。 */
     default String displayName() { return id(); }
     default List<SkillInfo> skillInfo(String difficulty) { return List.of(); }
+    /** 未设置时为无属性攻击。 */
+    default CombatTypes.Attack attackType(String difficulty) { return CombatTypes.Attack.NONE; }
     /** 未设置时不参与属性克制，也没有暴击抗性。 */
     default CombatAttributes.Defender combatAttributes(String difficulty) { return CombatAttributes.Defender.DEFAULT; }
     BossAttributes attributes(String difficulty);

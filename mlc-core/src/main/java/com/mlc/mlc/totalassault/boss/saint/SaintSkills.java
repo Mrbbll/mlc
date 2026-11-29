@@ -75,6 +75,8 @@ final class SaintSkills implements BossHandle {
             new SoundCue("minecraft:entity.arrow.hit_player", 0.8f, 1.0f));
     private static final SoundCue TRACKING_SHOT = new SoundCue("minecraft:entity.snowball.throw", 0.6f, 1.3f);
     private static final SoundCue BARRAGE_SHOT = new SoundCue("minecraft:entity.arrow.shoot", 0.45f, 1.6f);
+    private static final SoundCue LIGHTNING_ZONE_TICK = new SoundCue("minecraft:block.beacon.deactivate", 0.65f, 1.8f);
+    private static final Particle.DustOptions LIGHTNING_ZONE_COLOR = new Particle.DustOptions(Color.fromRGB(95, 210, 255), 1.1f);
     /** 普通技能的轮换顺序；大招由进度单独触发。 */
     private static final SaintDifficulty.Skill[] ROTATION = {
             SaintDifficulty.Skill.NORMAL_ATTACK, SaintDifficulty.Skill.LIGHTNING, SaintDifficulty.Skill.SHOCKWAVE,
@@ -86,6 +88,7 @@ final class SaintSkills implements BossHandle {
     private final long[] ready = new long[ROTATION.length];
     private final SaintDifficulty difficulty;
     private final List<Bullet> bullets = new ArrayList<>();
+    private final List<HazardZone> zones = new ArrayList<>();
     private Player player;
     private BukkitTask task;
     private AssaultBossBar bossBar;
@@ -94,6 +97,7 @@ final class SaintSkills implements BossHandle {
     private long lastTime;
     private long nextDialogue;
     private long activeAt;
+    private boolean waitingActivation;
     private long stunnedUntil;
     private boolean pendingStun;
     private int current = -1;
@@ -136,6 +140,26 @@ final class SaintSkills implements BossHandle {
         private void remove() { if (display != null) display.remove(); }
     }
 
+    /** 苍雷神罚落地后生成的持续雷电伤害区。 */
+    private static final class HazardZone {
+        private final Location center;
+        private final double radius;
+        private final double damage;
+        private final long intervalNanos;
+        private final long expiresAt;
+        private long nextDamageAt;
+        private int particleTicks;
+
+        private HazardZone(Location center, double radius, double damage, long intervalNanos, long now, long durationNanos) {
+            this.center = center;
+            this.radius = radius;
+            this.damage = damage;
+            this.intervalNanos = intervalNanos;
+            this.expiresAt = now + durationNanos;
+            this.nextDamageAt = now + intervalNanos;
+        }
+    }
+
     SaintSkills(Mannequin entity, double maximumHealth, Saint.Model model, SaintDifficulty difficulty) {
         this.entity = entity;
         this.maximumHealth = maximumHealth;
@@ -155,6 +179,10 @@ final class SaintSkills implements BossHandle {
         this.stun = Math.max(0, Math.min(FULL, stun));
         this.lastTime = System.nanoTime();
         this.activeAt = this.lastTime + SaintDifficulty.ACTIVATION_DELAY_TICKS * 50_000_000L;
+        this.waitingActivation = SaintDifficulty.ACTIVATION_DELAY_TICKS > 0;
+        if (this.waitingActivation) {
+            entity.setInvulnerable(true);
+        }
         this.nextDialogue = this.activeAt + 20_000_000_000L;
         // 控制器只在镜头结束或跳过后启动，因此入场镜头期间不会显示进度条。
         bossBar = new AssaultBossBar(player, "圣徒", entity.getHealth(), maximumHealth, this.stun, this.ultimate);
@@ -163,7 +191,7 @@ final class SaintSkills implements BossHandle {
 
     @Override
     public void onCritical() {
-        if (task == null || stunnedUntil > System.nanoTime() || pendingStun) return;
+        if (task == null || waitingActivation || stunnedUntil > System.nanoTime() || pendingStun) return;
         stun = Math.min(FULL, stun + SaintDifficulty.STUN_PER_CRITICAL);
         if (stun < FULL) return;
         stun = 0;
@@ -184,9 +212,13 @@ final class SaintSkills implements BossHandle {
         facePlayer();
         long now = System.nanoTime();
         if (now < activeAt) {
-            // 等待激活期间允许玩家攻击，但技能和大招进度都不运行。
+            // 等待激活期间 Boss 保持无敌，技能和大招进度都不运行。
             lastTime = now;
             return;
+        }
+        if (waitingActivation) {
+            waitingActivation = false;
+            entity.setInvulnerable(false);
         }
         if (now >= nextDialogue) {
             String dialogue = DIALOGUES.get(ThreadLocalRandom.current().nextInt(DIALOGUES.size()));
@@ -197,6 +229,8 @@ final class SaintSkills implements BossHandle {
         lastTime = now;
         tickBullets();
         // 弹幕伤害可能同步触发死亡和出战结束，此时控制器已经被清理。
+        if (task == null) return;
+        tickZones(now);
         if (task == null) return;
         if (now < stunnedUntil) return;
         // 大招充满后立即打断普通技能；眩晕期间则等待眩晕结束。
@@ -212,7 +246,7 @@ final class SaintSkills implements BossHandle {
             }
             preview();
             if (now < hitAt) return;
-            hit();
+            hit(now);
             SaintDifficulty.AreaSkill settings = areaSkill(current);
             if (++strikes < settings.strikes()) {
                 // 普通攻击的每一轮重新锁定玩家，其他技能沿用最初的目标位置。
@@ -378,14 +412,29 @@ final class SaintSkills implements BossHandle {
                 1, 0, 0, 0, 0, color);
     }
 
-    private void hit() {
+    private void hit(long now) {
         Location center = current == 0 || current == 1 ? target : entity.getLocation();
+        SaintDifficulty.AreaSkill settings = areaSkill(current);
+        if (current == 1) {
+            // 召唤纯视觉虚拟闪电实体模拟雷击，并在落点生成持续伤害区。
+            entity.getWorld().strikeLightningEffect(center);
+            if (settings.zoneDurationTicks() > 0 && settings.zoneIntervalTicks() > 0 && settings.zoneDamage() > 0) {
+                zones.add(new HazardZone(
+                        center.clone(),
+                        settings.radius(),
+                        settings.zoneDamage(),
+                        settings.zoneIntervalTicks() * 50_000_000L,
+                        now,
+                        settings.zoneDurationTicks() * 50_000_000L
+                ));
+            }
+        }
         // 即使玩家成功躲开，也能听到技能落下的声音。
         playSound(center, sounds(current).hit());
         Vector delta = player.getLocation().toVector().subtract(center.toVector());
-        SaintDifficulty.AreaSkill settings = areaSkill(current);
         double radius = settings.radius();
-        if (Math.abs(delta.getY()) > 3) return;
+        // 落雷（苍雷神罚）与 20 格全屏大招无视 Y 轴高度差。
+        if (current != 1 && current != 3 && Math.abs(delta.getY()) > 3) return;
         delta.setY(0);
         if (delta.lengthSquared() > radius * radius) return;
         if (settings.halfAngleDegrees() < 180 && delta.lengthSquared() > 0.0001) {
@@ -401,6 +450,45 @@ final class SaintSkills implements BossHandle {
         }
         if (settings.slownessTicks() > 0 && !player.isDead()) {
             player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, settings.slownessTicks(), settings.slownessAmplifier()));
+        }
+    }
+
+    /** 推进落雷遗留的持续伤害区：绘制雷电粒子并对区域内玩家定期造成伤害。 */
+    private void tickZones(long now) {
+        var iterator = zones.iterator();
+        while (iterator.hasNext()) {
+            HazardZone zone = iterator.next();
+            if (now >= zone.expiresAt || player.isDead()) {
+                iterator.remove();
+                continue;
+            }
+            if (zone.particleTicks++ % 4 == 0) {
+                drawHazardZone(zone);
+            }
+            if (now < zone.nextDamageAt) continue;
+            zone.nextDamageAt += zone.intervalNanos;
+            Vector delta = player.getLocation().toVector().subtract(zone.center.toVector());
+            delta.setY(0);
+            if (delta.lengthSquared() > zone.radius * zone.radius) continue;
+            playSound(zone.center, LIGHTNING_ZONE_TICK);
+            player.damage(zone.damage, entity);
+            if (task == null) return;
+        }
+    }
+
+    private void drawHazardZone(HazardZone zone) {
+        var world = entity.getWorld();
+        for (int i = 0; i < 20; i++) {
+            double angle = 2 * Math.PI * i / 20;
+            Location point = zone.center.clone().add(Math.cos(angle) * zone.radius, 0.15, Math.sin(angle) * zone.radius);
+            world.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, LIGHTNING_ZONE_COLOR);
+        }
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        for (int i = 0; i < 5; i++) {
+            double angle = random.nextDouble(0, 2 * Math.PI);
+            double dist = Math.sqrt(random.nextDouble()) * zone.radius;
+            Location spark = zone.center.clone().add(Math.cos(angle) * dist, 0.25 + random.nextDouble(0, 0.5), Math.sin(angle) * dist);
+            world.spawnParticle(Particle.ELECTRIC_SPARK, spark, 1, 0.05, 0.1, 0.05, 0.02);
         }
     }
 
@@ -514,6 +602,7 @@ final class SaintSkills implements BossHandle {
         if (bossBar != null) { bossBar.remove(); bossBar = null; }
         bullets.forEach(Bullet::remove);
         bullets.clear();
+        zones.clear();
         try { model.close(); } finally { entity.remove(); }
     }
 }

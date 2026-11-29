@@ -1,6 +1,7 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
 import com.mlc.mlc.combat.CombatAttributes;
+import com.mlc.mlc.combat.CombatTypes;
 import com.mlc.mlc.totalassault.boss.AssaultBoss;
 import com.mlc.mlc.totalassault.boss.BossAttributes;
 import com.mlc.mlc.totalassault.boss.BossHandle;
@@ -27,6 +28,7 @@ public final class Saint implements AssaultBoss {
     public record Progress(double ultimate, double stun) {}
     @Override public String id() { return "saint"; }
     @Override public String displayName() { return "圣徒"; }
+    @Override public CombatTypes.Attack attackType(String difficulty) { return SaintDifficulty.attackType(difficulty); }
     @Override public CombatAttributes.Defender combatAttributes(String difficulty) { return SaintDifficulty.combatAttributes(difficulty); }
     @Override public Set<String> bannedModels() { return Set.of(); }
     @Override public Set<Material> bannedMaterials() { return Set.of(); }
@@ -43,6 +45,10 @@ public final class Saint implements AssaultBoss {
             if (settings instanceof SaintDifficulty.AreaSkill area) {
                 details.add("伤害：" + area.damage() + "　范围：" + area.radius() + " 格");
                 details.add("预警：" + area.warningTicks() + " 刻　攻击次数：" + area.strikes());
+                if (area.zoneDurationTicks() > 0 && area.zoneIntervalTicks() > 0) {
+                    details.add("持续伤害区：每 " + area.zoneIntervalTicks() + " 刻 " + area.zoneDamage()
+                            + " 伤害，持续 " + area.zoneDurationTicks() + " 刻");
+                }
                 if (area.slownessTicks() > 0) details.add("迟缓：" + (area.slownessAmplifier() + 1) + " 级，持续 " + area.slownessTicks() + " 刻");
             } else if (settings instanceof SaintDifficulty.ProjectileSkill projectile) {
                 details.add("每发伤害：" + projectile.damage() + "　发射间隔：" + projectile.intervalTicks() + " 刻");

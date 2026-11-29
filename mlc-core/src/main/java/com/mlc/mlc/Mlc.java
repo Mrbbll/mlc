@@ -1,5 +1,6 @@
 package com.mlc.mlc;
 
+import com.mlc.mlc.combat.EquipmentAttributes;
 import com.mlc.mlc.mlcmain.hook.economy.MlcEconomy;
 import com.mlc.mlc.mlcmain.hook.economy.Moneyfilemanager;
 import com.mlc.mlc.mlcmain.hook.xearomap.XaeroMapHook;
@@ -35,8 +36,10 @@ public final class Mlc extends JavaPlugin {
     public static FileConfiguration fileConfiguration;
     public static int wordsnum;
     public static List<Material> crops = new ArrayList<>();
-    public static NamespacedKey damagetype;
-    public static NamespacedKey armortype;
+    public static NamespacedKey attackType;
+    public static NamespacedKey defenseType;
+    public static NamespacedKey criticalChance;
+    public static NamespacedKey criticalDamage;
     public static NamespacedKey raritytier;
     public static Map<UUID,UUID> Tpamap = new HashMap<>();
     public static Map<UUID,UUID> Tpaheremap = new HashMap<>();
@@ -89,8 +92,10 @@ public final class Mlc extends JavaPlugin {
         BuybackShop.initConfig();
         fileConfiguration = instance.getConfig();
         wordsnum = this.getConfig().getInt("words");
-        damagetype = new NamespacedKey(this,"damagetype");
-        armortype = new NamespacedKey(this,"armortype");
+        attackType = new NamespacedKey(this, EquipmentAttributes.ATTACK_TYPE_KEY);
+        defenseType = new NamespacedKey(this, EquipmentAttributes.DEFENSE_TYPE_KEY);
+        criticalChance = new NamespacedKey(this, EquipmentAttributes.CRITICAL_CHANCE_KEY);
+        criticalDamage = new NamespacedKey(this, EquipmentAttributes.CRITICAL_DAMAGE_KEY);
         raritytier = new NamespacedKey(this,"raritytier");
 
 
