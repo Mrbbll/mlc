@@ -45,8 +45,8 @@ public final class tamenu {
     private static final MiniMessage MINI = MiniMessage.miniMessage();
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Shanghai"));
     private static final int[] CONTENT = {10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
-    private static final int BACK = 45, PREVIOUS = 46, RANK_REWARDS = 49, INFO = 4, RANKING = 50, NEXT = 52, CLOSE = 53;
-    private static final int SMALL_BACK = 18, SMALL_STATUS = 20, SMALL_MODE = 21, SMALL_RECORD = 22, SMALL_CONTROL = 24, SMALL_CLOSE = 26;
+    private static final int BACK = 45, PREVIOUS = 46, RANK_REWARDS = 49, INFO = 4, NEXT = 52, CLOSE = 53;
+    private static final int SMALL_BACK = 18, SMALL_STATUS = 20, SMALL_MODE = 21, SMALL_RECORD = 22, SMALL_RANKING = 23, SMALL_CONTROL = 24, SMALL_CLOSE = 26;
     public static JavaPlugin plugin;
     private static Supplier<Filereader.ActivityConfig> activitySupplier;
     private static ChallengeCreator challengeCreator;
@@ -160,7 +160,12 @@ public final class tamenu {
                 "<#aab8b0>Boss：<#ffffff>" + escape(bossDisplayName),
                 "<#aab8b0>活动：" + (active ? "<#b8ffde>进行中" : now.isBefore(activity.start()) ? "<#ffd166>尚未开始" : "<#ffb4a8>已结束"),
                 "<#aab8b0>开始：<#ffffff>" + DATE.format(activity.start()) + " 北京时间",
-                "<#aab8b0>结束：<#ffffff>" + DATE.format(end) + " 北京时间"));
+                "<#aab8b0>结束：<#ffffff>" + DATE.format(end) + " 北京时间",
+                "<#4a5c52>──────────────",
+                "<#ffd166>战斗属性规则：",
+                "<#aab8b0>· 防御类型<#ffffff>仅计算头盔槽位<#aab8b0>（无属性头盔受 Boss <#ffb4a8>2.0×<#aab8b0> 伤害）",
+                "<#aab8b0>· 克制：<#ff595e>爆发<#aab8b0>→<#ff595e>轻  <#ffd166>贯穿<#aab8b0>→<#ffd166>重  <#4cc9f0>神秘<#aab8b0>→<#4cc9f0>特殊  <#c77dff>振动<#aab8b0>→<#c77dff>弹力",
+                "<#aab8b0>· 倍率：克制 <#b8ffde>2.0×<#aab8b0> / 有效 <#ffd166>1.5×<#aab8b0> / 抵抗 <#829ab1>0.5×<#aab8b0>（无属性武器 <#829ab1>0.5×<#aab8b0>）"));
         holder.inventory.setItem(SMALL_BACK, icon(Material.EMERALD, "<#7ce8ff>总力战商店",
                 "<#aab8b0>当前硬币：<#ffd166>" + coins + " " + RewardItemResolver.TA_COIN_SPRITE,
                 "<#b8ffde>» 点击打开兑换商店"));
@@ -177,8 +182,11 @@ public final class tamenu {
                     "<#b8ffde>» 点击切换为模拟战"));
         holder.inventory.setItem(SMALL_RECORD, score.isPresent()
                 ? icon(Material.WRITABLE_BOOK, "<#ffd166>本期最佳成绩", "<#aab8b0>难度：<#ffffff>" + escape(difficultyName(score.get().difficultyOrder())),
-                    "<#aab8b0>用时：<#ffffff>" + duration(score.get().battleMillis()), "<#b8ffde>» 点击查看出战记录与排行榜")
-                : icon(Material.BOOK, "<#ffd166>出战记录与排行榜", "<#71877a>尚无通关成绩", "<#b8ffde>» 点击查看排行榜"));
+                    "<#aab8b0>用时：<#ffffff>" + duration(score.get().battleMillis()), "<#b8ffde>» 点击查看出战记录")
+                : icon(Material.BOOK, "<#ffd166>本期最佳成绩", "<#71877a>尚无通关成绩"));
+        holder.inventory.setItem(SMALL_RANKING, icon(Material.GOLD_INGOT, "<#ffd166>本期排行榜",
+                "<#aab8b0>查看全服排名、出战记录与排行奖励",
+                "<#b8ffde>» 点击查看排行榜"));
         holder.inventory.setItem(SMALL_CONTROL, (current.isPresent() || mockSession.isPresent())
                 ? icon(Material.CLOCK, mockSession.isPresent() ? "<#7ce8ff>当前模拟战" : "<#ffd166>当前挑战", "<#b8ffde>» 点击查看操作")
                 : icon(Material.CLOCK, "<#aab8b0>当前没有挑战", "<#71877a>选择已解锁的难度创建挑战"));
@@ -291,7 +299,7 @@ public final class tamenu {
                     "<#aab8b0>得分：<#ffffff>" + entry.score(), "<#aab8b0>用时：<#ffffff>" + duration(entry.battleMillis()),
                     "<#b8ffde>» 点击查看出战记录"));
         }
-        holder.inventory.setItem(BACK, icon(Material.ARROW, "<#b8ffde>返回出战记录"));
+        holder.inventory.setItem(BACK, icon(Material.ARROW, "<#b8ffde>返回总力战"));
         if (rewardService != null) {
             holder.inventory.setItem(RANK_REWARDS, rankRewardsIcon(rewardService.config().rankTiers()));
         }
@@ -349,7 +357,6 @@ public final class tamenu {
                     "<#aab8b0>Boss 剩余血量：<#ffffff>" + attempt.bossHealthAfter(), "<#b8ffde>» 点击查看进场物品"));
         }
         holder.inventory.setItem(BACK, icon(Material.ARROW, rankingPage < 0 ? "<#b8ffde>返回总力战" : "<#b8ffde>返回排行榜"));
-        holder.inventory.setItem(RANKING, icon(Material.GOLD_INGOT, "<#ffd166>排行榜", "<#b8ffde>» 点击查看其他玩家成绩"));
         pagination(holder, page, pages);
         player.openInventory(holder.inventory);
     }
@@ -446,12 +453,6 @@ public final class tamenu {
         if (!small && slot == BACK) {
             if (holder.page == Page.ITEMS) later(player, () -> show(player, Page.ATTEMPTS, holder.pageNumber, holder.subject, holder.returnPage, null));
             else if (holder.page == Page.ATTEMPTS && holder.returnPage >= 0) later(player, () -> show(player, Page.RANKING, holder.returnPage, null, 0, null));
-            else if (holder.page == Page.RANKING) later(player, () -> {
-                try {
-                    if (Datamanager.bestScore(player.getUniqueId(), activitySupplier.get().id()).isPresent()) attemptList(player, 0, player.getUniqueId(), -1);
-                    else main(player, false);
-                } catch (SQLException exception) { report(player, exception); }
-            });
             else later(player, () -> show(player, Page.MAIN, 0, null, 0, null));
             return;
         }
@@ -465,9 +466,18 @@ public final class tamenu {
         }
         if (holder.page == Page.MAIN && slot == SMALL_BACK && shopMenu != null) { later(player, () -> shopMenu.open(player)); return; }
         if (holder.page == Page.MAIN && slot == SMALL_MODE) { later(player, () -> show(player, Page.MAIN, 0, null, 0, null, !holder.mockMode)); return; }
-        if (holder.page == Page.MAIN && slot == SMALL_RECORD) { later(player, () -> show(player, Page.ATTEMPTS, 0, player.getUniqueId(), -1, null)); return; }
+        if (holder.page == Page.MAIN && slot == SMALL_RECORD) {
+            later(player, () -> {
+                try {
+                    if (Datamanager.bestScore(player.getUniqueId(), activitySupplier.get().id()).isPresent()) {
+                        attemptList(player, 0, player.getUniqueId(), -1);
+                    }
+                } catch (SQLException exception) { report(player, exception); }
+            });
+            return;
+        }
+        if (holder.page == Page.MAIN && slot == SMALL_RANKING) { later(player, () -> show(player, Page.RANKING, 0, null, 0, null)); return; }
         if (holder.page == Page.MAIN && slot == SMALL_CONTROL) { later(player, () -> show(player, Page.OPERATIONS, 0, null, 0, null)); return; }
-        if (holder.page == Page.ATTEMPTS && slot == RANKING) { later(player, () -> show(player, Page.RANKING, Math.max(0, holder.returnPage), null, 0, null)); return; }
         if (holder.page == Page.OPERATIONS && (slot == 10 || slot == 12 || slot == 14 || slot == 16)) {
             later(player, () -> {
                 player.closeInventory();

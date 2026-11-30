@@ -1,5 +1,7 @@
 package com.mlc.mlc.totalassault.battle;
 
+import com.mlc.mlc.Mlc;
+import com.mlc.mlc.combat.CombatTypes;
 import com.mlc.mlc.totalassault.boss.AssaultBoss;
 import com.mlc.mlc.totalassault.data.Banneditem;
 import com.mlc.mlc.totalassault.data.Filereader;
@@ -73,6 +75,13 @@ public final class EquipmentCheck {
         if (original == null) return;
         identities.add(original);
         if (Banneditem.isitembanned(item, bannedModels, bannedMaterials)) errors.add(label + "的物品已被禁止。");
+        if ((slot.equals("MAIN_HAND") || slot.equals("OFF_HAND"))
+                && !isAttackWeapon(item) && !isDefenseEquipment(item)) {
+            errors.add(label + "只能放置常规攻击武器或防御装备（盾牌/不死图腾）。");
+        }
+        if (auxiliary && isAttackWeapon(item)) {
+            errors.add(label + "（辅助栏位）不能放置攻击类型武器。");
+        }
 
         ItemMeta meta = item.getItemMeta();
         String key;
@@ -87,6 +96,38 @@ public final class EquipmentCheck {
         if (used.contains(key)) errors.add(label + "的物品已在本次挑战中使用过。");
         int separator = key.indexOf(':');
         items.add(new TotalAssaultStorage.AttemptItem(slot, key.substring(0, separator), key.substring(separator + 1), item.serializeAsBytes()));
+    }
+
+    /** 常规攻击武器（原版近战/远程武器，或带非 NONE 攻击属性的自定义武器）。 */
+    private static boolean isAttackWeapon(ItemStack item) {
+        if (item == null || item.getType().isAir()) return false;
+        Material material = item.getType();
+        String name = material.name();
+        if (name.endsWith("_SWORD")
+                || name.endsWith("_AXE")
+                || name.endsWith("_SPEAR")
+                || material == Material.TRIDENT
+                || material == Material.BOW
+                || material == Material.CROSSBOW
+                || material == Material.MACE) {
+            return true;
+        }
+        if (item.hasItemMeta() && Mlc.attackType != null) {
+            String raw = item.getItemMeta().getPersistentDataContainer().get(Mlc.attackType, PersistentDataType.STRING);
+            if (raw != null && !raw.isBlank()) {
+                try {
+                    return CombatTypes.Attack.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT)) != CombatTypes.Attack.NONE;
+                } catch (IllegalArgumentException ignored) { }
+            }
+        }
+        return false;
+    }
+
+    /** 常规防御类手部装备（盾牌、不死图腾）。 */
+    private static boolean isDefenseEquipment(ItemStack item) {
+        if (item == null || item.getType().isAir()) return false;
+        Material material = item.getType();
+        return material == Material.SHIELD || material == Material.TOTEM_OF_UNDYING;
     }
 
     /** 药水只比较效果类型；普通辅助物品按材质比较。 */

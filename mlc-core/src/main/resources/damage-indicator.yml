@@ -11,7 +11,9 @@ position:
 
 # 文本支持 MiniMessage，<damage> 会替换为本次事件的最终伤害。
 # 未取消的攻击事件若最终伤害为零，则显示 miss-format。
+# 非总力战的普通伤害仅使用 plain-format 显示纯数字，不带属性克制前缀。
 # 暴击时（仅限总力战暴击，不含原版跳劈暴击）整体会自动加粗并使用更大的缩放与弹跳。
+plain-format: '<white><damage></white>'
 miss-format: '<white><bold>MISS</bold>'
 formats:
   WEAK: '<red>WEAK <damage></red>'

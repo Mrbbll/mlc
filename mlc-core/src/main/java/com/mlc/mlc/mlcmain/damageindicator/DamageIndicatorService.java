@@ -2,10 +2,8 @@ package com.mlc.mlc.mlcmain.damageindicator;
 
 import com.mlc.mlc.combat.CombatTypes;
 import com.mlc.mlc.combat.Effectiveness;
-import com.mlc.mlc.combat.EquipmentAttributes;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Location;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -29,7 +27,6 @@ public final class DamageIndicatorService implements Listener {
 
     private final JavaPlugin plugin;
     private final DamageIndicatorConfig config;
-    private final EquipmentAttributes equipmentAttributes;
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
     private final DecimalFormat damageFormat = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.ROOT));
     private final Set<DamageHologram> activeHolograms = new HashSet<>();
@@ -38,7 +35,6 @@ public final class DamageIndicatorService implements Listener {
     public DamageIndicatorService(JavaPlugin plugin) {
         this.plugin = plugin;
         this.config = new DamageIndicatorConfig(plugin);
-        this.equipmentAttributes = new EquipmentAttributes(plugin);
     }
 
     /** 记录总力战战斗系统本次攻击的属性克制与暴击结果（不含原版跳劈暴击）。 */
@@ -53,12 +49,11 @@ public final class DamageIndicatorService implements Listener {
         CombatHit hit = combatHits.remove(event);
         if (event.isCancelled() || !config.enabled() || !(event.getEntity() instanceof LivingEntity victim)) return;
 
-        CombatHit resolvedHit = hit != null ? hit : resolveFromEquipment(event.getDamager(), victim);
         // Capture the position before a lethal hit can remove the victim.
         Location location = createLocation(victim);
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             if (config.enabled() && !event.isCancelled()) {
-                show(location, event.getFinalDamage(), resolvedHit);
+                show(location, event.getFinalDamage(), hit);
             }
         });
     }
@@ -77,7 +72,11 @@ public final class DamageIndicatorService implements Listener {
         if (finalDamage <= 0.0d) {
             return config.missFormat();
         }
-        String formatted = config.damageFormat(hit.effectiveness()).replace("<damage>", damageFormat.format(finalDamage));
+        String damageText = damageFormat.format(finalDamage);
+        if (hit == null) {
+            return config.plainFormat().replace("<damage>", damageText);
+        }
+        String formatted = config.damageFormat(hit.effectiveness()).replace("<damage>", damageText);
         return hit.critical() ? "<bold>" + formatted + "</bold>" : formatted;
     }
 
@@ -89,7 +88,7 @@ public final class DamageIndicatorService implements Listener {
                 .toList();
         if (viewers.isEmpty()) return;
 
-        boolean critical = finalDamage > 0.0d && hit.critical();
+        boolean critical = finalDamage > 0.0d && hit != null && hit.critical();
         String format = formatText(finalDamage, hit);
         DamageHologram hologram = new DamageHologram(plugin, config, location, miniMessage.deserialize(format), critical, viewers);
         activeHolograms.add(hologram);
@@ -98,12 +97,6 @@ public final class DamageIndicatorService implements Listener {
                 hologram.destroy();
             }
         });
-    }
-
-    private CombatHit resolveFromEquipment(Entity damager, LivingEntity victim) {
-        CombatTypes.Attack attack = equipmentAttributes.read(damager).type();
-        CombatTypes.Defense defense = equipmentAttributes.readDefense(victim);
-        return new CombatHit(Effectiveness.of(attack, defense), false);
     }
 
     private Location createLocation(LivingEntity victim) {

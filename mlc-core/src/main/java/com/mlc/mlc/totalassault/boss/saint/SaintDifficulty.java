@@ -49,9 +49,9 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
             case "hard" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
             case "hardcore" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
             case "ex" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
-            case "ins" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
-            case "tm" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
-            case "lu" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
+            case "ins" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0.10);
+            case "tm" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0.18);
+            case "lu" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0.25);
             default -> throw new IllegalArgumentException("未知圣徒难度：" + difficulty);
         };
     }
@@ -150,27 +150,27 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
                     Map.entry(Skill.MOVE, new ProjectileSkill(24, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
                     Map.entry(Skill.BARRAGE, new ProjectileSkill(19.2, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
                     Map.entry(Skill.ULTIMATE, new AreaSkill(78, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
-            case "ins" -> new SaintDifficulty(1000, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(48, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(78, 3, 180, 30, 12, 1, 0, 60, 60, 0, 3.6, 120, 4)), // 落雷：迟缓 60 刻，一级 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(72, 12, 45, 40, 16, 1, 0, 60, 60, 0)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(36, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60, 140)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(30, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(120, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
-            case "tm" -> new SaintDifficulty(2000, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(60, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(102, 3, 180, 30, 12, 1, 0, 60, 120, 1, 4.8, 120, 4)), // 落雷：迟缓 120 刻，2级 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(96, 12, 45, 40, 16, 1, 0, 60, 60, 0)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(48, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60, 140)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(42, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(156, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
-            case "lu" -> new SaintDifficulty(4000, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(84, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(132, 3, 180, 30, 12, 1, 0, 60, 180, 1, 6.4, 120, 4)), // 落雷：迟缓 180 刻，2级 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(126, 12, 45, 40, 16, 1, 0, 60, 60, 0)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(66, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60, 140)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(60, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(192, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
+            case "ins" -> new SaintDifficulty(1500, Map.ofEntries(
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(54, 3, 180, 20, 8, 5, 12, 56)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(88, 3, 180, 30, 12, 1, 0, 56, 60, 0, 4.2, 120, 4)), // 落雷：迟缓 60 刻，一级 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(82, 12, 45, 40, 16, 1, 0, 56, 60, 0)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(42, 18, 0.32, 10, 40, 1, 0.75, 0.5, 56, 140)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(34, 20, 0.48, 5, 80, 2.5, 0.75, 0.5, 56)), // 头顶弹幕
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(138, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
+            case "tm" -> new SaintDifficulty(4000, Map.ofEntries(
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(72, 3, 180, 18, 7, 5, 11, 50)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(120, 3, 180, 28, 11, 1, 0, 50, 120, 1, 5.8, 120, 4)), // 落雷：迟缓 120 刻，二级 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(114, 12, 45, 36, 15, 1, 0, 50, 80, 0)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(58, 16, 0.34, 9, 40, 1, 0.75, 0.5, 50, 160)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(50, 18, 0.50, 5, 85, 2.5, 0.75, 0.5, 50)), // 头顶弹幕
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(186, 20, 180, 56, 0, 1, 0, 0)))); // 大招，进度满时触发
+            case "lu" -> new SaintDifficulty(8000, Map.ofEntries(
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(102, 3.2, 180, 16, 6, 5, 10, 44)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(162, 3.2, 180, 26, 10, 1, 0, 44, 180, 1, 8.0, 140, 4)), // 落雷：迟缓 180 刻，二级 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(156, 13, 48, 34, 14, 1, 0, 44, 100, 1)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(82, 15, 0.36, 8, 40, 1, 0.75, 0.5, 44, 180)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(74, 16, 0.52, 4, 90, 2.5, 0.75, 0.5, 44)), // 头顶弹幕
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(240, 20, 180, 52, 0, 1, 0, 0)))); // 大招，进度满时触发
             default -> throw new IllegalArgumentException("未知圣徒难度：" + id);
         };
     }

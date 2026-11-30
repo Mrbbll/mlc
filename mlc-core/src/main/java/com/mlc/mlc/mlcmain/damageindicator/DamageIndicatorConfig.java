@@ -45,6 +45,11 @@ final class DamageIndicatorConfig {
         return configuration.getString("formats." + effectiveness.name(), effectiveness.defaultFormat());
     }
 
+    /** 非总力战普通伤害的纯数字格式（不带克制前缀）。 */
+    public String plainFormat() {
+        return configuration.getString("plain-format", "<white><damage></white>");
+    }
+
     public String missFormat() {
         return configuration.getString("miss-format", "<white><bold>MISS</bold>");
     }

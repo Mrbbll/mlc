@@ -55,6 +55,10 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    MineVegasCasinoPlugin:
+      load: AFTER
+      required: false
+      join-classpath: false
 permissions:
   mlc.op:
     description: "管理 MLC"

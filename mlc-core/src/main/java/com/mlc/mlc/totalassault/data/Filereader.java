@@ -33,10 +33,10 @@ public final class Filereader {
     private static final String SCHEMA_RESOURCE = "/totalassault/schema.sql";
     private static final String DATABASE_FILE = "totalassault.db";
 
-    // 活动开始时间按北京时间解析，避免受服务器所在时区影响。
+    // 活动开始时间按北京时间解析，兼容单/双位月、日、小时（如 2026-12-1 或 2026-12-01）。
     private static final ZoneId ACTIVITY_ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter ACTIVITY_TIME_FORMAT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+            DateTimeFormatter.ofPattern("yyyy-M-d H:mm:ss");
 
     private Filereader() {}
 
@@ -76,7 +76,7 @@ public final class Filereader {
         String name = Objects.requireNonNull(config.getString("activity.name"), "缺少活动名称");
         String boss = Objects.requireNonNull(config.getString("activity.boss-id"), "缺少 Boss ID");
         String start = Objects.requireNonNull(config.getString("activity.start"), "缺少活动开始时间");
-        Instant startTime = LocalDateTime.parse(start, ACTIVITY_TIME_FORMAT)
+        Instant startTime = LocalDateTime.parse(start.trim(), ACTIVITY_TIME_FORMAT)
                 .atZone(ACTIVITY_ZONE).toInstant();
         List<String> order = Arrays.stream(difficulties.values())
                 .map(difficulties::getId)

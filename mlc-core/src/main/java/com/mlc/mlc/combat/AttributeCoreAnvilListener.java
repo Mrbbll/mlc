@@ -6,6 +6,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.inventory.AnvilInventory;
@@ -59,7 +60,7 @@ public final class AttributeCoreAnvilListener implements Listener {
         this.coreKey = new NamespacedKey(instance, "attribute_core");
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onPrepareAnvil(PrepareAnvilEvent event) {
         AnvilInventory inventory = event.getInventory();
         ItemStack base = inventory.getFirstItem();
@@ -142,6 +143,7 @@ public final class AttributeCoreAnvilListener implements Listener {
                 || material == Material.MACE;
     }
 
+    /** 仅允许头盔合成，禁止胸甲、护腿、靴子、鞘翅等其他护甲。 */
     private static boolean isHelmet(Material material) {
         return material.name().endsWith("_HELMET");
     }

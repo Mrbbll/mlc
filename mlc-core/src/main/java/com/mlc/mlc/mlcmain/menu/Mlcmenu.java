@@ -48,11 +48,11 @@ public class Mlcmenu {
     public static final int SLOT_ITEMSHOW = 19;
     public static final int SLOT_LOBBY = 25;
     public static final int SLOT_SHOP = 28;
-    public static final int SLOT_BUYBACK = 37;
+    public static final int SLOT_BUYBACK = 23;
     public static final int SLOT_RECIPE = 30;
     public static final int SLOT_ITEMS = 32;
     public static final int SLOT_CHAT_FORMAT = 34;
-    public static final int SLOT_TOTAL_ASSAULT = 39;
+    public static final int SLOT_TOTAL_ASSAULT = 37;
 
     // 超链接URL
     public static final String WEBSITE_URL = "https://mrbbll.github.io/mlcweb/#/";
