@@ -8,6 +8,7 @@ import com.mlc.mlc.totalassault.data.Datamanager;
 import com.mlc.mlc.totalassault.data.Filereader;
 import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
 import com.mlc.mlc.totalassault.reward.RewardBundle;
+import com.mlc.mlc.totalassault.reward.RewardConfig;
 import com.mlc.mlc.totalassault.reward.RewardItemResolver;
 import com.mlc.mlc.totalassault.reward.RewardService;
 import com.mlc.mlc.totalassault.shop.TaShopMenu;
@@ -36,6 +37,7 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /** 总力战菜单；玩家、页码和查看对象均保存在各自的容器中。 */
@@ -43,10 +45,10 @@ public final class tamenu {
     private static final MiniMessage MINI = MiniMessage.miniMessage();
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Shanghai"));
     private static final int[] CONTENT = {10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
-    private static final int BACK = 45, PREVIOUS = 46, INFO = 4, RANKING = 50, NEXT = 52, CLOSE = 53;
-    private static final int SMALL_BACK = 18, SMALL_STATUS = 20, SMALL_RECORD = 22, SMALL_CONTROL = 24, SMALL_CLOSE = 26;
+    private static final int BACK = 45, PREVIOUS = 46, RANK_REWARDS = 49, INFO = 4, RANKING = 50, NEXT = 52, CLOSE = 53;
+    private static final int SMALL_BACK = 18, SMALL_STATUS = 20, SMALL_MODE = 21, SMALL_RECORD = 22, SMALL_CONTROL = 24, SMALL_CLOSE = 26;
     public static JavaPlugin plugin;
-    private static Filereader.ActivityConfig activity;
+    private static Supplier<Filereader.ActivityConfig> activitySupplier;
     private static ChallengeCreator challengeCreator;
     private static BattleManager battleManager;
     private static BossRegistry bosses;
@@ -61,31 +63,36 @@ public final class tamenu {
         private final int pageNumber;
         private final UUID subject;
         private final int returnPage;
+        private final boolean mockMode;
         private final List<String> actions = new ArrayList<>();
         private final Map<String, Integer> skillPages = new HashMap<>();
         private Inventory inventory;
-        private Holder(UUID player, Page page, int pageNumber, UUID subject, int returnPage) {
+        private Holder(UUID player, Page page, int pageNumber, UUID subject, int returnPage, boolean mockMode) {
             this.player = player; this.page = page; this.pageNumber = pageNumber;
-            this.subject = subject; this.returnPage = returnPage;
+            this.subject = subject; this.returnPage = returnPage; this.mockMode = mockMode;
         }
         @Override public @NotNull Inventory getInventory() { return inventory; }
     }
 
     private tamenu() {}
 
-    public static void init(JavaPlugin owner, Filereader.ActivityConfig config, ChallengeCreator creator,
+    public static void init(JavaPlugin owner, Supplier<Filereader.ActivityConfig> supplier, ChallengeCreator creator,
                             BattleManager manager, RewardService rewards, TaShopMenu shop) {
-        plugin = owner; activity = config; challengeCreator = creator; battleManager = manager;
+        plugin = owner; activitySupplier = supplier; challengeCreator = creator; battleManager = manager;
         rewardService = rewards; shopMenu = shop;
         bosses = new BossRegistry();
         owner.getServer().getPluginManager().registerEvents(new Listener(shop), owner);
     }
 
-    /** 正在挑战的玩家直接打开操作页面；其他玩家进入难度选择页面。 */
+    /** 正在挑战或模拟战的玩家直接打开操作页面；其他玩家进入难度选择页面。 */
     public static void open(Player player) {
         try {
-            if (Datamanager.findActiveChallenge(player.getUniqueId()).isPresent()) operations(player);
-            else main(player);
+            if (battleManager.hasMockSession(player.getUniqueId())
+                    || Datamanager.findActiveChallenge(player.getUniqueId()).isPresent()) {
+                operations(player);
+            } else {
+                main(player, false);
+            }
         } catch (SQLException exception) { report(player, exception); }
     }
 
@@ -95,9 +102,13 @@ public final class tamenu {
     }
 
     private static void show(Player player, Page page, int index, UUID subject, int returnPage, String attemptId) {
+        show(player, page, index, subject, returnPage, attemptId, false);
+    }
+
+    private static void show(Player player, Page page, int index, UUID subject, int returnPage, String attemptId, boolean mockMode) {
         try {
             switch (page) {
-                case MAIN -> main(player);
+                case MAIN -> main(player, mockMode);
                 case OPERATIONS -> operations(player);
                 case ATTEMPTS -> attemptList(player, index, subject, returnPage);
                 case ITEMS -> attemptItems(player, subject, index, returnPage, attemptId);
@@ -108,7 +119,11 @@ public final class tamenu {
 
     /** 三行用于主页和操作页，其余页面使用六行以容纳记录和装备。 */
     private static Holder inventory(Player player, Page page, int index, UUID subject, int returnPage, String title) {
-        Holder holder = new Holder(player.getUniqueId(), page, index, subject, returnPage);
+        return inventory(player, page, index, subject, returnPage, false, title);
+    }
+
+    private static Holder inventory(Player player, Page page, int index, UUID subject, int returnPage, boolean mockMode, String title) {
+        Holder holder = new Holder(player.getUniqueId(), page, index, subject, returnPage, mockMode);
         int size = page == Page.MAIN || page == Page.OPERATIONS ? 27 : 54;
         holder.inventory = Bukkit.createInventory(holder, size, line("<#b8ffde>" + title));
         ItemStack border = icon(Material.BLACK_STAINED_GLASS_PANE, " ");
@@ -124,11 +139,13 @@ public final class tamenu {
         return holder;
     }
 
-    private static void main(Player player) throws SQLException {
+    private static void main(Player player, boolean mockMode) throws SQLException {
+        Filereader.ActivityConfig activity = activitySupplier.get();
         Instant now = Instant.now();
         Instant end = activity.start().plusSeconds(7L * 24 * 60 * 60);
         boolean active = !now.isBefore(activity.start()) && now.isBefore(end);
         var current = Datamanager.findActiveChallenge(player.getUniqueId());
+        var mockSession = battleManager.findMockSession(player.getUniqueId());
         var score = Datamanager.bestScore(player.getUniqueId(), activity.id());
         int highestCleared = Datamanager.highestClearedDifficulty(player.getUniqueId(), activity.id());
         int unlocked = highestCleared + 1;
@@ -137,9 +154,10 @@ public final class tamenu {
                 : java.util.Set.of();
         Integer tickets = active ? Datamanager.remainingTickets(player.getUniqueId(), activity.id(), now) : null;
         long coins = Datamanager.coinBalance(player.getUniqueId());
-        Holder holder = inventory(player, Page.MAIN, 0, null, 0, "总力战");
+        String bossDisplayName = bosses.find(activity.bossId()).map(AssaultBoss::displayName).orElse(activity.bossId());
+        Holder holder = inventory(player, Page.MAIN, 0, null, 0, mockMode, mockMode ? "总力战 · 模拟战" : "总力战");
         holder.inventory.setItem(INFO, icon(Material.NETHER_STAR, "<#b8ffde>" + escape(activity.name()),
-                "<#aab8b0>Boss：<#ffffff>" + escape(activity.bossId()),
+                "<#aab8b0>Boss：<#ffffff>" + escape(bossDisplayName),
                 "<#aab8b0>活动：" + (active ? "<#b8ffde>进行中" : now.isBefore(activity.start()) ? "<#ffd166>尚未开始" : "<#ffb4a8>已结束"),
                 "<#aab8b0>开始：<#ffffff>" + DATE.format(activity.start()) + " 北京时间",
                 "<#aab8b0>结束：<#ffffff>" + DATE.format(end) + " 北京时间"));
@@ -149,26 +167,35 @@ public final class tamenu {
         holder.inventory.setItem(SMALL_STATUS, icon(Material.PAPER, "<#ffd166>挑战票",
                 tickets == null ? "<#aab8b0>活动未开放" : "<#aab8b0>今日剩余：<#ffffff>" + tickets,
                 "<#71877a>每日北京时间 04:00 刷新"));
+        holder.inventory.setItem(SMALL_MODE, mockMode
+                ? icon(Material.TARGET, "<#7ce8ff>当前模式：模拟战",
+                    "<#aab8b0>不消耗挑战票，不计入成绩与奖励",
+                    "<#aab8b0>仅限已解锁难度，保留装备检查与同局判重",
+                    "<#b8ffde>» 点击切换为正式挑战")
+                : icon(Material.DIAMOND_SWORD, "<#ffd166>当前模式：正式挑战",
+                    "<#aab8b0>消耗 1 张挑战票，计入成绩并可领取奖励",
+                    "<#b8ffde>» 点击切换为模拟战"));
         holder.inventory.setItem(SMALL_RECORD, score.isPresent()
                 ? icon(Material.WRITABLE_BOOK, "<#ffd166>本期最佳成绩", "<#aab8b0>难度：<#ffffff>" + escape(difficultyName(score.get().difficultyOrder())),
                     "<#aab8b0>用时：<#ffffff>" + duration(score.get().battleMillis()), "<#b8ffde>» 点击查看出战记录与排行榜")
                 : icon(Material.BOOK, "<#ffd166>出战记录与排行榜", "<#71877a>尚无通关成绩", "<#b8ffde>» 点击查看排行榜"));
-        holder.inventory.setItem(SMALL_CONTROL, current.isPresent()
-                ? icon(Material.CLOCK, "<#ffd166>当前挑战", "<#b8ffde>» 点击查看挑战操作")
+        holder.inventory.setItem(SMALL_CONTROL, (current.isPresent() || mockSession.isPresent())
+                ? icon(Material.CLOCK, mockSession.isPresent() ? "<#7ce8ff>当前模拟战" : "<#ffd166>当前挑战", "<#b8ffde>» 点击查看操作")
                 : icon(Material.CLOCK, "<#aab8b0>当前没有挑战", "<#71877a>选择已解锁的难度创建挑战"));
         // 七个内置难度恰好放在中间一行，不再显示页码。
         for (int i = 0; i < activity.difficulties().size() && i < 7; i++) {
             String difficulty = activity.difficulties().get(i);
             boolean available = i <= unlocked;
-            boolean canSweep = clearedToday.contains(difficulty);
-            holder.inventory.setItem(10 + i, difficultyIcon(player.getUniqueId(), difficulty, available, canSweep, 0));
+            boolean canSweep = !mockMode && clearedToday.contains(difficulty);
+            holder.inventory.setItem(10 + i, difficultyIcon(player.getUniqueId(), activity, difficulty, available, canSweep, mockMode, 0));
             holder.actions.add(difficulty);
         }
         player.openInventory(holder.inventory);
     }
 
     /** 每个难度图标单独保存技能页码，数值始终来自该 Boss 的实际难度数据。 */
-    private static ItemStack difficultyIcon(UUID playerId, String difficulty, boolean available, boolean cleared, int requestedPage) {
+    private static ItemStack difficultyIcon(UUID playerId, Filereader.ActivityConfig activity, String difficulty,
+                                            boolean available, boolean cleared, boolean mockMode, int requestedPage) {
         List<String> lore = new ArrayList<>();
         var boss = bosses.find(activity.bossId());
         if (boss.isPresent()) {
@@ -190,7 +217,7 @@ public final class tamenu {
                 lore.add("<#71877a>Shift 左键：下一技能　Shift 右键：上一技能");
             } else lore.add("<#71877a>该 Boss 暂无技能说明");
         } else lore.add("<#ffb4a8>Boss 尚未注册");
-        if (rewardService != null) {
+        if (!mockMode && rewardService != null) {
             RewardBundle clear = rewardService.config().clearReward(difficulty);
             RewardBundle first = rewardService.config().firstClearReward(difficulty);
             if (!clear.isEmpty()) {
@@ -201,18 +228,38 @@ public final class tamenu {
                 lore.add("<#aab8b0>本期首通：" + (claimed ? "<#71877a>已领取" : "<#b8ffde>未领取（" + formatRewardSummary(first) + "<#b8ffde>）"));
             }
         }
-        lore.add(available ? "<#b8ffde>已解锁，左键准备挑战" : "<#ffb4a8>通关上一难度后解锁");
-        if (cleared) {
-            lore.add("<#7ce8ff>右键：消耗 1 张票快速扫荡（发放单次通关奖励）");
+        if (mockMode) {
+            lore.add(available ? "<#7ce8ff>【模拟战】已解锁，左键准备模拟战（不扣票）" : "<#ffb4a8>通关上一难度后解锁");
+        } else {
+            lore.add(available ? "<#b8ffde>已解锁，左键准备挑战" : "<#ffb4a8>通关上一难度后解锁");
+            if (cleared) {
+                lore.add("<#7ce8ff>右键：消耗 1 张票快速扫荡（发放单次通关奖励）");
+            }
         }
-        return icon(available ? Material.IRON_SWORD : Material.GRAY_DYE,
-                (available ? "<#ffd166>" : "<#71877a>") + escape(difficulty), lore.toArray(String[]::new));
+        return icon(available ? (mockMode ? Material.WOODEN_SWORD : Material.IRON_SWORD) : Material.GRAY_DYE,
+                (available ? (mockMode ? "<#7ce8ff>" : "<#ffd166>") : "<#71877a>") + escape(difficulty), lore.toArray(String[]::new));
     }
 
     private static void operations(Player player) throws SQLException {
+        var mockSession = battleManager.findMockSession(player.getUniqueId());
+        if (mockSession.isPresent()) {
+            var mock = mockSession.get();
+            Holder holder = inventory(player, Page.OPERATIONS, 0, null, 0, true, "模拟战操作");
+            holder.inventory.setItem(INFO, icon(Material.CLOCK, "<#7ce8ff>当前模拟战",
+                    "<#aab8b0>难度：<#ffffff>" + escape(mock.difficulty()),
+                    "<#aab8b0>状态：<#ffffff>" + (mock.battling() ? "出战中" : "准备中"),
+                    "<#aab8b0>剩余时间：<#ffffff>" + duration(Math.max(0, mock.expiresAt() - System.currentTimeMillis()))));
+            holder.inventory.setItem(10, icon(Material.ENDER_PEARL, "<#7ce8ff>继续模拟战"));
+            holder.inventory.setItem(12, icon(Material.OAK_DOOR, "<#ffd166>退出本次出战", "<#aab8b0>保留本次模拟进度"));
+            holder.inventory.setItem(14, icon(Material.CLOCK, "<#ffd166>重置本次出战", "<#aab8b0>回退至上次保存的模拟进度"));
+            holder.inventory.setItem(16, icon(Material.BARRIER, "<#ffb4a8>结束模拟战", "<#aab8b0>结束模拟战并清理临时世界"));
+            holder.inventory.setItem(SMALL_BACK, icon(Material.ARROW, "<#b8ffde>返回总力战"));
+            player.openInventory(holder.inventory);
+            return;
+        }
         var current = Datamanager.findActiveChallenge(player.getUniqueId());
-        if (current.isEmpty()) { main(player); return; }
-        Holder holder = inventory(player, Page.OPERATIONS, 0, null, 0, "挑战操作");
+        if (current.isEmpty()) { main(player, false); return; }
+        Holder holder = inventory(player, Page.OPERATIONS, 0, null, 0, false, "挑战操作");
         holder.inventory.setItem(INFO, icon(Material.CLOCK, "<#ffd166>当前挑战",
                 "<#aab8b0>难度：<#ffffff>" + escape(current.get().difficulty()),
                 "<#aab8b0>状态：<#ffffff>" + (current.get().status().equals("BATTLING") ? "出战中" : "准备中"),
@@ -226,6 +273,7 @@ public final class tamenu {
     }
 
     private static void ranking(Player player, int requestedPage) throws SQLException {
+        Filereader.ActivityConfig activity = activitySupplier.get();
         List<TotalAssaultStorage.RankingEntry> entries = Datamanager.ranking(activity.id());
         int pages = pageCount(entries.size());
         int page = Math.max(0, Math.min(requestedPage, pages - 1));
@@ -244,11 +292,40 @@ public final class tamenu {
                     "<#b8ffde>» 点击查看出战记录"));
         }
         holder.inventory.setItem(BACK, icon(Material.ARROW, "<#b8ffde>返回出战记录"));
+        if (rewardService != null) {
+            holder.inventory.setItem(RANK_REWARDS, rankRewardsIcon(rewardService.config().rankTiers()));
+        }
         pagination(holder, page, pages);
         player.openInventory(holder.inventory);
     }
 
+    private static ItemStack rankRewardsIcon(List<RewardConfig.RankTier> tiers) {
+        List<String> lore = new ArrayList<>();
+        if (tiers.isEmpty()) {
+            lore.add("<#71877a>本期未配置排行奖励");
+        } else {
+            for (RewardConfig.RankTier tier : tiers) {
+                String range = formatTierRange(tier);
+                String summary = tier.reward().isEmpty() ? "<#71877a>无奖励" : formatRewardSummary(tier.reward());
+                lore.add(tier.displayName() + " <#aab8b0>(" + range + ")：" + summary);
+            }
+        }
+        return icon(Material.CHEST, "<#ffd166>排行奖励预览", lore.toArray(String[]::new));
+    }
+
+    private static String formatTierRange(RewardConfig.RankTier tier) {
+        if (tier.maxRank() > 0) return "第 1~" + tier.maxRank() + " 名";
+        if (tier.maxPercent() > 0.0) {
+            String pct = tier.maxPercent() == Math.rint(tier.maxPercent())
+                    ? String.valueOf((long) tier.maxPercent())
+                    : String.format(Locale.ROOT, "%.1f", tier.maxPercent());
+            return "前 " + pct + "%";
+        }
+        return "其余参与玩家";
+    }
+
     private static void attemptList(Player player, int requestedPage, UUID subject, int rankingPage) throws SQLException {
+        Filereader.ActivityConfig activity = activitySupplier.get();
         UUID target = subject == null ? player.getUniqueId() : subject;
         var score = Datamanager.bestScore(target, activity.id());
         if (score.isEmpty()) { ranking(player, Math.max(0, rankingPage)); return; }
@@ -278,9 +355,9 @@ public final class tamenu {
     }
 
     private static void attemptItems(Player player, UUID subject, int attemptPage, int rankingPage, String attemptId) throws SQLException {
-        if (subject == null || attemptId == null) { main(player); return; }
+        if (subject == null || attemptId == null) { main(player, false); return; }
         // 重新检查目标玩家当前最佳成绩，避免使用过期的菜单打开其他挑战的记录。
-        var score = Datamanager.bestScore(subject, activity.id());
+        var score = Datamanager.bestScore(subject, activitySupplier.get().id());
         if (score.isEmpty() || Datamanager.attempts(score.get().challengeId()).stream()
                 .noneMatch(a -> a.id().equals(attemptId) && a.status().equals("SAVED"))) {
             attemptList(player, 0, subject, rankingPage); return;
@@ -332,6 +409,7 @@ public final class tamenu {
             int index = slot - 10;
             if (index >= holder.actions.size()) return;
             String difficulty = holder.actions.get(index);
+            Filereader.ActivityConfig activity = activitySupplier.get();
             var definition = bosses.find(activity.bossId());
             if (definition.isEmpty()) return;
             int count = definition.get().skillInfo(difficulty).size();
@@ -340,15 +418,17 @@ public final class tamenu {
             int page = Math.floorMod(holder.skillPages.getOrDefault(difficulty, 0) + delta, count);
             holder.skillPages.put(difficulty, page);
             ItemStack previous = holder.inventory.getItem(slot);
-            boolean available = previous != null && previous.getType() == Material.IRON_SWORD;
+            boolean available = previous != null && previous.getType() != Material.GRAY_DYE;
             boolean canSweep = false;
-            try {
-                canSweep = Datamanager.clearedDifficultiesOnDay(player.getUniqueId(), activity.id(), Instant.now()).contains(difficulty);
-            } catch (SQLException ignored) { }
-            holder.inventory.setItem(slot, difficultyIcon(player.getUniqueId(), difficulty, available, canSweep, page));
+            if (!holder.mockMode) {
+                try {
+                    canSweep = Datamanager.clearedDifficultiesOnDay(player.getUniqueId(), activity.id(), Instant.now()).contains(difficulty);
+                } catch (SQLException ignored) { }
+            }
+            holder.inventory.setItem(slot, difficultyIcon(player.getUniqueId(), activity, difficulty, available, canSweep, holder.mockMode, page));
             return;
         }
-        if (holder.page == Page.MAIN && slot >= 10 && slot <= 16 && event.getClick() == ClickType.RIGHT) {
+        if (holder.page == Page.MAIN && !holder.mockMode && slot >= 10 && slot <= 16 && event.getClick() == ClickType.RIGHT) {
             int i = slot - 10;
             if (i < holder.actions.size() && rewardService != null) {
                 String difficulty = holder.actions.get(i);
@@ -362,14 +442,14 @@ public final class tamenu {
         if (event.getClick() != ClickType.LEFT) return;
         boolean small = holder.page == Page.MAIN || holder.page == Page.OPERATIONS;
         if (slot == (small ? SMALL_CLOSE : CLOSE)) { later(player, player::closeInventory); return; }
-        if (small && slot == SMALL_BACK && holder.page == Page.OPERATIONS) { later(player, () -> show(player, Page.MAIN, 0, null, 0, null)); return; }
+        if (small && slot == SMALL_BACK && holder.page == Page.OPERATIONS) { later(player, () -> show(player, Page.MAIN, 0, null, 0, null, holder.mockMode)); return; }
         if (!small && slot == BACK) {
             if (holder.page == Page.ITEMS) later(player, () -> show(player, Page.ATTEMPTS, holder.pageNumber, holder.subject, holder.returnPage, null));
             else if (holder.page == Page.ATTEMPTS && holder.returnPage >= 0) later(player, () -> show(player, Page.RANKING, holder.returnPage, null, 0, null));
             else if (holder.page == Page.RANKING) later(player, () -> {
                 try {
-                    if (Datamanager.bestScore(player.getUniqueId(), activity.id()).isPresent()) attemptList(player, 0, player.getUniqueId(), -1);
-                    else main(player);
+                    if (Datamanager.bestScore(player.getUniqueId(), activitySupplier.get().id()).isPresent()) attemptList(player, 0, player.getUniqueId(), -1);
+                    else main(player, false);
                 } catch (SQLException exception) { report(player, exception); }
             });
             else later(player, () -> show(player, Page.MAIN, 0, null, 0, null));
@@ -384,6 +464,7 @@ public final class tamenu {
             return;
         }
         if (holder.page == Page.MAIN && slot == SMALL_BACK && shopMenu != null) { later(player, () -> shopMenu.open(player)); return; }
+        if (holder.page == Page.MAIN && slot == SMALL_MODE) { later(player, () -> show(player, Page.MAIN, 0, null, 0, null, !holder.mockMode)); return; }
         if (holder.page == Page.MAIN && slot == SMALL_RECORD) { later(player, () -> show(player, Page.ATTEMPTS, 0, player.getUniqueId(), -1, null)); return; }
         if (holder.page == Page.MAIN && slot == SMALL_CONTROL) { later(player, () -> show(player, Page.OPERATIONS, 0, null, 0, null)); return; }
         if (holder.page == Page.ATTEMPTS && slot == RANKING) { later(player, () -> show(player, Page.RANKING, Math.max(0, holder.returnPage), null, 0, null)); return; }
@@ -402,7 +483,13 @@ public final class tamenu {
         }
         if (holder.page == Page.MAIN && slot >= 10 && slot <= 16) {
             int i = slot - 10;
-            if (i < holder.actions.size()) later(player, () -> challengeCreator.start(player, holder.actions.get(i)));
+            if (i < holder.actions.size()) {
+                String difficulty = holder.actions.get(i);
+                later(player, () -> {
+                    if (holder.mockMode) challengeCreator.startMock(player, difficulty);
+                    else challengeCreator.start(player, difficulty);
+                });
+            }
             return;
         }
         for (int i = 0; i < CONTENT.length && i < holder.actions.size(); i++) {
@@ -420,7 +507,10 @@ public final class tamenu {
     }
     private static void later(Player player, Runnable action) { Bukkit.getScheduler().runTask(plugin, () -> { if (player.isOnline()) action.run(); }); }
     private static int pageCount(int count) { return Math.max(1, (count + CONTENT.length - 1) / CONTENT.length); }
-    private static String difficultyName(int order) { return order >= 0 && order < activity.difficulties().size() ? activity.difficulties().get(order) : "未知难度"; }
+    private static String difficultyName(int order) {
+        List<String> list = activitySupplier.get().difficulties();
+        return order >= 0 && order < list.size() ? list.get(order) : "未知难度";
+    }
     private static String duration(long millis) {
         long value = Math.max(0, millis), seconds = value / 1000;
         return String.format(Locale.ROOT, "%02d:%02d:%02d.%03d", seconds / 3600, seconds / 60 % 60, seconds % 60, value % 1000);
@@ -449,8 +539,12 @@ public final class tamenu {
         meta.displayName(line(name)); meta.lore(java.util.Arrays.stream(lore).map(tamenu::line).toList()); item.setItemMeta(meta);
         return item;
     }
-    public static void shutdown() {
+    public static void closeOpenMenus() {
         for (Player player : Bukkit.getOnlinePlayers()) if (player.getOpenInventory().getTopInventory().getHolder() instanceof Holder) player.closeInventory();
-        activity = null; challengeCreator = null; battleManager = null; bosses = null; rewardService = null; shopMenu = null; plugin = null;
+    }
+
+    public static void shutdown() {
+        closeOpenMenus();
+        activitySupplier = null; challengeCreator = null; battleManager = null; bosses = null; rewardService = null; shopMenu = null; plugin = null;
     }
 }

@@ -7,7 +7,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
-import com.mlc.mlc.totalassault.boss.saint.Saint;
 
 /** 总力战数据库。所有公开操作共用一条连接并串行执行。 */
 public final class TotalAssaultStorage {
@@ -64,12 +63,29 @@ public final class TotalAssaultStorage {
                 if (version == 2) { migrateTicketBonus(); version = 3; }
                 if (version == 3) { migrateExtraSlots(); version = 4; }
                 if (version == 4) { migrateRewardAndShop(); version = 5; }
-                if (version != 5) throw new SQLException("Unsupported total assault database version: " + version);
+                if (version == 5) { migrateBossState(); version = 6; }
+                if (version != 6) throw new SQLException("Unsupported total assault database version: " + version);
             }
         } catch (SQLException | IOException | RuntimeException e) {
             try { connection.close(); } catch (SQLException close) { e.addSuppressed(close); }
             throw e;
         }
+    }
+
+    /** 扩展通用 Boss 跨出战状态表，并无损迁移旧圣徒进度。 */
+    private void migrateBossState() throws SQLException {
+        transaction(() -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE IF NOT EXISTS ta_boss_state (challenge_id TEXT PRIMARY KEY REFERENCES ta_challenge(id), state_json TEXT NOT NULL)");
+                try (ResultSet rs = statement.executeQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ta_saint_progress'")) {
+                    if (rs.next()) {
+                        statement.execute("INSERT OR IGNORE INTO ta_boss_state(challenge_id,state_json) SELECT challenge_id,'{\"ultimate\":'||ultimate||',\"stun\":'||stun||'}' FROM ta_saint_progress");
+                    }
+                }
+                statement.execute("PRAGMA user_version = 6");
+            }
+            return null;
+        });
     }
 
     /** 扩展总力战硬币、商店限购与排行结算标记表，保留原有全部数据。 */
@@ -381,35 +397,29 @@ public final class TotalAssaultStorage {
     }
 
     synchronized void saveAttempt(String challengeId, String attemptId, long battleMillis, double bossHealth, Instant now) throws SQLException {
+        saveAttempt(challengeId, attemptId, battleMillis, bossHealth, null, now);
+    }
+
+    /** 保存出战进度，并可选保存 Boss 专属 JSON 状态。 */
+    synchronized void saveAttempt(String challengeId, String attemptId, long battleMillis, double bossHealth,
+                                  String bossStateJson, Instant now) throws SQLException {
         transaction(() -> {
             Challenge c = getChallenge(challengeId);
             requireLive(c, now);
             saveAttemptInTransaction(c, attemptId, battleMillis, bossHealth, now);
+            if (bossStateJson != null && !bossStateJson.isBlank()) {
+                update("INSERT INTO ta_boss_state(challenge_id,state_json) VALUES(?,?) ON CONFLICT(challenge_id) DO UPDATE SET state_json=excluded.state_json",
+                        challengeId, bossStateJson);
+            }
             return null;
         });
     }
 
-    /** 出战进度与圣徒两条进度在同一事务中保存。 */
-    synchronized void saveSaintAttempt(String challengeId, String attemptId, long battleMillis, double bossHealth,
-                                       Saint.Progress progress, Instant now) throws SQLException {
-        require(progress != null && Double.isFinite(progress.ultimate()) && Double.isFinite(progress.stun())
-                && progress.ultimate() >= 0 && progress.ultimate() <= 100 && progress.stun() >= 0 && progress.stun() <= 100,
-                "圣徒进度无效");
-        transaction(() -> {
-            Challenge challenge = getChallenge(challengeId);
-            requireLive(challenge, now);
-            saveAttemptInTransaction(challenge, attemptId, battleMillis, bossHealth, now);
-            update("INSERT INTO ta_saint_progress(challenge_id,ultimate,stun) VALUES(?,?,?) ON CONFLICT(challenge_id) DO UPDATE SET ultimate=excluded.ultimate,stun=excluded.stun",
-                    challengeId, progress.ultimate(), progress.stun());
-            return null;
-        });
-    }
-
-    synchronized Saint.Progress saintProgress(String challengeId) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("SELECT ultimate,stun FROM ta_saint_progress WHERE challenge_id=?")) {
+    synchronized String bossState(String challengeId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT state_json FROM ta_boss_state WHERE challenge_id=?")) {
             statement.setString(1, challengeId);
             try (ResultSet result = statement.executeQuery()) {
-                return result.next() ? new Saint.Progress(result.getDouble(1), result.getDouble(2)) : new Saint.Progress(0, 0);
+                return result.next() ? result.getString(1) : null;
             }
         }
     }

@@ -37,6 +37,7 @@ final class DamageHologram {
     private static final int TRANSFORMATION_INTERPOLATION_DELAY = 8;
     private static final int TRANSFORMATION_INTERPOLATION_DURATION = 9;
     private static final int POSITION_ROTATION_INTERPOLATION_DURATION = 10;
+    private static final int TRANSLATION = 11;
     private static final int SCALE = 12;
     private static final int BILLBOARD_CONSTRAINTS = 15;
     private static final int TEXT = 23;
@@ -47,17 +48,19 @@ final class DamageHologram {
     private final DamageIndicatorConfig config;
     private final Location location;
     private final Component text;
+    private final boolean critical;
     private final Collection<? extends Player> viewers;
     private final int entityId;
     private final UUID entityUuid = UUID.randomUUID();
     private boolean destroyed;
 
     DamageHologram(JavaPlugin plugin, DamageIndicatorConfig config, Location location, Component text,
-                  Collection<? extends Player> viewers) {
+                  boolean critical, Collection<? extends Player> viewers) {
         this.plugin = plugin;
         this.config = config;
         this.location = location;
         this.text = text;
+        this.critical = critical;
         this.viewers = viewers;
         this.entityId = SpigotReflectionUtil.generateEntityId(location.getWorld());
     }
@@ -73,18 +76,24 @@ final class DamageHologram {
         ));
         sendToViewers(new WrapperPlayServerEntityMetadata(entityId, initialMetadata()));
 
+        float popScale = critical ? config.criticalPopScale() : config.popScale();
+        float settleScale = critical ? config.criticalSettleScale() : config.settleScale();
+        float bounceHeight = critical ? config.criticalBounceHeight() : 0.0f;
+        float settleHeight = bounceHeight * 0.35f;
+
         BukkitScheduler scheduler = plugin.getServer().getScheduler();
-        scheduler.runTaskLater(plugin, () -> sendScale(config.popScale(), 4), config.popDelay());
-        scheduler.runTaskLater(plugin, () -> sendScale(config.settleScale(), 1), config.settleDelay());
-        scheduler.runTaskLater(plugin, () -> sendScale(SHRINK_SCALE, 3), config.shrinkDelay());
+        scheduler.runTaskLater(plugin, () -> sendTransform(popScale, bounceHeight, 4), config.popDelay());
+        scheduler.runTaskLater(plugin, () -> sendTransform(settleScale, settleHeight, 1), config.settleDelay());
+        scheduler.runTaskLater(plugin, () -> sendTransform(SHRINK_SCALE, settleHeight, 3), config.shrinkDelay());
         scheduler.runTaskLater(plugin, expire, config.removeDelay());
     }
 
     private List<EntityData<?>> initialMetadata() {
-        List<EntityData<?>> metadata = new ArrayList<>(8);
+        List<EntityData<?>> metadata = new ArrayList<>(9);
         metadata.add(new EntityData<>(TRANSFORMATION_INTERPOLATION_DELAY, EntityDataTypes.INT, 0));
         metadata.add(new EntityData<>(TRANSFORMATION_INTERPOLATION_DURATION, EntityDataTypes.INT, 0));
         metadata.add(new EntityData<>(POSITION_ROTATION_INTERPOLATION_DURATION, EntityDataTypes.INT, 0));
+        metadata.add(new EntityData<>(TRANSLATION, EntityDataTypes.VECTOR3F, new Vector3f(0.0f, 0.0f, 0.0f)));
         metadata.add(new EntityData<>(SCALE, EntityDataTypes.VECTOR3F, vector(config.spawnScale())));
         metadata.add(new EntityData<>(BILLBOARD_CONSTRAINTS, EntityDataTypes.BYTE, BILLBOARD_CENTER));
         metadata.add(new EntityData<>(TEXT, EntityDataTypes.ADV_COMPONENT, text));
@@ -93,12 +102,13 @@ final class DamageHologram {
         return metadata;
     }
 
-    private void sendScale(float scale, int interpolationTicks) {
+    private void sendTransform(float scale, float yOffset, int interpolationTicks) {
         if (destroyed) return;
         List<EntityData<?>> metadata = List.of(
                 new EntityData<>(TRANSFORMATION_INTERPOLATION_DELAY, EntityDataTypes.INT, 0),
                 new EntityData<>(TRANSFORMATION_INTERPOLATION_DURATION, EntityDataTypes.INT, interpolationTicks),
                 new EntityData<>(POSITION_ROTATION_INTERPOLATION_DURATION, EntityDataTypes.INT, interpolationTicks),
+                new EntityData<>(TRANSLATION, EntityDataTypes.VECTOR3F, new Vector3f(0.0f, yOffset, 0.0f)),
                 new EntityData<>(SCALE, EntityDataTypes.VECTOR3F, vector(scale))
         );
         sendToViewers(new WrapperPlayServerEntityMetadata(entityId, metadata));

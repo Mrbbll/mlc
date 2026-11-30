@@ -1,13 +1,14 @@
 package com.mlc.mlc.totalassault.battle;
 
+import com.mlc.mlc.Task;
 import com.mlc.mlc.combat.CombatTypes;
 import com.mlc.mlc.combat.DamageCalculator;
 import com.mlc.mlc.combat.EquipmentAttributes;
+import com.mlc.mlc.mlcmain.damageindicator.DamageIndicatorService;
 import com.mlc.mlc.totalassault.boss.AssaultBoss;
 import com.mlc.mlc.totalassault.boss.BossHandle;
 import com.mlc.mlc.totalassault.boss.BossRegistry;
-import com.mlc.mlc.totalassault.boss.saint.Saint;
-import com.mlc.mlc.totalassault.boss.saint.SaintDifficulty;
+import com.mlc.mlc.totalassault.world.Worldmanager;
 import com.destroystokyo.paper.event.player.PlayerStopSpectatingEntityEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.title.Title;
@@ -24,14 +25,11 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.Location;
-import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
-import org.bukkit.entity.ThrowableProjectile;
-import org.bukkit.entity.Trident;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -53,20 +51,28 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.io.IOException;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
-/** 管理单次出战、计时以及退出时的保存和回退。 */
+/** 管理单次出战、计时、模拟战会话以及退出时的保存和回退。 */
 public final class BattleManager implements Listener {
+    private static final long ACTIVITY_DURATION_SECONDS = 7L * 24 * 60 * 60;
+    private static final long CHALLENGE_DURATION_MILLIS = 60L * 60 * 1000;
+    private static final long ATTEMPT_DURATION_MILLIS = 240_000L;
+
     private final JavaPlugin plugin;
-    private final Filereader.ActivityConfig activity;
+    private final Supplier<Filereader.ActivityConfig> activitySupplier;
     private final BossRegistry bosses;
     private final RewardService rewardService;
     private final NamespacedKey controlKey;
@@ -74,21 +80,48 @@ public final class BattleManager implements Listener {
     /** 记录伤害事件的暴击判定，供最终有效伤害触发眩晕使用。 */
     private final Map<EntityDamageByEntityEvent, Boolean> criticalHits = new java.util.IdentityHashMap<>();
     private final Map<UUID, Battle> battles = new HashMap<>();
+    private final Map<UUID, MockSession> mockSessions = new HashMap<>();
     private final Set<UUID> internalTeleports = new java.util.HashSet<>();
     private final Set<UUID> returnToLobby = new java.util.HashSet<>();
     private final Map<UUID, Intro> intros = new HashMap<>();
     private final Set<UUID> internalCameraChanges = new java.util.HashSet<>();
 
-    private record Battle(TotalAssaultStorage.Challenge challenge, String attemptId, BossHandle boss,
-                          long startNanos, GameMode originalMode, int originalMaximumNoDamageTicks,
-                          Set<String> identities) {}
+    /** 供菜单查询模拟战状态，避免暴露内部可变对象。 */
+    public record MockSessionInfo(String difficulty, boolean battling, long expiresAt) {}
+
+    private static final class MockSession {
+        final Filereader.ActivityConfig activity;
+        final String difficulty;
+        final String worldName;
+        final long expiresAt;
+        double savedBossHealth;
+        long savedBattleMillis;
+        String savedBossStateJson;
+        final Set<String> usedIdentities = new HashSet<>();
+        final Set<String> savedAttemptIds = new HashSet<>();
+        boolean battling;
+
+        MockSession(Filereader.ActivityConfig activity, String difficulty, String worldName, long expiresAt, double maxHealth) {
+            this.activity = activity;
+            this.difficulty = difficulty;
+            this.worldName = worldName;
+            this.expiresAt = expiresAt;
+            this.savedBossHealth = maxHealth;
+        }
+    }
+
+    private record Battle(TotalAssaultStorage.Challenge challenge, MockSession mockSession,
+                          Filereader.ActivityConfig battleActivity, String difficulty, long expiresAt,
+                          long savedBattleMillis, String attemptId, BossHandle boss, long startNanos,
+                          GameMode originalMode, int originalMaximumNoDamageTicks,
+                          Set<String> identities, Set<String> mockUsedKeys, BattleSidebar sidebar) {}
 
     /** 入场镜头只存在于本次出战内，不参与持久化。 */
     private static final class Intro {
         final ItemDisplay camera;
         final Location playerSpawn;
-        final Saint.Progress progress;
-        final List<SaintDifficulty.CameraPoint> points;
+        final String savedStateJson;
+        final AssaultBoss.IntroConfig config;
         BukkitTask task;
         int segment;
         int tick;
@@ -96,18 +129,18 @@ public final class BattleManager implements Listener {
         boolean attached;
         int trackingWaitTicks;
         int nextCameraUpdate;
-        Intro(ItemDisplay camera, Location playerSpawn, Saint.Progress progress, List<SaintDifficulty.CameraPoint> points) {
-            this.camera = camera; this.playerSpawn = playerSpawn; this.progress = progress; this.points = points;
+        Intro(ItemDisplay camera, Location playerSpawn, String savedStateJson, AssaultBoss.IntroConfig config) {
+            this.camera = camera; this.playerSpawn = playerSpawn; this.savedStateJson = savedStateJson; this.config = config;
         }
     }
 
-    public BattleManager(JavaPlugin plugin, Filereader.ActivityConfig activity, BossRegistry bosses) {
-        this(plugin, activity, bosses, null);
+    public BattleManager(JavaPlugin plugin, Supplier<Filereader.ActivityConfig> activitySupplier, BossRegistry bosses) {
+        this(plugin, activitySupplier, bosses, null);
     }
 
-    public BattleManager(JavaPlugin plugin, Filereader.ActivityConfig activity, BossRegistry bosses, RewardService rewardService) {
+    public BattleManager(JavaPlugin plugin, Supplier<Filereader.ActivityConfig> activitySupplier, BossRegistry bosses, RewardService rewardService) {
         this.plugin = plugin;
-        this.activity = activity;
+        this.activitySupplier = activitySupplier;
         this.bosses = bosses;
         this.rewardService = rewardService;
         this.controlKey = new NamespacedKey(plugin, "totalassault_control");
@@ -115,17 +148,40 @@ public final class BattleManager implements Listener {
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
-    /** 从准备状态进入一次出战；失败时回退数据库及玩家状态。 */
+    public boolean hasMockSession(UUID playerId) {
+        return mockSessions.containsKey(playerId);
+    }
+
+    public Optional<MockSessionInfo> findMockSession(UUID playerId) {
+        MockSession session = mockSessions.get(playerId);
+        if (session == null) return Optional.empty();
+        return Optional.of(new MockSessionInfo(session.difficulty, session.battling, session.expiresAt));
+    }
+
+    public void registerMockSession(Player player, Filereader.ActivityConfig sessionActivity,
+                                    String difficulty, String worldName, double maxHealth) {
+        mockSessions.put(player.getUniqueId(), new MockSession(
+                sessionActivity, difficulty, worldName, System.currentTimeMillis() + CHALLENGE_DURATION_MILLIS, maxHealth));
+    }
+
+    /** 从准备状态进入一次出战（支持正式挑战与模拟战）；失败时回退状态。 */
     public void enter(Player player) {
         if (battles.containsKey(player.getUniqueId())) { player.sendMessage(TaText.line("<#b8ffde>你正在出战。")); return; }
+        MockSession mock = mockSessions.get(player.getUniqueId());
+        if (mock != null) {
+            enterMock(player, mock);
+            return;
+        }
         String attemptId = UUID.randomUUID().toString();
         TotalAssaultStorage.Challenge challenge = null;
         BossHandle boss = null;
+        BattleSidebar sidebar = null;
         GameMode original = player.getGameMode();
         int originalMaximumNoDamageTicks = player.getMaximumNoDamageTicks();
         boolean started = false;
         boolean moved = false;
         try {
+            Filereader.ActivityConfig activity = activitySupplier.get();
             challenge = Datamanager.findActiveChallenge(player.getUniqueId()).orElse(null);
             if (challenge == null || !challenge.status().equals("PREPARING")) { player.sendMessage(TaText.line("<#b8ffde>当前没有可以进入的挑战。")); return; }
             // 不能用当前活动的 Boss 接管其他活动遗留的挑战。
@@ -138,7 +194,7 @@ public final class BattleManager implements Listener {
             for (TotalAssaultStorage.Attempt attempt : Datamanager.attempts(challenge.id())) {
                 if ("SAVED".equals(attempt.status())) savedAttempts.add(attempt.id());
             }
-            EquipmentCheck.Result result = EquipmentCheck.check(player, Datamanager.usedItemIdentities(challenge.id()), savedAttempts, definition, plugin);
+            EquipmentCheck.Result result = EquipmentCheck.check(player, Datamanager.usedItemIdentities(challenge.id()), savedAttempts, definition, activity, plugin);
             if (!result.errors().isEmpty()) {
                 player.sendMessage(TaText.line("<#b8ffde>无法进入挑战，请处理以下问题："));
                 result.errors().forEach(error -> player.sendMessage(TaText.line("<#ffb4a8>" + TaText.escape(error))));
@@ -157,21 +213,25 @@ public final class BattleManager implements Listener {
             moved = true;
             clearEffects(player);
             boss = definition.spawn(arena.bossSpawn().location(world), challenge.difficulty(), challenge.bossHealth());
-            Saint.Progress progress = definition.id().equals("saint")
-                    ? Datamanager.saintProgress(challenge.id()) : new Saint.Progress(0, 0);
+            String bossStateJson = Datamanager.bossState(challenge.id());
             player.getInventory().setItem(8, controlItem());
-            boolean hasIntro = definition.id().equals("saint") && SaintDifficulty.INTRO_POINTS.size() >= 2;
-            long start = hasIntro ? 0 : System.nanoTime();
-            battles.put(player.getUniqueId(), new Battle(challenge, attemptId, boss, start, original,
-                    originalMaximumNoDamageTicks, Set.copyOf(result.identities())));
-            if (hasIntro) {
-                beginIntro(player, world, arena.playerSpawn().location(world), progress);
+            Optional<AssaultBoss.IntroConfig> introConfig = definition.intro().filter(cfg -> cfg.points().size() >= 2);
+            long start = introConfig.isPresent() ? 0 : System.nanoTime();
+            sidebar = new BattleSidebar(player, definition.displayName(), challenge.difficulty(), false);
+            sidebar.update(ATTEMPT_DURATION_MILLIS, Math.max(0L, challenge.expiresAt() - System.currentTimeMillis()),
+                    challenge.battleMillis(), introConfig.isPresent());
+            battles.put(player.getUniqueId(), new Battle(challenge, null, activity, challenge.difficulty(),
+                    challenge.expiresAt(), challenge.battleMillis(), attemptId, boss, start, original,
+                    originalMaximumNoDamageTicks, Set.copyOf(result.identities()), Set.of(), sidebar));
+            if (introConfig.isPresent()) {
+                beginIntro(player, world, arena.playerSpawn().location(world), bossStateJson, introConfig.get());
             } else {
-                boss.start(plugin, player, progress.ultimate(), progress.stun());
+                boss.start(plugin, player, bossStateJson);
                 player.sendMessage(TaText.line("<#b8ffde>出战开始，单次出战限时四分钟。"));
             }
         } catch (SQLException | RuntimeException exception) {
             clearIntro(player);
+            if (sidebar != null) sidebar.remove();
             battles.remove(player.getUniqueId());
             if (boss != null) boss.remove();
             player.getInventory().setItem(8, null);
@@ -187,29 +247,102 @@ public final class BattleManager implements Listener {
         }
     }
 
-    /** 保存、回退、通关或放弃，数据库成功更新后再清理现场。 */
+    private void enterMock(Player player, MockSession mock) {
+        if (mock.battling) { player.sendMessage(TaText.line("<#b8ffde>你正在模拟战出战中。")); return; }
+        long nowMs = System.currentTimeMillis();
+        if (nowMs >= mock.expiresAt || !Instant.ofEpochMilli(nowMs).isBefore(mock.activity.start().plusSeconds(ACTIVITY_DURATION_SECONDS))) {
+            expireMockSession(player.getUniqueId(), mock);
+            player.sendMessage(TaText.line("<#b8ffde>模拟战已到期结束。"));
+            return;
+        }
+        String attemptId = UUID.randomUUID().toString();
+        BossHandle boss = null;
+        BattleSidebar sidebar = null;
+        GameMode original = player.getGameMode();
+        int originalMaximumNoDamageTicks = player.getMaximumNoDamageTicks();
+        boolean moved = false;
+        try {
+            AssaultBoss definition = bosses.find(mock.activity.bossId()).orElse(null);
+            if (definition == null) { player.sendMessage(TaText.line("<#ffb4a8>本期 Boss 尚未实现或配置有误，无法进入模拟战。")); return; }
+            World world = Bukkit.getWorld(mock.worldName);
+            if (world == null) { player.sendMessage(TaText.line("<#ffb4a8>模拟战世界未加载，请重新开启模拟战。")); return; }
+            EquipmentCheck.Result result = EquipmentCheck.check(player, mock.usedIdentities, mock.savedAttemptIds, definition, mock.activity, plugin);
+            if (!result.errors().isEmpty()) {
+                player.sendMessage(TaText.line("<#b8ffde>无法进入模拟战，请处理以下问题："));
+                result.errors().forEach(error -> player.sendMessage(TaText.line("<#ffb4a8>" + TaText.escape(error))));
+                return;
+            }
+            Set<String> usedKeys = new HashSet<>();
+            for (TotalAssaultStorage.AttemptItem item : result.items()) {
+                usedKeys.add(item.identityType() + ":" + item.identityValue());
+            }
+            Filereader.ArenaConfig arena = Filereader.ArenaConfig.load(plugin);
+            EquipmentCheck.markEquipment(player, plugin, attemptId);
+            player.setGameMode(GameMode.ADVENTURE);
+            player.setMaximumNoDamageTicks(0);
+            player.setNoDamageTicks(0);
+            if (!teleport(player, arena.playerSpawn().location(world))) throw new IllegalStateException("传送失败");
+            moved = true;
+            clearEffects(player);
+            boss = definition.spawn(arena.bossSpawn().location(world), mock.difficulty, mock.savedBossHealth);
+            player.getInventory().setItem(8, controlItem());
+            Optional<AssaultBoss.IntroConfig> introConfig = definition.intro().filter(cfg -> cfg.points().size() >= 2);
+            long start = introConfig.isPresent() ? 0 : System.nanoTime();
+            mock.battling = true;
+            sidebar = new BattleSidebar(player, definition.displayName(), mock.difficulty, true);
+            sidebar.update(ATTEMPT_DURATION_MILLIS, Math.max(0L, mock.expiresAt - System.currentTimeMillis()),
+                    mock.savedBattleMillis, introConfig.isPresent());
+            battles.put(player.getUniqueId(), new Battle(null, mock, mock.activity, mock.difficulty,
+                    mock.expiresAt, mock.savedBattleMillis, attemptId, boss, start, original,
+                    originalMaximumNoDamageTicks, Set.copyOf(result.identities()), Set.copyOf(usedKeys), sidebar));
+            if (introConfig.isPresent()) {
+                beginIntro(player, world, arena.playerSpawn().location(world), mock.savedBossStateJson, introConfig.get());
+            } else {
+                boss.start(plugin, player, mock.savedBossStateJson);
+                player.sendMessage(TaText.line("<#7ce8ff>【模拟战】出战开始，单次出战限时四分钟（不计入成绩与奖励）。"));
+            }
+        } catch (RuntimeException exception) {
+            mock.battling = false;
+            clearIntro(player);
+            if (sidebar != null) sidebar.remove();
+            battles.remove(player.getUniqueId());
+            if (boss != null) boss.remove();
+            player.getInventory().setItem(8, null);
+            player.setGameMode(original);
+            player.setMaximumNoDamageTicks(originalMaximumNoDamageTicks);
+            if (moved) { try { teleport(player, Filereader.ArenaConfig.lobbySpawn()); } catch (RuntimeException ignored) { } }
+            plugin.getLogger().log(Level.SEVERE, "进入总力战模拟战失败", exception);
+            player.sendMessage(TaText.line("<#ffb4a8>无法进入模拟战，请稍后重试。"));
+        }
+    }
+
+    /** 保存、回退、通关或放弃，数据库/会话更新后再清理现场。 */
     private void finish(Player player, String action, boolean move) {
         Battle battle = battles.get(player.getUniqueId());
         if (battle == null) return;
         Instant now = Instant.now();
-        if (!now.isBefore(activity.start().plusSeconds(7L * 24 * 60 * 60)) || now.toEpochMilli() >= battle.challenge().expiresAt()) {
+        if (!now.isBefore(battle.battleActivity().start().plusSeconds(ACTIVITY_DURATION_SECONDS))
+                || now.toEpochMilli() >= battle.expiresAt()) {
             endExpired(player, battle, now);
             return;
         }
         // 超过四分钟才击败 Boss 时，按超时保存剩余进度处理。
         if (action.equals("通关") && System.nanoTime() - battle.startNanos() >= 240_000_000_000L) action = "保存";
         if (battle.startNanos() == 0 && action.equals("保存")) action = "回退";
-        long millis = battle.startNanos() == 0 ? 0 : Math.min(240_000L, Math.max(0, (System.nanoTime() - battle.startNanos()) / 1_000_000L));
+        long millis = battle.startNanos() == 0 ? 0 : Math.min(ATTEMPT_DURATION_MILLIS, Math.max(0, (System.nanoTime() - battle.startNanos()) / 1_000_000L));
+
+        MockSession mock = battle.mockSession();
+        if (mock != null) {
+            finishMock(player, battle, mock, action, millis, move);
+            return;
+        }
+
         try {
             switch (action) {
                 case "保存" -> {
                     double health = Math.max(0.01, battle.boss().health());
-                    if (activity.bossId().equals("saint")) {
-                        Saint.Progress progress = new Saint.Progress(battle.boss().ultimateProgress(), battle.boss().stunProgress());
-                        Datamanager.saveSaintAttempt(battle.challenge().id(), battle.attemptId(), millis, health, progress, Instant.now());
-                    } else {
-                        Datamanager.saveAttempt(battle.challenge().id(), battle.attemptId(), millis, health, Instant.now());
-                    }
+                    Datamanager.saveAttempt(battle.challenge().id(), battle.attemptId(), millis, health,
+                            battle.boss().saveStateJson(), Instant.now());
                 }
                 case "回退" -> Datamanager.rollbackAttempt(battle.challenge().id(), Instant.now());
                 case "通关" -> Datamanager.completeChallenge(battle.challenge().id(), battle.attemptId(), millis, Instant.now());
@@ -225,10 +358,11 @@ public final class BattleManager implements Listener {
         if (action.equals("通关")) {
             broadcastCompletion(player, battle, millis);
             if (rewardService != null) {
-                rewardService.grantClearRewards(player, battle.challenge().id(), battle.challenge().difficulty());
+                rewardService.grantClearRewards(player, battle.challenge().id(), battle.difficulty());
             }
         }
         battles.remove(player.getUniqueId());
+        battle.sidebar().remove();
         clearIntro(player);
         battle.boss().remove();
         cleanInventory(player, battle.identities());
@@ -241,37 +375,83 @@ public final class BattleManager implements Listener {
         player.sendMessage(TaText.line("<#b8ffde>本次出战：" + TaText.escape(action)));
     }
 
+    private void finishMock(Player player, Battle battle, MockSession mock, String action, long millis, boolean move) {
+        switch (action) {
+            case "保存" -> {
+                mock.savedBossHealth = Math.max(0.01, battle.boss().health());
+                mock.savedBattleMillis += millis;
+                mock.savedBossStateJson = battle.boss().saveStateJson();
+                mock.savedAttemptIds.add(battle.attemptId());
+                mock.usedIdentities.addAll(battle.mockUsedKeys());
+                mock.battling = false;
+            }
+            case "回退" -> mock.battling = false;
+            case "通关", "放弃" -> mock.battling = false;
+            default -> throw new IllegalArgumentException("未知模拟战操作");
+        }
+        if (action.equals("通关")) {
+            long totalMillis = battle.savedBattleMillis() + millis;
+            difficulties.fromId(battle.difficulty()).ifPresent(diff -> {
+                String bossName = bosses.find(battle.battleActivity().bossId()).map(AssaultBoss::displayName)
+                        .orElse(battle.battleActivity().bossId());
+                String time = String.format(java.util.Locale.ROOT, "%d:%02d.%03d",
+                        totalMillis / 60_000, totalMillis / 1000 % 60, totalMillis % 1000);
+                player.sendMessage(TaText.line("<b><#7ce8ff>[模拟战通关] <#b8ffde>"
+                        + TaText.escape(bossName) + " <#aab8b0>（"
+                        + TaText.escape(battle.difficulty().toUpperCase(java.util.Locale.ROOT)) + "）"
+                        + " <#b8ffde>用时 <#ffd166>" + time + " <#b8ffde>模拟得分 <#ffd166>" + diff.score(totalMillis)
+                        + " <#aab8b0>（不计入榜单与奖励）"));
+            });
+        }
+        battles.remove(player.getUniqueId());
+        battle.sidebar().remove();
+        clearIntro(player);
+        battle.boss().remove();
+        cleanInventory(player, battle.identities());
+        clearEffects(player);
+        player.setGameMode(battle.originalMode());
+        player.setMaximumNoDamageTicks(battle.originalMaximumNoDamageTicks());
+        if (move && !player.isDead()) {
+            returnToLobby(player);
+        }
+        if (action.equals("通关") || action.equals("放弃")) {
+            mockSessions.remove(player.getUniqueId());
+            deleteMockWorld(mock.worldName);
+        }
+        player.sendMessage(TaText.line("<#7ce8ff>【模拟战】本次出战：" + TaText.escape(action)));
+    }
+
     /** 通报本次挑战的累计战斗时间与四分钟 Boss 计分结果。 */
     private void broadcastCompletion(Player player, Battle battle, long finalBattleMillis) {
-        TotalAssaultStorage.Challenge challenge = battle.challenge();
-        long totalMillis = challenge.battleMillis() + finalBattleMillis;
-        difficulties difficulty = difficulties.fromId(challenge.difficulty()).orElse(null);
+        long totalMillis = battle.savedBattleMillis() + finalBattleMillis;
+        difficulties difficulty = difficulties.fromId(battle.difficulty()).orElse(null);
         if (difficulty == null) {
-            plugin.getLogger().warning("无法通报总力战成绩，未知难度：" + challenge.difficulty());
+            plugin.getLogger().warning("无法通报总力战成绩，未知难度：" + battle.difficulty());
             return;
         }
-        String bossName = bosses.find(activity.bossId()).map(AssaultBoss::displayName).orElse(activity.bossId());
+        String bossName = bosses.find(battle.battleActivity().bossId()).map(AssaultBoss::displayName)
+                .orElse(battle.battleActivity().bossId());
         String time = String.format(java.util.Locale.ROOT, "%d:%02d.%03d",
                 totalMillis / 60_000, totalMillis / 1000 % 60, totalMillis % 1000);
         Bukkit.broadcast(TaText.line("<b><#ffd166>[总力战] <#b8ffde>"
                 + TaText.escape(player.getName()) + " 击败了 " + TaText.escape(bossName)
-                + " <#aab8b0>（" + TaText.escape(challenge.difficulty().toUpperCase(java.util.Locale.ROOT)) + "）"
+                + " <#aab8b0>（" + TaText.escape(battle.difficulty().toUpperCase(java.util.Locale.ROOT)) + "）"
                 + " <#b8ffde>用时 <#ffd166>" + time + " <#b8ffde>得分 <#ffd166>" + difficulty.score(totalMillis)));
     }
 
     /** 创建仅用于镜头的展示实体，玩家以旁观视角跟随它。 */
-    private void beginIntro(Player player, World world, Location playerSpawn, Saint.Progress progress) {
-        List<SaintDifficulty.CameraPoint> points = List.copyOf(SaintDifficulty.INTRO_POINTS);
+    private void beginIntro(Player player, World world, Location playerSpawn, String savedStateJson, AssaultBoss.IntroConfig config) {
+        List<AssaultBoss.CameraPoint> points = config.points();
         for (int i = 0; i < points.size() - 1; i++) {
             if (points.get(i).durationTicks() <= 0) throw new IllegalArgumentException("入场镜头每段移动时间必须大于零");
         }
-        SaintDifficulty.CameraPoint first = points.getFirst();
+        AssaultBoss.CameraPoint first = points.getFirst();
         Location initial = new Location(world, first.x(), first.y(), first.z(), first.yaw(), first.pitch());
         ItemDisplay camera = world.spawn(initial, ItemDisplay.class, display -> {
             display.setPersistent(false);
             display.setTeleportDuration(1);
         });
-        Intro intro = new Intro(camera, playerSpawn, progress, points);
+        Intro intro = new Intro(camera, playerSpawn, savedStateJson, config);
         intros.put(player.getUniqueId(), intro);
         Battle battle = battles.get(player.getUniqueId());
         Entity bossEntity = Bukkit.getEntity(battle.boss().entityId());
@@ -317,9 +497,10 @@ public final class BattleManager implements Listener {
                 return;
             }
             intro.titleTicks++;
-            if (intro.titleTicks % SaintDifficulty.INTRO_TITLE_CHARACTER_TICKS == 0) updateIntroTitle(player, intro);
-            SaintDifficulty.CameraPoint from = intro.points.get(intro.segment);
-            SaintDifficulty.CameraPoint to = intro.points.get(intro.segment + 1);
+            int charTicks = Math.max(1, intro.config.titleCharacterTicks());
+            if (intro.titleTicks % charTicks == 0) updateIntroTitle(player, intro);
+            AssaultBoss.CameraPoint from = intro.config.points().get(intro.segment);
+            AssaultBoss.CameraPoint to = intro.config.points().get(intro.segment + 1);
             if (intro.tick == intro.nextCameraUpdate) {
                 // 展示实体的传送插值最多支持 59 刻；长镜头分段交由客户端平滑移动。
                 int duration = Math.min(40, from.durationTicks() - intro.tick);
@@ -341,7 +522,7 @@ public final class BattleManager implements Listener {
                 intro.segment++;
                 intro.tick = 0;
                 intro.nextCameraUpdate = 0;
-                if (intro.segment >= intro.points.size() - 1) completeIntro(player, intro);
+                if (intro.segment >= intro.config.points().size() - 1) completeIntro(player, intro);
             }
         } catch (RuntimeException exception) {
             plugin.getLogger().log(Level.WARNING, "总力战入场演出失败，回退出战", exception);
@@ -351,11 +532,12 @@ public final class BattleManager implements Listener {
 
     /** 按 Unicode 字符逐字显示主标题，完成后显示副标题。 */
     private void updateIntroTitle(Player player, Intro intro) {
-        String text = SaintDifficulty.INTRO_TITLE;
+        String text = intro.config.title();
+        int charTicks = Math.max(1, intro.config.titleCharacterTicks());
         int total = text.codePointCount(0, text.length());
-        int count = Math.min(total, 1 + intro.titleTicks / SaintDifficulty.INTRO_TITLE_CHARACTER_TICKS);
+        int count = Math.min(total, 1 + intro.titleTicks / charTicks);
         String visible = text.substring(0, text.offsetByCodePoints(0, count));
-        Component subtitle = count >= total ? TaText.line(SaintDifficulty.INTRO_SUBTITLE) : Component.empty();
+        Component subtitle = count >= total ? TaText.line(intro.config.subtitle()) : Component.empty();
         player.showTitle(Title.title(TaText.line("<bold><#d5b5ff>" + TaText.escape(visible)), subtitle,
                 Title.Times.times(Duration.ZERO, Duration.ofSeconds(1), Duration.ZERO)));
     }
@@ -367,7 +549,8 @@ public final class BattleManager implements Listener {
         Battle battle = battles.get(id);
         if (battle == null) { clearIntro(player); return; }
         Instant now = Instant.now();
-        if (!now.isBefore(activity.start().plusSeconds(7L * 24 * 60 * 60)) || now.toEpochMilli() >= battle.challenge().expiresAt()) {
+        if (!now.isBefore(battle.battleActivity().start().plusSeconds(ACTIVITY_DURATION_SECONDS))
+                || now.toEpochMilli() >= battle.expiresAt()) {
             endExpired(player, battle, now);
             return;
         }
@@ -379,12 +562,18 @@ public final class BattleManager implements Listener {
             if (!(bossEntity instanceof LivingEntity living) || !living.isValid()) throw new IllegalStateException("入场演出结束时 Boss 不存在");
             // 先解除入场镜头施加的无敌，再交由 Boss 控制器按自身激活延迟管理无敌状态。
             living.setInvulnerable(false);
-            battle.boss().start(plugin, player, intro.progress.ultimate(), intro.progress.stun());
-            battles.put(id, new Battle(battle.challenge(), battle.attemptId(), battle.boss(), System.nanoTime(),
-                    battle.originalMode(), battle.originalMaximumNoDamageTicks(), battle.identities()));
+            battle.boss().start(plugin, player, intro.savedStateJson);
+            battles.put(id, new Battle(battle.challenge(), battle.mockSession(), battle.battleActivity(),
+                    battle.difficulty(), battle.expiresAt(), battle.savedBattleMillis(), battle.attemptId(),
+                    battle.boss(), System.nanoTime(), battle.originalMode(), battle.originalMaximumNoDamageTicks(),
+                    battle.identities(), battle.mockUsedKeys(), battle.sidebar()));
             // 无论镜头自然结束还是玩家跳过，都在战斗真正开始时显示同一句台词。
-            player.sendActionBar(TaText.line(SaintDifficulty.INTRO_DIALOGUE));
-            player.sendMessage(TaText.line("<#b8ffde>出战开始，单次出战限时四分钟。"));
+            if (intro.config.dialogue() != null && !intro.config.dialogue().isBlank()) {
+                player.sendActionBar(TaText.line(intro.config.dialogue()));
+            }
+            player.sendMessage(TaText.line(battle.mockSession() != null
+                    ? "<#7ce8ff>【模拟战】出战开始，单次出战限时四分钟（不计入成绩与奖励）。"
+                    : "<#b8ffde>出战开始，单次出战限时四分钟。"));
         } catch (RuntimeException exception) {
             plugin.getLogger().log(Level.WARNING, "入场演出结束后无法开始战斗", exception);
             finish(player, "回退", true);
@@ -422,6 +611,15 @@ public final class BattleManager implements Listener {
 
     public void giveUp(Player player) {
         if (battles.containsKey(player.getUniqueId())) { finish(player, "放弃", true); return; }
+        MockSession mock = mockSessions.remove(player.getUniqueId());
+        if (mock != null) {
+            if (player.getWorld().getName().equals(mock.worldName)) {
+                returnToLobby(player);
+            }
+            deleteMockWorld(mock.worldName);
+            player.sendMessage(TaText.line("<#7ce8ff>【模拟战】已结束模拟战。"));
+            return;
+        }
         try {
             var challenge = Datamanager.findActiveChallenge(player.getUniqueId());
             if (challenge.isEmpty()) { player.sendMessage(TaText.line("<#b8ffde>当前没有挑战。")); return; }
@@ -431,26 +629,69 @@ public final class BattleManager implements Listener {
         } catch (SQLException exception) { plugin.getLogger().log(Level.SEVERE, "放弃挑战失败", exception); player.sendMessage(TaText.line("<#b8ffde>放弃挑战失败。")); }
     }
 
-    /** 每秒检查战斗限时和活动、挑战结束。 */
+    /** 每秒检查战斗限时、更新侧边栏倒计时并清理过期挑战/模拟战。 */
     public void tick() {
         Instant now = Instant.now();
+        long nowMs = now.toEpochMilli();
         for (UUID id : Set.copyOf(battles.keySet())) {
             Battle battle = battles.get(id);
             Player player = Bukkit.getPlayer(id);
             if (battle == null || player == null) continue;
-            if (!now.isBefore(activity.start().plusSeconds(7L * 24 * 60 * 60)) || now.toEpochMilli() >= battle.challenge().expiresAt()) {
+            if (!now.isBefore(battle.battleActivity().start().plusSeconds(ACTIVITY_DURATION_SECONDS))
+                    || nowMs >= battle.expiresAt()) {
                 endExpired(player, battle, now);
-            } else if (battle.startNanos() != 0 && System.nanoTime() - battle.startNanos() >= 240_000_000_000L) {
-                finish(player, "保存", true);
+                continue;
             }
+            boolean inIntro = battle.startNanos() == 0;
+            long attemptElapsedMs = inIntro ? 0L : Math.max(0L, (System.nanoTime() - battle.startNanos()) / 1_000_000L);
+            if (!inIntro && attemptElapsedMs >= ATTEMPT_DURATION_MILLIS) {
+                finish(player, "保存", true);
+                continue;
+            }
+            long attemptRemainingMs = inIntro ? ATTEMPT_DURATION_MILLIS : Math.max(0L, ATTEMPT_DURATION_MILLIS - attemptElapsedMs);
+            long challengeRemainingMs = Math.max(0L, battle.expiresAt() - nowMs);
+            long totalBattleMs = battle.savedBattleMillis() + attemptElapsedMs;
+            battle.sidebar().update(attemptRemainingMs, challengeRemainingMs, totalBattleMs, inIntro);
+        }
+        for (UUID id : Set.copyOf(mockSessions.keySet())) {
+            if (battles.containsKey(id)) continue;
+            MockSession mock = mockSessions.get(id);
+            if (mock == null) continue;
+            if (nowMs >= mock.expiresAt || !now.isBefore(mock.activity.start().plusSeconds(ACTIVITY_DURATION_SECONDS))) {
+                expireMockSession(id, mock);
+            }
+        }
+    }
+
+    private void expireMockSession(UUID playerId, MockSession mock) {
+        mockSessions.remove(playerId);
+        Player player = Bukkit.getPlayer(playerId);
+        if (player != null && player.isOnline() && player.getWorld().getName().equals(mock.worldName)) {
+            returnToLobby(player);
+        }
+        deleteMockWorld(mock.worldName);
+        if (player != null && player.isOnline()) {
+            player.sendMessage(TaText.line("<#7ce8ff>【模拟战】已到期结束。"));
+        }
+    }
+
+    private void deleteMockWorld(String worldName) {
+        try {
+            Worldmanager.deleteWorld(worldName);
+        } catch (IOException | RuntimeException exception) {
+            plugin.getLogger().log(Level.WARNING, "删除模拟战临时世界失败：" + worldName, exception);
         }
     }
 
     private void endExpired(Player player, Battle battle, Instant now) {
         try {
-            String reason = !now.isBefore(activity.start().plusSeconds(7L * 24 * 60 * 60)) ? "ACTIVITY_ENDED" : "EXPIRED";
-            Datamanager.failChallenge(battle.challenge().id(), reason, now);
+            if (battle.mockSession() == null) {
+                String reason = !now.isBefore(battle.battleActivity().start().plusSeconds(ACTIVITY_DURATION_SECONDS))
+                        ? "ACTIVITY_ENDED" : "EXPIRED";
+                Datamanager.failChallenge(battle.challenge().id(), reason, now);
+            }
             battles.remove(player.getUniqueId());
+            battle.sidebar().remove();
             clearIntro(player);
             battle.boss().remove();
             cleanInventory(player, battle.identities());
@@ -458,7 +699,11 @@ public final class BattleManager implements Listener {
             player.setGameMode(battle.originalMode());
             player.setMaximumNoDamageTicks(battle.originalMaximumNoDamageTicks());
             if (!player.isDead()) returnToLobby(player);
-            player.sendMessage(TaText.line("<#b8ffde>挑战已结束。"));
+            if (battle.mockSession() != null) {
+                mockSessions.remove(player.getUniqueId());
+                deleteMockWorld(battle.mockSession().worldName);
+            }
+            player.sendMessage(TaText.line(battle.mockSession() != null ? "<#7ce8ff>【模拟战】已结束。" : "<#b8ffde>挑战已结束。"));
         } catch (SQLException | RuntimeException exception) { plugin.getLogger().log(Level.SEVERE, "结束过期挑战失败", exception); }
     }
 
@@ -617,22 +862,30 @@ public final class BattleManager implements Listener {
         if (attacker != null) {
             Battle battle = battles.get(attacker.getUniqueId());
             if (battle == null || !battle.boss().entityId().equals(event.getEntity().getUniqueId())) return;
-            AssaultBoss definition = bosses.find(activity.bossId()).orElse(null);
+            AssaultBoss definition = bosses.find(battle.battleActivity().bossId()).orElse(null);
             if (definition == null || event.getDamage() <= 0) return;
-            var result = DamageCalculator.playerAttack(event.getDamage(),
-                    equipmentAttributes.read(attackingItem(event.getDamager(), attacker)),
-                    definition.combatAttributes(battle.challenge().difficulty()));
+            var attackerAttrs = equipmentAttributes.read(event.getDamager());
+            var defenderAttrs = definition.combatAttributes(battle.difficulty());
+            var result = DamageCalculator.playerAttack(event.getDamage(), attackerAttrs, defenderAttrs);
             event.setDamage(result.damage());
             criticalHits.put(event, result.critical());
+            DamageIndicatorService indicator = Task.damageIndicator();
+            if (indicator != null) {
+                indicator.recordCombatHit(event, attackerAttrs.type(), defenderAttrs.type(), result.critical());
+            }
         } else if (event.getEntity() instanceof Player player) {
             Battle battle = battles.get(player.getUniqueId());
             if (battle != null && battle.boss().entityId().equals(event.getDamager().getUniqueId()) && event.getDamage() > 0) {
-                AssaultBoss definition = bosses.find(activity.bossId()).orElse(null);
+                AssaultBoss definition = bosses.find(battle.battleActivity().bossId()).orElse(null);
                 CombatTypes.Attack bossAttack = definition == null
                         ? CombatTypes.Attack.NONE
-                        : definition.attackType(battle.challenge().difficulty());
+                        : definition.attackType(battle.difficulty());
                 CombatTypes.Defense playerDefense = equipmentAttributes.readDefense(player);
                 event.setDamage(DamageCalculator.bossAttack(event.getDamage(), bossAttack, playerDefense));
+                DamageIndicatorService indicator = Task.damageIndicator();
+                if (indicator != null) {
+                    indicator.recordCombatHit(event, bossAttack, playerDefense, false);
+                }
             }
         }
     }
@@ -655,22 +908,6 @@ public final class BattleManager implements Listener {
         return null;
     }
 
-    static ItemStack attackingItem(Entity damager, Player player) {
-        if (damager instanceof Trident trident) {
-            return trident.getItemStack();
-        }
-        if (damager instanceof AbstractArrow arrow) {
-            ItemStack weapon = arrow.getWeapon();
-            if (weapon != null && !weapon.getType().isAir()) return weapon;
-        }
-        if (damager instanceof ThrowableProjectile throwable) {
-            ItemStack item = throwable.getItem();
-            if (!item.getType().isAir()) return item;
-        }
-        ItemStack mainHand = player.getInventory().getItemInMainHand();
-        if (!mainHand.getType().isAir()) return mainHand;
-        return player.getInventory().getItemInOffHand();
-    }
     @EventHandler
     public void onBossDeath(EntityDeathEvent event) {
         for (Map.Entry<UUID, Battle> entry : Map.copyOf(battles).entrySet()) {
@@ -682,5 +919,14 @@ public final class BattleManager implements Listener {
             return;
         }
     }
-    public void shutdown() { for (UUID id : Set.copyOf(battles.keySet())) { Player player = Bukkit.getPlayer(id); if (player != null) finish(player, "回退", false); } }
+    public void shutdown() {
+        for (UUID id : Set.copyOf(battles.keySet())) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null) finish(player, "回退", false);
+        }
+        for (UUID id : Set.copyOf(mockSessions.keySet())) {
+            MockSession mock = mockSessions.remove(id);
+            if (mock != null) deleteMockWorld(mock.worldName);
+        }
+    }
 }

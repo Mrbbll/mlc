@@ -16,10 +16,12 @@ import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -33,6 +35,7 @@ public final class WaystoneBeamManager implements Listener {
     private final Supplier<? extends Collection<? extends Player>> players;
     private final BiFunction<Location, Float, Visual> visuals;
     private final Map<UUID, Beam> beams = new HashMap<>();
+    private final List<Player> animateViewers = new ArrayList<>();
     private BukkitTask task;
     private BukkitTask animationTask;
     private long animationTicks;
@@ -60,12 +63,16 @@ public final class WaystoneBeamManager implements Listener {
 
     void animate(long ticks) {
         for (Beam beam : beams.values()) {
-            var viewers = beam.viewers.stream()
-                    .filter(player -> player.isOnline() && beam.origin.getWorld().equals(player.getWorld())
-                            && player.isChunkSent(chunkKey(beam.origin)))
-                    .toList();
-            if (!viewers.isEmpty()) {
-                beam.visual.animate(viewers, ticks);
+            if (beam.viewers.isEmpty()) continue;
+            animateViewers.clear();
+            for (Player player : beam.viewers) {
+                if (player.isOnline() && beam.origin.getWorld().equals(player.getWorld())
+                        && player.isChunkSent(beam.chunkKey)) {
+                    animateViewers.add(player);
+                }
+            }
+            if (!animateViewers.isEmpty()) {
+                beam.visual.animate(animateViewers, ticks);
             }
         }
     }
@@ -199,11 +206,13 @@ public final class WaystoneBeamManager implements Listener {
 
     private static final class Beam {
         private final Location origin;
+        private final long chunkKey;
         private final Visual visual;
         private final Set<Player> viewers = new HashSet<>();
 
         private Beam(Location origin, Visual visual) {
             this.origin = origin;
+            this.chunkKey = chunkKey(origin);
             this.visual = visual;
         }
 
@@ -211,7 +220,7 @@ public final class WaystoneBeamManager implements Listener {
             Set<Player> visible = new HashSet<>();
             for (Player player : players) {
                 if (!player.isOnline() || !origin.getWorld().equals(player.getWorld())
-                        || !player.isChunkSent(chunkKey(origin))) {
+                        || !player.isChunkSent(chunkKey)) {
                     continue;
                 }
                 Location location = player.getLocation();

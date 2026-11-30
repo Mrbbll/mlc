@@ -1,6 +1,8 @@
 package com.mlc.mlc.mlcmain.enchantments.listener;
 
 import com.mlc.mlc.mlcmain.enchantments.EnchantmentMaxLevel;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ItemEnchantments;
 import io.papermc.paper.event.entity.EntityEquipmentChangedEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.enchantments.Enchantment;
@@ -40,19 +42,25 @@ public class EnchantRestricter implements Listener {
     public void onEquipmentChanged(EntityEquipmentChangedEvent event) {
         if (!(event.getEntity() instanceof Player player)) return;
 
-        // 【触发范围】只有四个护甲槽或副手发生变化才检查，忽略单纯主手变化。
-        boolean relevant = event.getEquipmentChanges().keySet().stream().anyMatch(slot ->
-                slot == EquipmentSlot.HEAD || slot == EquipmentSlot.CHEST
-                        || slot == EquipmentSlot.LEGS || slot == EquipmentSlot.FEET
-                        || slot == EquipmentSlot.OFF_HAND);
-        if (!relevant) return;
-
-        // 【局部扫描】玩家库存 36～39 为护甲、40 为副手；共五个槽位。
-        // 与点击/拖拽任务共用去重队列，等装备变化完成后读取实际库存物品。
-        PendingCheck check = queueCheck(player);
-        for (int slot = 36; slot <= 40; slot++) {
+        // 【局部扫描】只检查本次实际发生变化的护甲/副手槽位，且附魔未超限时直接跳过调度。
+        PendingCheck check = null;
+        for (var entry : event.getEquipmentChanges().entrySet()) {
+            int slot = equipmentSlotIndex(entry.getKey());
+            if (slot < 0 || !needsRestriction(entry.getValue().newItem())) continue;
+            if (check == null) check = queueCheck(player);
             check.addSlot(player.getInventory(), slot);
         }
+    }
+
+    private static int equipmentSlotIndex(EquipmentSlot slot) {
+        return switch (slot) {
+            case FEET -> 36;
+            case LEGS -> 37;
+            case CHEST -> 38;
+            case HEAD -> 39;
+            case OFF_HAND -> 40;
+            default -> -1;
+        };
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -151,9 +159,27 @@ public class EnchantRestricter implements Listener {
         }
     }
 
-    // 【单个物品】保留其他物品属性，仅在附魔超限时写回元数据。
+    // 【零拷贝预检】通过 Paper DataComponent API 判定是否有附魔超限，未超限时不拷贝 ItemMeta。
+    private static boolean needsRestriction(ItemStack item) {
+        if (item == null || item.getType().isAir()) return false;
+        ItemEnchantments enchants = item.getData(DataComponentTypes.ENCHANTMENTS);
+        if (enchants != null) {
+            for (var entry : enchants.enchantments().entrySet()) {
+                if (entry.getValue() > EnchantmentMaxLevel.getMaxLevel(entry.getKey())) return true;
+            }
+        }
+        ItemEnchantments stored = item.getData(DataComponentTypes.STORED_ENCHANTMENTS);
+        if (stored != null) {
+            for (var entry : stored.enchantments().entrySet()) {
+                if (entry.getValue() > EnchantmentMaxLevel.getMaxLevel(entry.getKey())) return true;
+            }
+        }
+        return false;
+    }
+
+    // 【单个物品】先做零拷贝预检，仅在附魔超限时才拷贝并写回 ItemMeta。
     private void restrictItem(ItemStack item) {
-        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return;
+        if (!needsRestriction(item)) return;
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return;
 

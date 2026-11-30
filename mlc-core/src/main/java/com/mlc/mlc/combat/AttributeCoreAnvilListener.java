@@ -118,23 +118,11 @@ public final class AttributeCoreAnvilListener implements Listener {
     }
 
     private static boolean hasLockedAttack(PersistentDataContainer pdc) {
-        String existing = pdc.get(Mlc.attackType, PersistentDataType.STRING);
-        if (existing == null || existing.isBlank()) return false;
-        try {
-            return CombatTypes.Attack.valueOf(existing.trim().toUpperCase(Locale.ROOT)) != CombatTypes.Attack.NONE;
-        } catch (IllegalArgumentException ignored) {
-            return false;
-        }
+        return CombatTypes.Attack.parse(pdc.get(Mlc.attackType, PersistentDataType.STRING)) != CombatTypes.Attack.NONE;
     }
 
     private static boolean hasLockedDefense(PersistentDataContainer pdc) {
-        String existing = pdc.get(Mlc.defenseType, PersistentDataType.STRING);
-        if (existing == null || existing.isBlank()) return false;
-        try {
-            return CombatTypes.Defense.valueOf(existing.trim().toUpperCase(Locale.ROOT)) != CombatTypes.Defense.NONE;
-        } catch (IllegalArgumentException ignored) {
-            return false;
-        }
+        return CombatTypes.Defense.parse(pdc.get(Mlc.defenseType, PersistentDataType.STRING)) != CombatTypes.Defense.NONE;
     }
 
     private static void appendLoreLine(ItemMeta meta, Component line) {

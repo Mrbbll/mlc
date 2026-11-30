@@ -1,7 +1,6 @@
 package com.mlc.mlc.totalassault.data;
 
 import org.bukkit.plugin.java.JavaPlugin;
-import com.mlc.mlc.totalassault.boss.saint.Saint;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -307,15 +306,15 @@ public final class Datamanager {
         storage().saveAttempt(challengeId, attemptId, battleMillis, bossHealth, now);
     }
 
-    /** 保存一次圣徒出战及两条进度。 */
-    public static void saveSaintAttempt(String challengeId, String attemptId, long battleMillis, double bossHealth,
-                                        Saint.Progress progress, Instant now) throws SQLException {
-        storage().saveSaintAttempt(challengeId, attemptId, battleMillis, bossHealth, progress, now);
+    /** 保存出战进度及通用 Boss 专属状态 JSON。 */
+    public static void saveAttempt(String challengeId, String attemptId, long battleMillis, double bossHealth,
+                                   String bossStateJson, Instant now) throws SQLException {
+        storage().saveAttempt(challengeId, attemptId, battleMillis, bossHealth, bossStateJson, now);
     }
 
-    /** 查询本张挑战票最后一次保存的圣徒进度。 */
-    public static Saint.Progress saintProgress(String challengeId) throws SQLException {
-        return storage().saintProgress(challengeId);
+    /** 查询本张挑战票最后一次保存的 Boss 专属状态 JSON（无记录时返回 null）。 */
+    public static String bossState(String challengeId) throws SQLException {
+        return storage().bossState(challengeId);
     }
     /**
      * 回退挑战中正在进行的出战，保留上一次已保存的进度，无返回值。

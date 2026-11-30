@@ -30,8 +30,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -57,6 +59,16 @@ final class BalloonVisual {
     private static final int TRANSFORM_DURATION = 9;
     private static final int LEFT_ROTATION = 13;
     private static final int ROTATION_TICKS = 3;
+    private static final float MIN_YAW_DELTA = 2.0f;
+    private static final int EFFECT_EVERY_N_TICKS = 3;
+
+    private static final List<UUID> ownerBuffer = new ArrayList<>();
+    private static final Set<UUID> wantedBuffer = new HashSet<>();
+    private static final Vector3f EFFECT_OFFSET = new Vector3f(0.3f, 0.5f, 0.3f);
+    private static final Particle<ParticleGeyserBaseData> EFFECT_PARTICLE =
+            new Particle<>(ParticleTypes.GEYSER_POOF, new ParticleGeyserBaseData(1, 0.02f));
+    private static com.github.retrooper.packetevents.protocol.item.ItemStack balloonDisplayItem;
+    private static int tickCounter;
 
     private static final PacketListenerAbstract passengerListener = new PacketListenerAbstract() {
         @Override public void onPacketSend(PacketSendEvent event) {
@@ -113,50 +125,86 @@ final class BalloonVisual {
     }
 
     private static void tick() {
-        for (UUID id : Set.copyOf(visuals.keySet())) {
+        tickCounter++;
+        boolean sendEffectNow = (tickCounter % EFFECT_EVERY_N_TICKS) == 0;
+        ownerBuffer.clear();
+        ownerBuffer.addAll(visuals.keySet());
+        for (UUID id : ownerBuffer) {
             Player owner = Bukkit.getPlayer(id);
             if (owner == null || !owner.isOnline() || owner.isDead()) {
                 remove(id);
                 continue;
             }
             Visual visual = visuals.get(id);
+            if (visual == null) continue;
             if (!visual.world.equals(owner.getWorld().getUID()) || visual.ownerId != owner.getEntityId()) {
                 remove(id);
                 refresh(owner, true);
                 visual = visuals.get(id);
+                if (visual == null) continue;
             }
             Location location = position(owner);
-            boolean yawChanged = Float.compare(visual.lastYaw, location.getYaw()) != 0;
-            Quaternion4f orientation = yawChanged ? rotation(location.getYaw()) : null;
-            boolean flying = Balloon.isFlyingWithBalloon(owner);
+            float yaw = location.getYaw();
+            boolean yawChanged = Float.isNaN(visual.lastYaw) || yawDelta(visual.lastYaw, yaw) >= MIN_YAW_DELTA;
+            List<EntityData<?>> rotateMetadata = yawChanged ? rotateMetadata(rotation(yaw)) : null;
+            boolean flying = sendEffectNow && Balloon.isFlyingWithBalloon(owner);
             Vector3d effectPosition = flying
                     ? vector(location.clone().add(location.getDirection().multiply(-0.5)).add(0, 1.5, 0))
                     : null;
-            Set<Player> visible = new HashSet<>(owner.getTrackedBy());
-            visible.add(owner);
-            Set<UUID> wanted = new HashSet<>();
-            for (Player viewer : visible) {
-                if (!viewer.isOnline() || !viewer.getWorld().equals(owner.getWorld()) || !viewer.canSee(owner)) continue;
-                wanted.add(viewer.getUniqueId());
-                if (visual.viewers.add(viewer.getUniqueId())) spawn(viewer, owner, visual, location);
-                else if (yawChanged) rotate(viewer, visual, orientation);
-                if (flying) {
-                    sendEffects(viewer, effectPosition);
+
+            wantedBuffer.clear();
+            processViewer(owner, owner, visual, location, yawChanged, rotateMetadata, flying, effectPosition);
+            for (Player viewer : owner.getTrackedBy()) {
+                if (!viewer.equals(owner)) {
+                    processViewer(viewer, owner, visual, location, yawChanged, rotateMetadata, flying, effectPosition);
                 }
             }
-            visual.lastYaw = location.getYaw();
-            for (UUID viewerId : Set.copyOf(visual.viewers)) {
-                if (wanted.contains(viewerId)) continue;
+            if (yawChanged) visual.lastYaw = yaw;
+
+            Iterator<UUID> stale = visual.viewers.iterator();
+            while (stale.hasNext()) {
+                UUID viewerId = stale.next();
+                if (wantedBuffer.contains(viewerId)) continue;
                 Player viewer = Bukkit.getPlayer(viewerId);
                 if (viewer != null && viewer.isOnline()) destroy(viewer, visual);
                 else mounted.remove(viewerId);
-                visual.viewers.remove(viewerId);
+                stale.remove();
             }
         }
         if (visuals.isEmpty() && task != null) {
             task.cancel();
             task = null;
         }
+    }
+
+    private static void processViewer(Player viewer, Player owner, Visual visual, Location location,
+                                      boolean yawChanged, List<EntityData<?>> rotateMetadata,
+                                      boolean flying, Vector3d effectPosition) {
+        if (!viewer.isOnline() || !viewer.getWorld().equals(owner.getWorld()) || !viewer.canSee(owner)) return;
+        UUID viewerId = viewer.getUniqueId();
+        wantedBuffer.add(viewerId);
+        if (visual.viewers.add(viewerId)) spawn(viewer, owner, visual, location);
+        else if (yawChanged) {
+            PacketEvents.getAPI().getPlayerManager().sendPacket(
+                    viewer, new WrapperPlayServerEntityMetadata(visual.display, rotateMetadata));
+        }
+        if (flying) {
+            sendEffects(viewer, effectPosition);
+        }
+    }
+
+    private static float yawDelta(float a, float b) {
+        float diff = Math.abs((a - b) % 360.0f);
+        return diff > 180.0f ? 360.0f - diff : diff;
+    }
+
+    private static com.github.retrooper.packetevents.protocol.item.ItemStack displayItem() {
+        if (balloonDisplayItem == null) {
+            ItemStack item = new ItemStack(Material.SHULKER_BOX);
+            item.editMeta(meta -> meta.setItemModel(NamespacedKey.fromString("mlc:balloon")));
+            balloonDisplayItem = SpigotConversionUtil.fromBukkitItemStack(item);
+        }
+        return balloonDisplayItem;
     }
 
     private static Location position(Player owner) {
@@ -171,10 +219,8 @@ final class BalloonVisual {
         var packets = PacketEvents.getAPI().getPlayerManager();
         packets.sendPacket(viewer, new WrapperPlayServerSpawnEntity(visual.display, Optional.of(visual.displayUuid),
                 EntityTypes.ITEM_DISPLAY, pos, 0, 0, 0, 0, Optional.empty()));
-        ItemStack item = new ItemStack(Material.SHULKER_BOX);
-        item.editMeta(meta -> meta.setItemModel(NamespacedKey.fromString("mlc:balloon")));
         packets.sendPacket(viewer, new WrapperPlayServerEntityMetadata(visual.display, List.of(
-                new EntityData<>(23, EntityDataTypes.ITEMSTACK, SpigotConversionUtil.fromBukkitItemStack(item)),
+                new EntityData<>(23, EntityDataTypes.ITEMSTACK, displayItem()),
                 new EntityData<>(TRANSFORM_DURATION, EntityDataTypes.INT, 0),
                 new EntityData<>(LEFT_ROTATION, EntityDataTypes.QUATERNION, rotation(location.getYaw())))));
         int[] existing = passengers.getOrDefault(viewer.getUniqueId(), Map.of()).get(visual.ownerId);
@@ -189,18 +235,16 @@ final class BalloonVisual {
         // 飞行期间向能看到气球的观察者发送效果，位置随持有者更新。
         var packets = PacketEvents.getAPI().getPlayerManager();
         packets.sendPacket(viewer, new WrapperPlayServerParticle(
-                new Particle<>(ParticleTypes.GEYSER_POOF, new ParticleGeyserBaseData(1, 0.02f)),
-                false, pos, new Vector3f(0.3f, 0.5f, 0.3f), 0.02f, 1));
+                EFFECT_PARTICLE, false, pos, EFFECT_OFFSET, 0.02f, 1));
         packets.sendPacket(viewer, new WrapperPlayServerSoundEffect(Sounds.BLOCK_CAMPFIRE_CRACKLE,
                 SoundCategory.PLAYER, pos, 3f, 1.5f));
     }
 
-    private static void rotate(Player viewer, Visual visual, Quaternion4f orientation) {
-        PacketEvents.getAPI().getPlayerManager().sendPacket(viewer,
-                new WrapperPlayServerEntityMetadata(visual.display, List.of(
-                        new EntityData<>(TRANSFORM_START, EntityDataTypes.INT, 0),
-                        new EntityData<>(TRANSFORM_DURATION, EntityDataTypes.INT, ROTATION_TICKS),
-                        new EntityData<>(LEFT_ROTATION, EntityDataTypes.QUATERNION, orientation))));
+    private static List<EntityData<?>> rotateMetadata(Quaternion4f orientation) {
+        return List.of(
+                new EntityData<>(TRANSFORM_START, EntityDataTypes.INT, 0),
+                new EntityData<>(TRANSFORM_DURATION, EntityDataTypes.INT, ROTATION_TICKS),
+                new EntityData<>(LEFT_ROTATION, EntityDataTypes.QUATERNION, orientation));
     }
 
     private static Quaternion4f rotation(float yaw) {

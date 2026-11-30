@@ -71,6 +71,10 @@ public class Task {
     private static DamageIndicatorService damageIndicator;
     private static FishingEffects fishingEffects;
 
+    public static DamageIndicatorService damageIndicator() {
+        return damageIndicator;
+    }
+
     public static void reload() {
         if (damageIndicator != null) damageIndicator.reload();
     }

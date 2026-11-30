@@ -1,5 +1,6 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
+import com.google.gson.Gson;
 import com.mlc.mlc.totalassault.boss.BossHandle;
 import com.mlc.mlc.totalassault.boss.AssaultBossBar;
 import com.mlc.mlc.totalassault.TaText;
@@ -38,6 +39,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * 已生成的弹幕由本控制器维护，在出战结束时统一清理。
  */
 final class SaintSkills implements BossHandle {
+    private static final Gson GSON = new Gson();
     private static final double FULL = 100;
     /** 圣徒战斗台词；每 20 秒随机选择一句，仅挑战玩家可见。 */
     private static final List<String> DIALOGUES = List.of(
@@ -183,15 +185,15 @@ final class SaintSkills implements BossHandle {
     }
     @Override public UUID entityId() { return entity.getUniqueId(); }
     @Override public double health() { return entity.getHealth(); }
-    @Override public double ultimateProgress() { return ultimate; }
-    @Override public double stunProgress() { return stun; }
+    @Override public String saveStateJson() { return GSON.toJson(new Saint.Progress(ultimate, stun)); }
 
     @Override
-    public void start(JavaPlugin plugin, Player player, double ultimate, double stun) {
+    public void start(JavaPlugin plugin, Player player, String savedStateJson) {
         if (task != null) throw new IllegalStateException("圣徒控制器已经启动");
         this.player = player;
-        this.ultimate = Math.max(0, Math.min(FULL, ultimate));
-        this.stun = Math.max(0, Math.min(FULL, stun));
+        Saint.Progress progress = parseProgress(savedStateJson);
+        this.ultimate = Math.max(0, Math.min(FULL, progress.ultimate()));
+        this.stun = Math.max(0, Math.min(FULL, progress.stun()));
         this.lastTime = System.nanoTime();
         this.activeAt = this.lastTime + SaintDifficulty.ACTIVATION_DELAY_TICKS * 50_000_000L;
         this.waitingActivation = SaintDifficulty.ACTIVATION_DELAY_TICKS > 0;
@@ -899,6 +901,21 @@ final class SaintSkills implements BossHandle {
         } else {
             world.spawnParticle(Particle.VAULT_CONNECTION, bullet.location, 6, 0.2, 0.2, 0.2, 0.05);
             world.spawnParticle(Particle.FIREWORK, bullet.location, 5, 0.15, 0.15, 0.15, 0.08);
+        }
+    }
+
+    private static Saint.Progress parseProgress(String savedStateJson) {
+        if (savedStateJson == null || savedStateJson.isBlank()) {
+            return new Saint.Progress(0, 0);
+        }
+        try {
+            Saint.Progress parsed = GSON.fromJson(savedStateJson, Saint.Progress.class);
+            if (parsed == null || !Double.isFinite(parsed.ultimate()) || !Double.isFinite(parsed.stun())) {
+                return new Saint.Progress(0, 0);
+            }
+            return parsed;
+        } catch (RuntimeException ignored) {
+            return new Saint.Progress(0, 0);
         }
     }
 

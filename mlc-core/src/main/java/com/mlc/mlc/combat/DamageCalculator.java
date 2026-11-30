@@ -14,7 +14,7 @@ public final class DamageCalculator {
         double resistance = Double.isFinite(defender.criticalResistance()) ? defender.criticalResistance() : 0;
         double chance = Math.clamp(attacker.criticalChance() - resistance, 0, 1);
         boolean critical = ThreadLocalRandom.current().nextDouble() < chance;
-        double multiplier = CombatTypes.playerAttackMultiplier(attacker.type(), defender.type());
+        double multiplier = Effectiveness.forPlayerAttack(attacker.type(), defender.type()).multiplier();
         if (critical) multiplier *= attacker.criticalDamage();
         return new Result(damage * multiplier * variation(), critical);
     }
@@ -24,7 +24,7 @@ public final class DamageCalculator {
     }
 
     public static double bossAttack(double damage, CombatTypes.Attack bossAttack, CombatTypes.Defense playerDefense) {
-        return damage * CombatTypes.bossAttackMultiplier(bossAttack, playerDefense) * variation();
+        return damage * Effectiveness.forBossAttack(bossAttack, playerDefense).multiplier() * variation();
     }
 
     private static double variation() {

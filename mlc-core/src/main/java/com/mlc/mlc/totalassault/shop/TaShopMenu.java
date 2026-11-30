@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /** 总力战硬币兑换商店 GUI。 */
@@ -60,12 +61,12 @@ public final class TaShopMenu {
     }
 
     private final JavaPlugin plugin;
-    private final Filereader.ActivityConfig activity;
+    private final Supplier<Filereader.ActivityConfig> activitySupplier;
     private volatile TaShopConfig config;
 
-    public TaShopMenu(JavaPlugin plugin, Filereader.ActivityConfig activity) {
+    public TaShopMenu(JavaPlugin plugin, Supplier<Filereader.ActivityConfig> activitySupplier) {
         this.plugin = plugin;
-        this.activity = activity;
+        this.activitySupplier = activitySupplier;
         this.config = TaShopConfig.load(plugin);
     }
 
@@ -272,7 +273,7 @@ public final class TaShopMenu {
 
     private String scopeKey(TaShopConfig.LimitType type, Instant now) {
         return switch (type) {
-            case ACTIVITY -> "ACT:" + activity.id();
+            case ACTIVITY -> "ACT:" + activitySupplier.get().id();
             case DAILY -> "DAY:" + Datamanager.ticketDay(now);
             case LIFETIME -> "LIFETIME";
             case UNLIMITED -> null;

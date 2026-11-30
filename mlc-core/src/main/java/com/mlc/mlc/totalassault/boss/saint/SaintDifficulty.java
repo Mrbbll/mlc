@@ -2,6 +2,7 @@ package com.mlc.mlc.totalassault.boss.saint;
 
 import com.mlc.mlc.combat.CombatAttributes;
 import com.mlc.mlc.combat.CombatTypes;
+import com.mlc.mlc.totalassault.boss.AssaultBoss;
 import java.util.List;
 import java.util.Map;
 
@@ -23,8 +24,6 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
         public String description() { return description; }
     }
 
-    /** 入场镜头绝对坐标；每个点的 durationTicks 是从该点移动到下一点的时间。 */
-    public record CameraPoint(double x, double y, double z, float yaw, float pitch, int durationTicks) {}
     /** 入场文字：主标题按字符显示，副标题在主标题完成后出现。 */
     public static final String INTRO_TITLE = "第七圣徒";
     public static final String INTRO_SUBTITLE = "<#c4abd9>—— 无垢的审判者 ——";
@@ -56,11 +55,11 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
             default -> throw new IllegalArgumentException("未知圣徒难度：" + difficulty);
         };
     }
-    public static final List<CameraPoint> INTRO_POINTS = List.of(
-            // 示例：new CameraPoint(20, 78, 70, 0, 10, 60),
-            //       new CameraPoint(25, 76, 80, 90, 5, 60)
-            new CameraPoint(23,70,87,-12.9f,-25.6f,80),
-            new CameraPoint(19,70,88,-45.3f,-26.3f,0)
+    public static final List<AssaultBoss.CameraPoint> INTRO_POINTS = List.of(
+            // 示例：new AssaultBoss.CameraPoint(20, 78, 70, 0, 10, 60),
+            //       new AssaultBoss.CameraPoint(25, 76, 80, 90, 5, 60)
+            new AssaultBoss.CameraPoint(23,70,87,-12.9f,-25.6f,80),
+            new AssaultBoss.CameraPoint(19,70,88,-45.3f,-26.3f,0)
     );
 
     /** 挑战世界内的绝对坐标；移动时严格按列表填写顺序依次经过所有点位。 */

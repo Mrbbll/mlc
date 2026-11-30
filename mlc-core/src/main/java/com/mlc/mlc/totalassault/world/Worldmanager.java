@@ -46,6 +46,7 @@ import java.util.stream.Stream;
 public final class Worldmanager {
 
     private static final String WORLD_PREFIX = "ta_";
+    private static final String MOCK_WORLD_PREFIX = "ta_mock_";
 
     private Worldmanager() {
     }
@@ -61,19 +62,23 @@ public final class Worldmanager {
         return WORLD_PREFIX + challengeId.toString().replace("-", "");
     }
 
-    /**
-     * 创建本张票专属的挑战世界。
-     *
-     * 必须在服务器主线程调用。
-     * 创建前会检查是否存在同名已加载世界或同名世界目录，
-     * 避免误用原来的世界。
-     */
+    /** 生成模拟战临时世界名。 */
+    public static String mockWorldName(UUID sessionId) {
+        Objects.requireNonNull(sessionId, "模拟战 ID 不能为空");
+        return MOCK_WORLD_PREFIX + sessionId.toString().replace("-", "");
+    }
+
+    /** 创建本张票专属的挑战世界。必须在服务器主线程调用。 */
     public static World createWorld(UUID challengeId, Filereader.ArenaConfig.Point playerSpawn) {
+        return createWorld(worldName(challengeId), playerSpawn);
+    }
+
+    /** 创建指定名称的总力战世界（支持正式挑战与模拟战）。必须在服务器主线程调用。 */
+    public static World createWorld(String name, Filereader.ArenaConfig.Point playerSpawn) {
         if (!Bukkit.isPrimaryThread()) {
             throw new IllegalStateException("创建挑战世界必须在主线程执行");
         }
-
-        String name = worldName(challengeId);
+        Objects.requireNonNull(name, "世界名不能为空");
 
         if (Bukkit.getWorld(name) != null) {
             throw new IllegalStateException("挑战世界已经加载：" + name);
@@ -164,6 +169,26 @@ public final class Worldmanager {
             for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
                 Files.delete(path);
             }
+        }
+    }
+
+    /** 启动时清理异常退出残留的模拟战临时世界目录。 */
+    public static void cleanupLeftoverMockWorlds(JavaPlugin plugin) {
+        Path container = Bukkit.getWorldContainer().toPath().toAbsolutePath().normalize();
+        try (Stream<Path> entries = Files.list(container)) {
+            for (Path entry : entries.toList()) {
+                String name = entry.getFileName().toString();
+                if (!name.startsWith(MOCK_WORLD_PREFIX) || !Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                try {
+                    deleteWorld(name);
+                } catch (IOException | RuntimeException exception) {
+                    plugin.getLogger().warning("[总力战] 清理残留模拟战世界失败：" + name + " -> " + exception.getMessage());
+                }
+            }
+        } catch (IOException exception) {
+            plugin.getLogger().warning("[总力战] 扫描残留模拟战世界失败：" + exception.getMessage());
         }
     }
 

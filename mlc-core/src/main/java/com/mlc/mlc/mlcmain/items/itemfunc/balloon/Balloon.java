@@ -1,5 +1,7 @@
 package com.mlc.mlc.mlcmain.items.itemfunc.balloon;
 
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.key.Key;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -57,6 +59,8 @@ public final class Balloon implements Listener {
     private static final double MAX_HORIZONTAL_PER_TICK = 1.4;
     private static final double MAX_VERTICAL_PER_TICK = 0.6;
     private static final double VELOCITY_DECAY = 0.98;
+    private static final int BURN_PER_TICK = 40;
+    private static final int BURN_SYNC_TICKS = 20;
     private static final Map<UUID, FlightMovement> flightMovement = new HashMap<>();
 
     private static final class FlightMovement {
@@ -66,6 +70,8 @@ public final class Balloon implements Listener {
         double horizontalCredit = MAX_HORIZONTAL_PER_TICK;
         double verticalCredit = MAX_VERTICAL_PER_TICK;
         boolean correcting;
+        int pendingBurnTicks;
+        int cachedBurnRemaining = -1;
         FlightMovement(Location position) { this.position = position; }
     }
 
@@ -83,8 +89,9 @@ public final class Balloon implements Listener {
     }
 
     private static boolean isBalloon(ItemStack item) {
-        return item != null && item.getAmount() == 1 && item.hasItemMeta()
-                && MODEL.equals(item.getItemMeta().getItemModel());
+        if (item == null || item.getAmount() != 1 || item.getType().isAir()) return false;
+        Key model = item.getData(DataComponentTypes.ITEM_MODEL);
+        return model != null && MODEL.namespace().equals(model.namespace()) && MODEL.value().equals(model.value());
     }
 
     // 使用服务端的原版熔炉燃料判定。
@@ -105,6 +112,14 @@ public final class Balloon implements Listener {
         // 副手仅阻止放置；燃料界面仍由主手打开，避免保存到错误的物品。
         if (event.getHand() != EquipmentSlot.HAND || !(item.getItemMeta() instanceof BlockStateMeta meta)
                 || !(meta.getBlockState() instanceof ShulkerBox box)) return;
+        FlightMovement movement = flightMovement.get(event.getPlayer().getUniqueId());
+        if (movement != null && movement.pendingBurnTicks > 0) {
+            flushBurn(event.getPlayer(), movement);
+            item = event.getPlayer().getInventory().getItemInMainHand();
+            if (!isBalloon(item) || !(item.getItemMeta() instanceof BlockStateMeta updatedMeta)
+                    || !(updatedMeta.getBlockState() instanceof ShulkerBox updatedBox)) return;
+            box = updatedBox;
+        }
         Holder holder = new Holder(event.getPlayer(), item);
         holder.inventory = Bukkit.createInventory(holder, 27, miniMessage.deserialize("<#b8ffde>热气球 <#71877a>· 燃料"));
         // 打开临时界面时读取物品自身的潜影盒内容。
@@ -295,6 +310,10 @@ public final class Balloon implements Listener {
     }
 
     private static void stopTask(Player player) {
+        FlightMovement movement = flightMovement.get(player.getUniqueId());
+        if (movement != null && movement.pendingBurnTicks > 0 && player.isOnline()) {
+            flushBurn(player, movement);
+        }
         flightMovement.remove(player.getUniqueId());
         BukkitTask task = flightTasks.remove(player.getUniqueId());
         if (task != null) task.cancel();
@@ -310,17 +329,56 @@ public final class Balloon implements Listener {
             return;
         }
         checkFlightMovement(player);
+        FlightMovement movement = flightMovement.get(player.getUniqueId());
+        if (movement == null) return;
+
         ItemStack main = mainBalloon(player);
-        ItemStack offhand = player.getInventory().getItemInOffHand();
-        if (isBalloon(main) && burn(player, main)) {
-            Holder holder = open.get(player.getUniqueId());
-            player.getInventory().setItem(holder != null ? holder.slot : player.getInventory().getHeldItemSlot(), main);
-        } else if (isBalloon(offhand) && burn(player, offhand)) {
-            player.getInventory().setItemInOffHand(offhand);
-        } else {
+        ItemStack active = isBalloon(main) ? main : player.getInventory().getItemInOffHand();
+        if (!isBalloon(active)) {
             stopTask(player);
             revoke(player);
+            return;
         }
+        if (movement.cachedBurnRemaining < 0) {
+            movement.cachedBurnRemaining = active.getPersistentDataContainer().getOrDefault(BURN, PersistentDataType.INTEGER, 0);
+        }
+        movement.pendingBurnTicks++;
+        int effectiveRemaining = movement.cachedBurnRemaining - movement.pendingBurnTicks * BURN_PER_TICK;
+        if (effectiveRemaining <= 0 || movement.pendingBurnTicks >= BURN_SYNC_TICKS) {
+            if (!flushBurn(player, movement)) {
+                stopTask(player);
+                revoke(player);
+            }
+        }
+    }
+
+    private static boolean flushBurn(Player player, FlightMovement movement) {
+        int ticks = movement.pendingBurnTicks;
+        if (ticks <= 0) return true;
+        movement.pendingBurnTicks = 0;
+        int amount = ticks * BURN_PER_TICK;
+
+        ItemStack main = mainBalloon(player);
+        ItemStack offhand = player.getInventory().getItemInOffHand();
+        if (isBalloon(main)) {
+            int left = burn(player, main, amount);
+            if (left >= 0) {
+                Holder holder = open.get(player.getUniqueId());
+                player.getInventory().setItem(holder != null ? holder.slot : player.getInventory().getHeldItemSlot(), main);
+                movement.cachedBurnRemaining = left;
+                return true;
+            }
+        }
+        if (isBalloon(offhand)) {
+            int left = burn(player, offhand, amount);
+            if (left >= 0) {
+                player.getInventory().setItemInOffHand(offhand);
+                movement.cachedBurnRemaining = left;
+                return true;
+            }
+        }
+        movement.cachedBurnRemaining = -1;
+        return false;
     }
 
     private static void checkFlightMovement(Player player) {
@@ -387,43 +445,49 @@ public final class Balloon implements Listener {
         return false;
     }
 
-    private static boolean burn(Player player, ItemStack item) {
+    private static int burn(Player player, ItemStack item, int amount) {
         // 正在燃烧的燃料先继续使用，耗尽后才从热气球内部取下一份。
         int remaining = item.getPersistentDataContainer().getOrDefault(BURN, PersistentDataType.INTEGER, 0);
-        if (remaining <= 0) {
+        if (remaining < amount) {
             Holder holder = open.get(player.getUniqueId());
             boolean editing = holder != null && holder.item == item;
-            if (!(item.getItemMeta() instanceof BlockStateMeta meta) || !(meta.getBlockState() instanceof ShulkerBox box)) return false;
+            if (!(item.getItemMeta() instanceof BlockStateMeta meta) || !(meta.getBlockState() instanceof ShulkerBox box)) {
+                return -1;
+            }
             // 打开界面时以临时界面为准，其他时候直接读取物品中的潜影盒内容。
             Inventory contents = editing ? holder.inventory : box.getInventory();
-            for (int slot = 0; slot < contents.getSize(); slot++) {
+            boolean changed = false;
+            for (int slot = 0; slot < contents.getSize() && remaining < amount; slot++) {
                 ItemStack fuel = contents.getItem(slot);
                 if (!isFuel(fuel)) continue;
                 var type = fuel.getType().asItemType();
                 if (type == null || type.getBurnDuration() <= 0) continue;
-                // 使用服务端提供的熔炉燃烧时长，而不是维护一份燃料时长表。
-                remaining = type.getBurnDuration();
-                boolean lavaBucket = fuel.getType() == Material.LAVA_BUCKET;
-                fuel.setAmount(fuel.getAmount() - 1);
-                contents.setItem(slot, fuel.getAmount() == 0 ? null : fuel);
-                // 岩浆桶燃尽后返还空桶；背包已满时将其掉落在附近。
-                if (lavaBucket) {
-                    player.getInventory().addItem(new ItemStack(Material.BUCKET)).values()
-                            .forEach(left -> player.getWorld().dropItemNaturally(player.getLocation(), left));
+                int burnPerUnit = type.getBurnDuration();
+                while (fuel.getAmount() > 0 && remaining < amount) {
+                    remaining += burnPerUnit;
+                    boolean lavaBucket = fuel.getType() == Material.LAVA_BUCKET;
+                    fuel.setAmount(fuel.getAmount() - 1);
+                    contents.setItem(slot, fuel.getAmount() == 0 ? null : fuel);
+                    changed = true;
+                    // 岩浆桶燃尽后返还空桶；背包已满时将其掉落在附近。
+                    if (lavaBucket) {
+                        player.getInventory().addItem(new ItemStack(Material.BUCKET)).values()
+                                .forEach(left -> player.getWorld().dropItemNaturally(player.getLocation(), left));
+                    }
                 }
+            }
+            if (changed) {
                 if (editing) save(holder);
                 else {
                     meta.setBlockState(box);
                     item.setItemMeta(meta);
                 }
-                break;
             }
         }
-        if (remaining <= 0) return false;
-        // 每个 tick 扣除 20 个原版燃烧 tick，燃料消耗速度为熔炉的 40 倍。
-        int left = Math.max(0, remaining - 40);
+        if (remaining <= 0) return -1;
+        int left = Math.max(0, remaining - amount);
         item.editMeta(meta -> meta.getPersistentDataContainer().set(BURN, PersistentDataType.INTEGER, left));
-        return true;
+        return left;
     }
 
     private static void revoke(Player player) {

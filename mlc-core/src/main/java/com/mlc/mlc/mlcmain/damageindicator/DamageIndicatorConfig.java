@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.damageindicator;
 
+import com.mlc.mlc.combat.Effectiveness;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -40,8 +41,8 @@ final class DamageIndicatorConfig {
         return Math.max(0.0d, configuration.getDouble("position.horizontal-spread", 0.35d));
     }
 
-    public String damageFormat() {
-        return configuration.getString("formats.NORMAL", "<gray>NORMAL <white><damage></white>");
+    public String damageFormat(Effectiveness effectiveness) {
+        return configuration.getString("formats." + effectiveness.name(), effectiveness.defaultFormat());
     }
 
     public String missFormat() {
@@ -58,6 +59,18 @@ final class DamageIndicatorConfig {
 
     public float settleScale() {
         return (float) configuration.getDouble("animation.settle-scale", 1.00d);
+    }
+
+    public float criticalPopScale() {
+        return (float) configuration.getDouble("animation.critical-pop-scale", 1.85d);
+    }
+
+    public float criticalSettleScale() {
+        return (float) configuration.getDouble("animation.critical-settle-scale", 1.35d);
+    }
+
+    public float criticalBounceHeight() {
+        return (float) Math.max(0.0d, configuration.getDouble("animation.critical-bounce-height", 0.25d));
     }
 
     public long popDelay() {

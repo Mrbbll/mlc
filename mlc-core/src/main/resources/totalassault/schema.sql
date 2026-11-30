@@ -73,11 +73,10 @@ CREATE TABLE ta_challenge (
 CREATE UNIQUE INDEX ta_one_active_challenge ON ta_challenge(player_uuid)
     WHERE status IN ('PREPARING', 'BATTLING');
 
--- 圣徒两条进度按挑战保存，只有保存出战时才更新。
-CREATE TABLE ta_saint_progress (
+-- Boss 跨出战通用状态（JSON）；只有保存出战时才更新。
+CREATE TABLE ta_boss_state (
     challenge_id TEXT PRIMARY KEY REFERENCES ta_challenge(id),
-    ultimate REAL NOT NULL CHECK (ultimate >= 0 AND ultimate <= 100),
-    stun REAL NOT NULL CHECK (stun >= 0 AND stun <= 100)
+    state_json TEXT NOT NULL
 );
 
 -- 每次进入战斗先写 ACTIVE；只有 SAVED 的出战参与装备禁用与成绩。
@@ -166,4 +165,4 @@ CREATE TABLE ta_activity_settlement (
     player_count INTEGER NOT NULL CHECK (player_count >= 0)
 );
 
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;

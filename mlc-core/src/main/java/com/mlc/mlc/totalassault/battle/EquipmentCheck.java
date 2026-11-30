@@ -2,7 +2,9 @@ package com.mlc.mlc.totalassault.battle;
 
 import com.mlc.mlc.totalassault.boss.AssaultBoss;
 import com.mlc.mlc.totalassault.data.Banneditem;
+import com.mlc.mlc.totalassault.data.Filereader;
 import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -25,7 +27,14 @@ public final class EquipmentCheck {
 
     private EquipmentCheck() {}
 
-    public static Result check(Player player, Set<String> used, Set<String> savedAttempts, AssaultBoss boss, JavaPlugin plugin) {
+    public static Result check(Player player, Set<String> used, Set<String> savedAttempts, AssaultBoss boss,
+                               Filereader.ActivityConfig activity, JavaPlugin plugin) {
+        Set<String> bannedModels = new HashSet<>(boss.bannedModels());
+        Set<Material> bannedMaterials = new HashSet<>(boss.bannedMaterials());
+        if (activity != null) {
+            bannedModels.addAll(activity.bannedModels());
+            bannedMaterials.addAll(activity.bannedMaterials());
+        }
         PlayerInventory inventory = player.getInventory();
         List<String> errors = new ArrayList<>();
         List<TotalAssaultStorage.AttemptItem> items = new ArrayList<>();
@@ -35,16 +44,16 @@ public final class EquipmentCheck {
             ItemStack item = inventory.getItem(slot);
             if (item != null && !item.getType().isAir()) errors.add("背包第 " + (slot + 1) + " 格必须为空。");
         }
-        add("MAIN_HAND", "快捷栏第 1 格", inventory.getItem(0), false, used, savedAttempts, attemptKey, errors, items, identities, boss);
-        add("HOTBAR_2", "快捷栏第 2 格", inventory.getItem(1), true, used, savedAttempts, attemptKey, errors, items, identities, boss);
-        add("HOTBAR_3", "快捷栏第 3 格", inventory.getItem(2), true, used, savedAttempts, attemptKey, errors, items, identities, boss);
-        add("HOTBAR_4", "快捷栏第 4 格", inventory.getItem(3), true, used, savedAttempts, attemptKey, errors, items, identities, boss);
-        add("HOTBAR_5", "快捷栏第 5 格", inventory.getItem(4), true, used, savedAttempts, attemptKey, errors, items, identities, boss);
-        add("HEAD", "头盔", inventory.getHelmet(), false, used, savedAttempts, attemptKey, errors, items, identities, boss);
-        add("CHEST", "胸甲", inventory.getChestplate(), false, used, savedAttempts, attemptKey, errors, items, identities, boss);
-        add("LEGS", "护腿", inventory.getLeggings(), false, used, savedAttempts, attemptKey, errors, items, identities, boss);
-        add("FEET", "靴子", inventory.getBoots(), false, used, savedAttempts, attemptKey, errors, items, identities, boss);
-        add("OFF_HAND", "副手", inventory.getItemInOffHand(), false, used, savedAttempts, attemptKey, errors, items, identities, boss);
+        add("MAIN_HAND", "快捷栏第 1 格", inventory.getItem(0), false, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
+        add("HOTBAR_2", "快捷栏第 2 格", inventory.getItem(1), true, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
+        add("HOTBAR_3", "快捷栏第 3 格", inventory.getItem(2), true, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
+        add("HOTBAR_4", "快捷栏第 4 格", inventory.getItem(3), true, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
+        add("HOTBAR_5", "快捷栏第 5 格", inventory.getItem(4), true, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
+        add("HEAD", "头盔", inventory.getHelmet(), false, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
+        add("CHEST", "胸甲", inventory.getChestplate(), false, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
+        add("LEGS", "护腿", inventory.getLeggings(), false, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
+        add("FEET", "靴子", inventory.getBoots(), false, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
+        add("OFF_HAND", "副手", inventory.getItemInOffHand(), false, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
         return new Result(errors, items, identities);
     }
 
@@ -58,11 +67,12 @@ public final class EquipmentCheck {
 
     private static void add(String slot, String label, ItemStack item, boolean auxiliary, Set<String> used,
                             Set<String> savedAttempts, NamespacedKey attemptKey, List<String> errors,
-                            List<TotalAssaultStorage.AttemptItem> items, Set<String> identities, AssaultBoss boss) {
+                            List<TotalAssaultStorage.AttemptItem> items, Set<String> identities,
+                            Set<String> bannedModels, Set<Material> bannedMaterials) {
         String original = identity(item);
         if (original == null) return;
         identities.add(original);
-        if (Banneditem.isitembanned(item, boss.bannedModels(), boss.bannedMaterials())) errors.add(label + "的物品已被禁止。");
+        if (Banneditem.isitembanned(item, bannedModels, bannedMaterials)) errors.add(label + "的物品已被禁止。");
 
         ItemMeta meta = item.getItemMeta();
         String key;

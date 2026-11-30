@@ -2,6 +2,7 @@ package com.mlc.mlc.totalassault.data;
 
 import com.mlc.mlc.mlcmain.lobby.LobbyWorld;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -17,14 +18,18 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /** 总力战配置和内置资源文件的读取实现。 */
 public final class Filereader {
     // 活动配置、数据库和建表脚本均位于总力战专用目录。
     private static final String DATA_DIRECTORY = "totalassault";
-    private static final String ACTIVITY_RESOURCE = "totalassault/test-activity.yml";
+    private static final String ACTIVITY_RESOURCE = "totalassault/activity.yml";
+    private static final String LEGACY_ACTIVITY_RESOURCE = "totalassault/test-activity.yml";
     private static final String SCHEMA_RESOURCE = "/totalassault/schema.sql";
     private static final String DATABASE_FILE = "totalassault.db";
 
@@ -35,16 +40,37 @@ public final class Filereader {
 
     private Filereader() {}
 
-    /** 活动配置：活动 ID、显示名称、Boss ID、开始时间和按顺序排列的难度 ID。 */
-    public record ActivityConfig(String id, String name, String bossId, Instant start, List<String> difficulties) {
+    /** 活动配置：活动 ID、显示名称、Boss ID、开始时间、有序难度 ID 及活动级额外物品黑名单。 */
+    public record ActivityConfig(String id, String name, String bossId, Instant start, List<String> difficulties,
+                                 Set<String> bannedModels, Set<Material> bannedMaterials) {
         public ActivityConfig {
             difficulties = List.copyOf(difficulties);
+            bannedModels = bannedModels == null ? Set.of() : Set.copyOf(bannedModels);
+            bannedMaterials = bannedMaterials == null ? Set.of() : Set.copyOf(bannedMaterials);
         }
     }
 
-    static ActivityConfig readActivity(JavaPlugin plugin) {
+    private static File resolveActivityFile(JavaPlugin plugin) {
         File file = new File(plugin.getDataFolder(), ACTIVITY_RESOURCE);
-        if (!file.exists()) plugin.saveResource(ACTIVITY_RESOURCE, false);
+        if (!file.exists()) {
+            File legacy = new File(plugin.getDataFolder(), LEGACY_ACTIVITY_RESOURCE);
+            if (legacy.isFile()) {
+                try {
+                    if (file.getParentFile() != null) file.getParentFile().mkdirs();
+                    Files.copy(legacy.toPath(), file.toPath());
+                    plugin.getLogger().info("[总力战] 已将旧配置 test-activity.yml 自动迁移至 activity.yml。");
+                    return file;
+                } catch (IOException exception) {
+                    plugin.getLogger().warning("[总力战] 迁移 test-activity.yml 失败，回退为生成默认 activity.yml：" + exception.getMessage());
+                }
+            }
+            plugin.saveResource(ACTIVITY_RESOURCE, false);
+        }
+        return file;
+    }
+
+    static ActivityConfig readActivity(JavaPlugin plugin) {
+        File file = resolveActivityFile(plugin);
         YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
         String id = Objects.requireNonNull(config.getString("activity.id"), "缺少活动 ID");
         String name = Objects.requireNonNull(config.getString("activity.name"), "缺少活动名称");
@@ -55,7 +81,18 @@ public final class Filereader {
         List<String> order = Arrays.stream(difficulties.values())
                 .map(difficulties::getId)
                 .toList();
-        return new ActivityConfig(id, name, boss, startTime, order);
+        Set<String> bannedModels = new LinkedHashSet<>();
+        for (String raw : config.getStringList("boss.banned-models")) {
+            if (raw != null && !raw.isBlank()) bannedModels.add(raw.trim());
+        }
+        Set<Material> bannedMaterials = new LinkedHashSet<>();
+        for (String raw : config.getStringList("boss.banned-materials")) {
+            if (raw == null || raw.isBlank()) continue;
+            Material material = Material.matchMaterial(raw.trim().toUpperCase(Locale.ROOT));
+            if (material != null) bannedMaterials.add(material);
+            else plugin.getLogger().warning("[总力战] activity.yml 中存在无效的禁用材质：" + raw);
+        }
+        return new ActivityConfig(id, name, boss, startTime, order, bannedModels, bannedMaterials);
     }
 
     public record ArenaConfig(
@@ -94,10 +131,7 @@ public final class Filereader {
          * 确保默认活动配置已经释放到插件数据目录。
          */
         public static ArenaConfig load(JavaPlugin plugin) {
-            File file = new File(
-                    plugin.getDataFolder(),
-                    ACTIVITY_RESOURCE
-            );
+            File file = resolveActivityFile(plugin);
 
             if (!file.isFile()) {
                 throw new IllegalStateException(

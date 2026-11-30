@@ -18,8 +18,11 @@ import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -28,12 +31,16 @@ public final class XaeroMapHook implements Listener {
     private static final String WORLD_MAP_CHANNEL = "xaeroworldmap:main";
     private static final List<String> CHANNELS = List.of(MINIMAP_CHANNEL, WORLD_MAP_CHANNEL);
     private static final String CONFIG = "xaero-map.";
+    private static final double MIN_MOVE_SQUARED = 0.25;
 
     private final JavaPlugin plugin;
     private final Server server;
     private final boolean onlySameWorld;
     private final byte @Nullable [] levelIdPacket;
     private final Map<Player, Viewer> viewers = new HashMap<>();
+    private final Map<Player, XaeroPackets.Position> targetBuffer = new HashMap<>();
+    private final Map<UUID, byte[]> payloadBuffer = new HashMap<>();
+    private final Set<UUID> visibleBuffer = new HashSet<>();
     private final BukkitTask syncTask;
 
     private XaeroMapHook(JavaPlugin plugin) {
@@ -119,20 +126,19 @@ public final class XaeroMapHook implements Listener {
         if (viewers.isEmpty()) {
             return;
         }
-        var targets = new HashMap<Player, XaeroPackets.Position>();
+        targetBuffer.clear();
         for (Player player : server.getOnlinePlayers()) {
             if (isTrackable(player)) {
-                targets.put(player, new XaeroPackets.Position(
+                targetBuffer.put(player, new XaeroPackets.Position(
                         player.getX(), player.getY(), player.getZ(), player.getWorld().getKey().toString()));
             }
         }
-        // A position payload can be reused by all viewers of that target in this tick.
-        var updates = new HashMap<UUID, byte[]>();
+        payloadBuffer.clear();
         for (var entry : viewers.entrySet()) {
             Player player = entry.getKey();
             Viewer viewer = entry.getValue();
-            var visible = new HashMap<UUID, XaeroPackets.Position>();
-            for (var targetEntry : targets.entrySet()) {
+            visibleBuffer.clear();
+            for (var targetEntry : targetBuffer.entrySet()) {
                 Player target = targetEntry.getKey();
                 if (target.equals(player) || (onlySameWorld && !target.getWorld().equals(player.getWorld()))
                         || !player.canSee(target)) {
@@ -140,25 +146,42 @@ public final class XaeroMapHook implements Listener {
                 }
                 UUID id = target.getUniqueId();
                 XaeroPackets.Position position = targetEntry.getValue();
-                visible.put(id, position);
-                if (!position.equals(viewer.markers.get(id))) {
-                    send(player, viewer.channel, updates.computeIfAbsent(id, key -> XaeroPackets.marker(key, position)));
+                visibleBuffer.add(id);
+                if (hasMovedSignificantly(viewer.markers.get(id), position)) {
+                    viewer.markers.put(id, position);
+                    send(player, viewer.channel, payloadBuffer.computeIfAbsent(id, key -> XaeroPackets.marker(key, position)));
                 }
             }
-            for (UUID id : viewer.markers.keySet()) {
-                if (!visible.containsKey(id)) {
+            Iterator<UUID> stale = viewer.markers.keySet().iterator();
+            while (stale.hasNext()) {
+                UUID id = stale.next();
+                if (!visibleBuffer.contains(id)) {
                     send(player, viewer.channel, XaeroPackets.marker(id, null));
+                    stale.remove();
                 }
             }
-            viewer.markers = visible;
         }
+    }
+
+    private static boolean hasMovedSignificantly(XaeroPackets.Position prev, XaeroPackets.Position curr) {
+        if (prev == null || !prev.dimension().equals(curr.dimension())) return true;
+        double dx = prev.x() - curr.x();
+        double dy = prev.y() - curr.y();
+        double dz = prev.z() - curr.z();
+        return dx * dx + dy * dy + dz * dz >= MIN_MOVE_SQUARED;
     }
 
     @SuppressWarnings("deprecation") // Vanish plugins commonly use this metadata key.
     private static boolean isTrackable(Player player) {
-        return !player.isInvisible()
-                && player.getGameMode() != GameMode.SPECTATOR
-                && player.getMetadata("vanished").stream().noneMatch(MetadataValue::asBoolean);
+        if (player.isInvisible() || player.getGameMode() == GameMode.SPECTATOR) {
+            return false;
+        }
+        if (player.hasMetadata("vanished")) {
+            for (MetadataValue value : player.getMetadata("vanished")) {
+                if (value.asBoolean()) return false;
+            }
+        }
+        return true;
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

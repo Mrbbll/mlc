@@ -16,6 +16,7 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Mannequin;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.ArrayList;
@@ -28,6 +29,16 @@ public final class Saint implements AssaultBoss {
     public record Progress(double ultimate, double stun) {}
     @Override public String id() { return "saint"; }
     @Override public String displayName() { return "圣徒"; }
+    @Override
+    public Optional<IntroConfig> intro() {
+        return Optional.of(new IntroConfig(
+                SaintDifficulty.INTRO_POINTS,
+                SaintDifficulty.INTRO_TITLE,
+                SaintDifficulty.INTRO_SUBTITLE,
+                SaintDifficulty.INTRO_DIALOGUE,
+                SaintDifficulty.INTRO_TITLE_CHARACTER_TICKS
+        ));
+    }
     @Override public CombatTypes.Attack attackType(String difficulty) { return SaintDifficulty.attackType(difficulty); }
     @Override public CombatAttributes.Defender combatAttributes(String difficulty) { return SaintDifficulty.combatAttributes(difficulty); }
     @Override public Set<String> bannedModels() { return Set.of(); }

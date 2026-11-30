@@ -1,9 +1,15 @@
-# 测试配置；活动从北京时间开始时刻起持续七天。
+# 总力战活动配置；修改后可执行 /ta reload 热切换或更新配置。
+# 活动从北京时间 start 时刻起持续七天。
 activity:
   id: "c6f177a1-3ecb-4458-9e7d-73d4f11dfc22"
-  name: "总力战测试"
+  name: "总力战 · 圣徒"
   start: "2026-11-25 00:00:00"
-  boss-id: "test_zombie"
+  boss-id: "saint"
+
+# 可选：本期活动额外的禁用物品黑名单（会与 Boss 自带黑名单合并）。
+boss:
+  banned-models: []
+  banned-materials: []
 
 arena:
   # 相对于 plugins/mlc 目录。

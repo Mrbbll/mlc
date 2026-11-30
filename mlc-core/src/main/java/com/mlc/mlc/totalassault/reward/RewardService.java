@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /** 总力战奖励入队、幂等投递与活动结束排行结算服务。 */
@@ -38,12 +39,12 @@ public final class RewardService {
                                    List<String> commands, int rank, String tierName) {}
 
     private final JavaPlugin plugin;
-    private final Filereader.ActivityConfig activity;
+    private final Supplier<Filereader.ActivityConfig> activitySupplier;
     private volatile RewardConfig config;
 
-    public RewardService(JavaPlugin plugin, Filereader.ActivityConfig activity) {
+    public RewardService(JavaPlugin plugin, Supplier<Filereader.ActivityConfig> activitySupplier) {
         this.plugin = plugin;
-        this.activity = activity;
+        this.activitySupplier = activitySupplier;
         this.config = RewardConfig.load(plugin);
     }
 
@@ -74,7 +75,7 @@ public final class RewardService {
     /** 检查玩家当期是否已领取指定难度的首通奖励。 */
     public boolean hasClaimedFirstClear(UUID playerId, String difficulty) {
         try {
-            return Datamanager.hasRewardKey(firstClearKey(activity.id(), playerId, difficulty));
+            return Datamanager.hasRewardKey(firstClearKey(activitySupplier.get().id(), playerId, difficulty));
         } catch (SQLException exception) {
             plugin.getLogger().log(Level.WARNING, "查询首通奖励状态失败", exception);
             return false;
@@ -84,6 +85,7 @@ public final class RewardService {
     /** 击败 Boss 后入队并发放单次通关奖励，以及（如为本期该难度首次通关）首通奖励。 */
     public void grantClearRewards(Player player, String challengeId, String difficulty) {
         Instant now = Instant.now();
+        Filereader.ActivityConfig activity = activitySupplier.get();
         RewardConfig current = this.config;
         String diffUpper = difficulty.toUpperCase(Locale.ROOT);
 
@@ -113,6 +115,7 @@ public final class RewardService {
     /** 消耗 1 张挑战票扫荡本期已通关的难度，发放单次通关奖励，不计入排行榜也不重复发首通。 */
     public boolean sweep(Player player, String difficulty) {
         Instant now = Instant.now();
+        Filereader.ActivityConfig activity = activitySupplier.get();
         String diffUpper = difficulty.toUpperCase(Locale.ROOT);
         RewardBundle clear = this.config.clearReward(difficulty);
         DeliveryPayload payload = clear.isEmpty() ? null : new DeliveryPayload(
@@ -166,6 +169,7 @@ public final class RewardService {
 
     /** 定时检查活动是否已结束；结束后自动完成一次排行结算，并补发未完成的奖励。 */
     public void tick(Instant now) throws SQLException {
+        Filereader.ActivityConfig activity = activitySupplier.get();
         Instant end = activity.start().plusSeconds(ACTIVITY_DURATION_SECONDS);
         if (!now.isBefore(end) && !Datamanager.isActivitySettled(activity.id())) {
             SettlementResult result = settleRanking(false, now);
@@ -181,6 +185,7 @@ public final class RewardService {
      * @param force true 时允许在活动结束前手动测试结算（仍受已结算标记保护，不重复发奖）
      */
     public SettlementResult settleRanking(boolean force, Instant now) throws SQLException {
+        Filereader.ActivityConfig activity = activitySupplier.get();
         Instant end = activity.start().plusSeconds(ACTIVITY_DURATION_SECONDS);
         if (!force && now.isBefore(end)) {
             return new SettlementResult(false, "当前活动尚未结束，无法结算排行奖励（如需强制结算请使用 /ta settle force）。", 0, 0, 0);
@@ -253,43 +258,65 @@ public final class RewardService {
 
     private boolean deliverOne(TotalAssaultStorage.Reward record, DeliveryPayload payload, Instant now) {
         UUID playerId = record.player();
-        try {
-            // 1. 发放 Vault 经济
-            if (payload.money() > 0.0) {
+        boolean anyDelivered = false;
+
+        // 1. 发放 Vault 经济（单步失败记日志并跳过，避免阻塞或重复发奖）
+        if (payload.money() > 0.0) {
+            try {
                 Economy economy = vaultEconomy();
                 if (economy != null) {
                     OfflinePlayer offline = Bukkit.getOfflinePlayer(playerId);
-                    economy.depositPlayer(offline, payload.money());
+                    var response = economy.depositPlayer(offline, payload.money());
+                    if (response.transactionSuccess()) {
+                        anyDelivered = true;
+                    } else {
+                        plugin.getLogger().warning("发放 Vault 经济失败，已跳过：" + record.key() + " -> " + response.errorMessage);
+                    }
                 } else {
                     plugin.getLogger().warning("未找到 Vault 经济服务，跳过经济奖励：" + record.key());
                 }
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(Level.SEVERE, "发放 Vault 经济异常，已跳过：" + record.key(), exception);
             }
+        }
 
-            // 2. 发放总力战虚拟硬币
-            if (payload.taCoins() > 0L) {
+        // 2. 发放总力战虚拟硬币
+        if (payload.taCoins() > 0L) {
+            try {
                 Datamanager.addCoins(playerId, payload.taCoins(), now);
+                anyDelivered = true;
+            } catch (SQLException | RuntimeException exception) {
+                plugin.getLogger().log(Level.SEVERE, "发放总力战硬币异常，已跳过：" + record.key(), exception);
             }
+        }
 
-            // 3. 解析物品并写入邮箱
-            List<ItemStack> resolvedItems = new ArrayList<>();
-            List<String> itemSummaries = new ArrayList<>();
-            if (payload.items() != null) {
-                for (String spec : payload.items()) {
-                    Optional<ItemStack> resolved = RewardItemResolver.resolve(spec);
-                    if (resolved.isPresent()) {
-                        resolvedItems.add(resolved.get());
-                        itemSummaries.add(RewardItemResolver.describeWithSprite(spec));
-                    } else {
-                        plugin.getLogger().warning("总力战奖励物品配置无效，已跳过：" + spec + "（" + record.key() + "）");
-                    }
+        // 3. 解析物品并写入邮箱
+        List<ItemStack> resolvedItems = new ArrayList<>();
+        List<String> itemSummaries = new ArrayList<>();
+        if (payload.items() != null) {
+            for (String spec : payload.items()) {
+                Optional<ItemStack> resolved = RewardItemResolver.resolve(spec);
+                if (resolved.isPresent()) {
+                    resolvedItems.add(resolved.get());
+                    itemSummaries.add(RewardItemResolver.describeWithSprite(spec));
+                } else {
+                    plugin.getLogger().warning("总力战奖励物品配置无效，已跳过：" + spec + "（" + record.key() + "）");
                 }
             }
-            if (!resolvedItems.isEmpty()) {
+        }
+        if (!resolvedItems.isEmpty()) {
+            try {
                 MailService.sendItems(playerId, resolvedItems, null);
+                anyDelivered = true;
+            } catch (IOException | RuntimeException exception) {
+                itemSummaries.clear();
+                plugin.getLogger().log(Level.SEVERE, "发送总力战邮件物品失败，已跳过：" + record.key(), exception);
             }
+        }
 
-            // 4. 执行可选控制台命令
-            if (payload.commands() != null && !payload.commands().isEmpty()) {
+        // 4. 执行可选控制台命令
+        if (payload.commands() != null && !payload.commands().isEmpty()) {
+            try {
                 OfflinePlayer offline = Bukkit.getOfflinePlayer(playerId);
                 String playerName = offline.getName() != null ? offline.getName() : playerId.toString();
                 for (String rawCmd : payload.commands()) {
@@ -301,21 +328,28 @@ public final class RewardService {
                             .replace("%tier%", payload.tierName() == null ? "" : payload.tierName());
                     Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
                 }
+                anyDelivered = true;
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(Level.SEVERE, "执行总力战奖励命令异常，已跳过：" + record.key(), exception);
             }
+        }
 
-            // 5. 标记已投递
+        // 5. 统一标记已投递，未发出的部分自动跳过不重试
+        try {
             Datamanager.markRewardDelivered(record.key(), now);
+        } catch (SQLException exception) {
+            plugin.getLogger().log(Level.SEVERE, "标记总力战奖励已投递失败：" + record.key(), exception);
+            return false;
+        }
 
-            // 6. 在线玩家实时反馈
+        // 6. 在线玩家实时反馈
+        if (anyDelivered) {
             Player online = Bukkit.getPlayer(playerId);
             if (online != null && online.isOnline()) {
                 online.sendMessage(buildNotice(payload, itemSummaries));
             }
-            return true;
-        } catch (IOException | SQLException exception) {
-            plugin.getLogger().log(Level.SEVERE, "投递总力战奖励失败（将保持 PENDING 等待重试）：" + record.key(), exception);
-            return false;
         }
+        return true;
     }
 
     private Component buildNotice(DeliveryPayload payload, List<String> itemSummaries) {
