@@ -40,8 +40,6 @@ import static com.mlc.mlc.Mlc.instance;
  */
 public class Backpacklistener implements Listener {
 
-    private static final int OFF_HAND_SLOT = 40;
-
     // ──────────────────────────────────────────────
     //  Right-click → open
     // ──────────────────────────────────────────────
@@ -76,12 +74,10 @@ public class Backpacklistener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onBackpackInventoryClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)
-            || event.getView().getTopInventory().getType() != InventoryType.CRAFTING
             || event.getClickedInventory() != player.getInventory()
-            || event.getSlot() == OFF_HAND_SLOT
             || event.getClick() != ClickType.RIGHT
             || !event.getCursor().getType().isAir()
             || !Backpack.isBackpackItem(event.getCurrentItem())) return;
@@ -93,9 +89,15 @@ public class Backpacklistener implements Listener {
         Bukkit.getScheduler().runTask(instance, () -> {
             if (!player.isOnline() || !player.getOpenInventory().equals(view)) return;
             ItemStack item = player.getInventory().getItem(slot);
-            if (item != null && item.getAmount() == selected.getAmount() && item.isSimilar(selected)) {
-                Backpack.openBackpack(player, item);
+            if (item == null || item.getAmount() != selected.getAmount() || !item.isSimilar(selected)) return;
+            // 不论上方当前打开的是什么菜单或容器，先安全关闭（触发保存/退还），再打开背包。
+            if (player.getOpenInventory().getTopInventory().getType() != InventoryType.CRAFTING) {
+                player.closeInventory();
+                if (!player.isOnline()) return;
+                item = player.getInventory().getItem(slot);
+                if (!Backpack.isBackpackItem(item) || item.getAmount() != 1) return;
             }
+            Backpack.openBackpack(player, item);
         });
     }
 

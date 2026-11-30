@@ -143,7 +143,7 @@ public final class RewardService {
             }
             case NOT_CLEARED -> {
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
-                player.sendMessage(TaText.line("<#ffb4a8>本期尚未通关 " + TaText.escape(diffUpper) + "，通关一次后才可扫荡。"));
+                player.sendMessage(TaText.line("<#ffb4a8>今日尚未通关 " + TaText.escape(diffUpper) + "，每日需手打通关一次该难度后才可扫荡。"));
                 return false;
             }
             case NO_TICKETS -> {
@@ -278,7 +278,7 @@ public final class RewardService {
                     Optional<ItemStack> resolved = RewardItemResolver.resolve(spec);
                     if (resolved.isPresent()) {
                         resolvedItems.add(resolved.get());
-                        itemSummaries.add(RewardItemResolver.describe(spec));
+                        itemSummaries.add(RewardItemResolver.describeWithSprite(spec));
                     } else {
                         plugin.getLogger().warning("总力战奖励物品配置无效，已跳过：" + spec + "（" + record.key() + "）");
                     }
@@ -321,15 +321,15 @@ public final class RewardService {
     private Component buildNotice(DeliveryPayload payload, List<String> itemSummaries) {
         List<String> parts = new ArrayList<>();
         if (payload.money() > 0.0) {
-            parts.add("<#ffd166>" + formatMoney(payload.money()) + " 金币");
+            parts.add("<#ffd166>" + formatMoney(payload.money()) + " " + RewardItemResolver.MONEY_SPRITE);
         }
         if (payload.taCoins() > 0L) {
-            parts.add("<#7ce8ff>" + payload.taCoins() + " 总力战硬币");
+            parts.add("<#7ce8ff>" + payload.taCoins() + " " + RewardItemResolver.TA_COIN_SPRITE);
         }
         if (!itemSummaries.isEmpty()) {
-            parts.add("<#b8ffde>" + TaText.escape(String.join("、", itemSummaries)) + " <#aab8b0>（已发至邮箱）");
+            parts.add(String.join("<#aab8b0>、", itemSummaries) + " <#aab8b0>（已发至邮箱）");
         }
-        String detail = parts.isEmpty() ? "<#aab8b0>无" : String.join("<#aab8b0> + ", parts);
+        String detail = parts.isEmpty() ? "<#aab8b0>无" : String.join(" <#aab8b0>+ ", parts);
         return TaText.line("<#ffd166>[总力战] <#b8ffde>" + TaText.escape(payload.title()) + "：<#ffffff>" + detail);
     }
 

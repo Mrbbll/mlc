@@ -88,20 +88,12 @@ public class menuopenlistener implements Listener {
                 player.performCommand("mail");
                 break;
 
-            case Mlcmenu.SLOT_MAP:
+            case Mlcmenu.SLOT_WEBSITE:
                 player.closeInventory();
                 sendUrlToChat(player,
-                        "» 点击打开 网页地图",
-                        "查看服务器在线地图",
-                        Mlcmenu.MAP_URL);
-                break;
-
-            case Mlcmenu.SLOT_QUESTION:
-                player.closeInventory();
-                sendUrlToChat(player,
-                        "» 点击打开 在线文档",
-                        "查看服务器在线文档",
-                        Mlcmenu.DOCS_URL);
+                        "» 点击打开 MLC 官网（网页地图 & 在线文档）",
+                        "打开 https://mrbbll.github.io/mlcweb/#/",
+                        Mlcmenu.WEBSITE_URL);
                 break;
 
             case Mlcmenu.SLOT_ITEMSHOW:

@@ -44,9 +44,8 @@ public class Mlcmenu {
     public static final int SLOT_TPA = 12;
     public static final int SLOT_MONEY = 14;
     public static final int SLOT_MAIL = 16;
-    public static final int SLOT_MAP = 21;
+    public static final int SLOT_WEBSITE = 21;
     public static final int SLOT_ITEMSHOW = 19;
-    public static final int SLOT_QUESTION = 23;
     public static final int SLOT_LOBBY = 25;
     public static final int SLOT_SHOP = 28;
     public static final int SLOT_BUYBACK = 37;
@@ -56,8 +55,7 @@ public class Mlcmenu {
     public static final int SLOT_TOTAL_ASSAULT = 39;
 
     // 超链接URL
-    public static final String MAP_URL = "http://43.248.188.28:19423/";
-    public static final String DOCS_URL = "https://docs.qq.com/aio/DRnp3YU9sRmxWYnVB";
+    public static final String WEBSITE_URL = "https://mrbbll.github.io/mlcweb/#/";
 
     public static void open(Player player) {
         MenuHolder holder = new MenuHolder();
@@ -130,17 +128,11 @@ public class Mlcmenu {
                 "<!i><#aaaaaa>打开你的邮箱",
                 "<!i><#ffff55>» 点击执行 <#ffffff>/mail"));
 
-        menuinv.setItem(SLOT_MAP, createMenuItem(
-                Material.CHEST,
-                "<!i><#ffaa00>网页地图 ",
+        menuinv.setItem(SLOT_WEBSITE, createMenuItem(
+                Material.MAP,
+                "<!i><#ffaa00>网页地图 & 在线文档",
                 null,
-                "<!i><#ffff55>» 点击在聊天栏打开超链接"));
-
-        menuinv.setItem(SLOT_QUESTION, createMenuItem(
-                Material.CHEST,
-                "<!i><#ffaa00>在线文档",
-                null,
-                "<!i><#aaaaaa>打开在线文档",
+                "<!i><#aaaaaa>打开 MLC 官网（含网页地图、在线文档等）",
                 "<!i><#ffff55>» 点击在聊天栏打开超链接"));
 
         menuinv.setItem(SLOT_ITEMSHOW, createMenuItem(

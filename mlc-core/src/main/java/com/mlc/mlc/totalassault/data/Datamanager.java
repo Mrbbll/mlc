@@ -446,6 +446,10 @@ public final class Datamanager {
                                                                           long cost, int limit, Instant now) throws SQLException {
         return storage().purchaseShopItem(player, itemId, scopeKey, cost, limit, now);
     }
+    /** 查询玩家在当前刷新日已手打通关过的难度 ID 集合（用于每日扫荡判定）。 */
+    public static Set<String> clearedDifficultiesOnDay(UUID player, String activity, Instant now) throws SQLException {
+        return storage().clearedDifficultiesOnDay(player, activity, now);
+    }
     /** 原子执行扫荡：校验活动/进度/票数、扣 1 张票并将扫荡奖励写入待投递队列。 */
     public static TotalAssaultStorage.SweepResult sweepDifficulty(UUID player, String activity, String difficulty,
                                                                   TotalAssaultStorage.Reward reward, Instant now) throws SQLException {

@@ -645,6 +645,22 @@ public final class TotalAssaultStorage {
         });
     }
 
+    /** 查询玩家在当前刷新日（北京时间 04:00 起算）已手打通关过的难度 ID 集合。 */
+    synchronized Set<String> clearedDifficultiesOnDay(UUID player, String activity, Instant now) throws SQLException {
+        Set<String> result = new HashSet<>();
+        String day = ticketDay(now).toString();
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT DISTINCT difficulty_id FROM ta_challenge WHERE activity_id=? AND player_uuid=? AND ticket_day=? AND status='SUCCESS'")) {
+            ps.setString(1, activity);
+            ps.setString(2, player.toString());
+            ps.setString(3, day);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) result.add(rs.getString(1));
+            }
+        }
+        return Set.copyOf(result);
+    }
+
     /** 在单一事务内校验扫荡条件、扣 1 张票并（如有）入队扫荡奖励，避免扣票丢奖。 */
     synchronized SweepResult sweepDifficulty(UUID player, String activity, String difficulty,
                                              Reward reward, Instant now) throws SQLException {
@@ -662,20 +678,18 @@ public final class TotalAssaultStorage {
                     if (rs.next()) return new SweepResult(SweepStatus.HAS_ACTIVE_CHALLENGE, 0);
                 }
             }
-            int order;
-            try (PreparedStatement ps = connection.prepareStatement("SELECT difficulty_order FROM ta_difficulty WHERE activity_id=? AND difficulty_id=?")) {
+            String day = ticketDay(now).toString();
+            // 每日需在当前刷新日亲手通关一次该难度才允许扫荡，之前日期或其他难度通关不算。
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT 1 FROM ta_challenge WHERE activity_id=? AND player_uuid=? AND ticket_day=? AND difficulty_id=? AND status='SUCCESS' LIMIT 1")) {
                 ps.setString(1, activity);
-                ps.setString(2, difficulty);
+                ps.setString(2, player.toString());
+                ps.setString(3, day);
+                ps.setString(4, difficulty);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) return new SweepResult(SweepStatus.NOT_CLEARED, 0);
-                    order = rs.getInt(1);
                 }
             }
-            int highest = highestClearedDifficulty(player, activity);
-            if (order > highest) {
-                return new SweepResult(SweepStatus.NOT_CLEARED, 0);
-            }
-            String day = ticketDay(now).toString();
             ensureTicket(player, activity, day);
             int consumed = update("UPDATE ta_ticket_day SET remaining=remaining-1 WHERE activity_id=? AND player_uuid=? AND ticket_day=? AND remaining>0",
                     activity, player.toString(), day);

@@ -23,19 +23,19 @@ items:
 
   protection_rune:
     item: "mlc:17 1"
-    cost: 65
+    cost: 80
     limit-type: "ACTIVITY"
     limit: 8
 
   stability_rune:
     item: "mlc:20 1"
-    cost: 55
+    cost: 80
     limit-type: "ACTIVITY"
     limit: 8
 
   repair_rune:
     item: "mlc:19 1"
-    cost: 40
+    cost: 80
     limit-type: "ACTIVITY"
     limit: 10
 
@@ -47,6 +47,30 @@ items:
 
   crystal_gem:
     item: "mlc:12 1"
-    cost: 120
+    cost: 55
     limit-type: "UNLIMITED"
     limit: 0
+
+  red_core:
+    item: "mlc:21 1"
+    cost: 50
+    limit-type: "ACTIVITY"
+    limit: 5
+
+  yellow_core:
+    item: "mlc:22 1"
+    cost: 50
+    limit-type: "ACTIVITY"
+    limit: 5
+
+  blue_core:
+    item: "mlc:23 1"
+    cost: 50
+    limit-type: "ACTIVITY"
+    limit: 5
+
+  purple_core:
+    item: "mlc:24 1"
+    cost: 50
+    limit-type: "ACTIVITY"
+    limit: 5

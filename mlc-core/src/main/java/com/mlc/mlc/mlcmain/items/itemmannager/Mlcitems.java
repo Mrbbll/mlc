@@ -43,6 +43,10 @@ public class Mlcitems {
     public static ItemStack enchantRepairRune;
     public static ItemStack enchantStabilityRune;
     public static ItemStack brokenEnchantmentItem;
+    public static ItemStack redCore;
+    public static ItemStack yellowCore;
+    public static ItemStack blueCore;
+    public static ItemStack purpleCore;
     public static Map<Integer,ItemStack> itemsmap;
 
     public static void init(){
@@ -245,6 +249,11 @@ public class Mlcitems {
         itemMeta_19.setMaxStackSize(1);
         brokenEnchantmentItem.setItemMeta(itemMeta_19);
 
+        redCore = createAttributeCore("RED", "<#ff595e>赤红核心", "mlc:cores/red_core", "mlc:red", "爆发", "轻装甲");
+        yellowCore = createAttributeCore("YELLOW", "<#ffd166>耀金核心", "mlc:cores/yellow_core", "mlc:yellow", "贯穿", "重装甲");
+        blueCore = createAttributeCore("BLUE", "<#4cc9f0>蔚蓝核心", "mlc:cores/blue_core", "mlc:blue", "神秘", "特殊装甲");
+        purpleCore = createAttributeCore("PURPLE", "<#c77dff>霓紫核心", "mlc:cores/purple_core", "mlc:purple", "振动", "弹力装甲");
+
         itemsmap.put(1,backpack);
         itemsmap.put(2,healfood);
         itemsmap.put(3,elytraitem);
@@ -265,5 +274,31 @@ public class Mlcitems {
         itemsmap.put(18,brokenEnchantmentItem);
         itemsmap.put(19,enchantRepairRune);
         itemsmap.put(20,enchantStabilityRune);
+        itemsmap.put(21,redCore);
+        itemsmap.put(22,yellowCore);
+        itemsmap.put(23,blueCore);
+        itemsmap.put(24,purpleCore);
+    }
+
+    private static ItemStack createAttributeCore(String coreId, String displayName, String modelKey,
+                                                 String tooltipStyle, String attackName, String defenseName) {
+        ItemStack core = ItemStack.of(Material.ECHO_SHARD);
+        ItemMeta meta = core.getItemMeta();
+        meta.itemName(miniMessage.deserialize(displayName));
+        meta.setTooltipStyle(NamespacedKey.fromString(tooltipStyle));
+        meta.setItemModel(NamespacedKey.fromString(modelKey));
+        meta.lore(List.of(
+                miniMessage.deserialize("<!i><#aab8b0>在铁砧中与装备合成，赋予总力战属性："),
+                miniMessage.deserialize("<!i><#aab8b0>· 武器：<#ffffff>" + attackName + "攻击"),
+                miniMessage.deserialize("<!i><#aab8b0>· 头盔：<#ffffff>" + defenseName),
+                miniMessage.deserialize("<!i><#ffb4a8>刻印后永久锁定，不可覆盖已有属性")
+        ));
+        meta.getPersistentDataContainer().set(
+                new NamespacedKey(instance, "attribute_core"),
+                PersistentDataType.STRING,
+                coreId
+        );
+        core.setItemMeta(meta);
+        return core;
     }
 }

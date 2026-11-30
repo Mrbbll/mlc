@@ -8,6 +8,7 @@ import com.mlc.mlc.totalassault.data.Datamanager;
 import com.mlc.mlc.totalassault.data.Filereader;
 import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
 import com.mlc.mlc.totalassault.reward.RewardBundle;
+import com.mlc.mlc.totalassault.reward.RewardItemResolver;
 import com.mlc.mlc.totalassault.reward.RewardService;
 import com.mlc.mlc.totalassault.shop.TaShopMenu;
 import net.kyori.adventure.text.Component;
@@ -131,6 +132,9 @@ public final class tamenu {
         var score = Datamanager.bestScore(player.getUniqueId(), activity.id());
         int highestCleared = Datamanager.highestClearedDifficulty(player.getUniqueId(), activity.id());
         int unlocked = highestCleared + 1;
+        java.util.Set<String> clearedToday = active
+                ? Datamanager.clearedDifficultiesOnDay(player.getUniqueId(), activity.id(), now)
+                : java.util.Set.of();
         Integer tickets = active ? Datamanager.remainingTickets(player.getUniqueId(), activity.id(), now) : null;
         long coins = Datamanager.coinBalance(player.getUniqueId());
         Holder holder = inventory(player, Page.MAIN, 0, null, 0, "总力战");
@@ -140,7 +144,7 @@ public final class tamenu {
                 "<#aab8b0>开始：<#ffffff>" + DATE.format(activity.start()) + " 北京时间",
                 "<#aab8b0>结束：<#ffffff>" + DATE.format(end) + " 北京时间"));
         holder.inventory.setItem(SMALL_BACK, icon(Material.EMERALD, "<#7ce8ff>总力战商店",
-                "<#aab8b0>当前硬币：<#ffd166>" + coins + " 枚",
+                "<#aab8b0>当前硬币：<#ffd166>" + coins + " " + RewardItemResolver.TA_COIN_SPRITE,
                 "<#b8ffde>» 点击打开兑换商店"));
         holder.inventory.setItem(SMALL_STATUS, icon(Material.PAPER, "<#ffd166>挑战票",
                 tickets == null ? "<#aab8b0>活动未开放" : "<#aab8b0>今日剩余：<#ffffff>" + tickets,
@@ -156,8 +160,8 @@ public final class tamenu {
         for (int i = 0; i < activity.difficulties().size() && i < 7; i++) {
             String difficulty = activity.difficulties().get(i);
             boolean available = i <= unlocked;
-            boolean cleared = i <= highestCleared;
-            holder.inventory.setItem(10 + i, difficultyIcon(player.getUniqueId(), difficulty, available, cleared, 0));
+            boolean canSweep = clearedToday.contains(difficulty);
+            holder.inventory.setItem(10 + i, difficultyIcon(player.getUniqueId(), difficulty, available, canSweep, 0));
             holder.actions.add(difficulty);
         }
         player.openInventory(holder.inventory);
@@ -190,12 +194,11 @@ public final class tamenu {
             RewardBundle clear = rewardService.config().clearReward(difficulty);
             RewardBundle first = rewardService.config().firstClearReward(difficulty);
             if (!clear.isEmpty()) {
-                lore.add("<#aab8b0>通关奖励：<#7ce8ff>" + clear.taCoins() + " 硬币"
-                        + (clear.money() > 0 ? " <#aab8b0>+ <#ffd166>" + (long) clear.money() + " 金币" : ""));
+                lore.add("<#aab8b0>通关奖励：" + formatRewardSummary(clear));
             }
             if (!first.isEmpty()) {
                 boolean claimed = rewardService.hasClaimedFirstClear(playerId, difficulty);
-                lore.add("<#aab8b0>本期首通：" + (claimed ? "<#71877a>已领取" : "<#b8ffde>未领取（+" + first.taCoins() + " 硬币及邮箱奖励）"));
+                lore.add("<#aab8b0>本期首通：" + (claimed ? "<#71877a>已领取" : "<#b8ffde>未领取（" + formatRewardSummary(first) + "<#b8ffde>）"));
             }
         }
         lore.add(available ? "<#b8ffde>已解锁，左键准备挑战" : "<#ffb4a8>通关上一难度后解锁");
@@ -338,11 +341,11 @@ public final class tamenu {
             holder.skillPages.put(difficulty, page);
             ItemStack previous = holder.inventory.getItem(slot);
             boolean available = previous != null && previous.getType() == Material.IRON_SWORD;
-            boolean cleared = false;
+            boolean canSweep = false;
             try {
-                cleared = index <= Datamanager.highestClearedDifficulty(player.getUniqueId(), activity.id());
+                canSweep = Datamanager.clearedDifficultiesOnDay(player.getUniqueId(), activity.id(), Instant.now()).contains(difficulty);
             } catch (SQLException ignored) { }
-            holder.inventory.setItem(slot, difficultyIcon(player.getUniqueId(), difficulty, available, cleared, page));
+            holder.inventory.setItem(slot, difficultyIcon(player.getUniqueId(), difficulty, available, canSweep, page));
             return;
         }
         if (holder.page == Page.MAIN && slot >= 10 && slot <= 16 && event.getClick() == ClickType.RIGHT) {
@@ -423,6 +426,23 @@ public final class tamenu {
         return String.format(Locale.ROOT, "%02d:%02d:%02d.%03d", seconds / 3600, seconds / 60 % 60, seconds % 60, value % 1000);
     }
     private static String escape(String text) { return MINI.escapeTags(text); }
+    private static String formatRewardSummary(RewardBundle bundle) {
+        List<String> parts = new ArrayList<>();
+        if (bundle.taCoins() > 0L) parts.add("<#7ce8ff>" + bundle.taCoins() + " " + RewardItemResolver.TA_COIN_SPRITE);
+        if (bundle.money() > 0.0) {
+            String money = bundle.money() == Math.rint(bundle.money())
+                    ? String.valueOf((long) bundle.money())
+                    : String.format(Locale.ROOT, "%.2f", bundle.money());
+            parts.add("<#ffd166>" + money + " " + RewardItemResolver.MONEY_SPRITE);
+        }
+        if (!bundle.items().isEmpty()) {
+            String items = bundle.items().stream()
+                    .map(RewardItemResolver::describeCompactWithSprite)
+                    .collect(java.util.stream.Collectors.joining(" "));
+            parts.add(items);
+        }
+        return String.join(" <#aab8b0>+ ", parts);
+    }
     private static Component line(String text) { return MINI.deserialize("<!i>" + text); }
     private static ItemStack icon(Material material, String name, String... lore) {
         ItemStack item = new ItemStack(material); ItemMeta meta = item.getItemMeta();

@@ -97,10 +97,12 @@ public final class TaShopMenu {
                 holder.inventory.setItem(row * 9 + 8, border);
             }
 
-            holder.inventory.setItem(INFO, icon(Material.SUNFLOWER, "<#7ce8ff>总力战硬币余额",
-                    "<#aab8b0>当前持有：<#ffd166>" + balance + " 枚",
+            ItemStack coinInfo = icon(Material.ECHO_SHARD, "<#7ce8ff>总力战硬币余额",
+                    "<#aab8b0>当前持有：<#ffd166>" + balance + " " + RewardItemResolver.TA_COIN_SPRITE,
                     "<#71877a>本期活动限购在下一期新活动开启前均可兑换",
-                    "<#71877a>背包已满时商品会自动发入邮箱"));
+                    "<#71877a>背包已满时商品会自动发入邮箱");
+            coinInfo.editMeta(meta -> meta.setItemModel(org.bukkit.NamespacedKey.fromString("mlc:ta_coin")));
+            holder.inventory.setItem(INFO, coinInfo);
 
             int start = page * CONTENT.length;
             for (int i = start; i < Math.min(start + CONTENT.length, all.size()); i++) {
@@ -197,7 +199,8 @@ public final class TaShopMenu {
         }
         if (result.status() == TotalAssaultStorage.ShopPurchaseStatus.INSUFFICIENT_COINS) {
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
-            player.sendMessage(TaText.line("<#ffb4a8>总力战硬币不足（需要 " + entry.cost() + " 枚，当前 " + result.balanceAfter() + " 枚）。"));
+            player.sendMessage(TaText.line("<#ffb4a8>总力战硬币不足（需要 <#ffd166>" + entry.cost() + " " + RewardItemResolver.TA_COIN_SPRITE
+                    + "<#ffb4a8>，当前 <#ffd166>" + result.balanceAfter() + " " + RewardItemResolver.TA_COIN_SPRITE + "<#ffb4a8>）。"));
             open(player, page);
             return;
         }
@@ -222,10 +225,11 @@ public final class TaShopMenu {
         }
 
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.2f);
-        String itemName = RewardItemResolver.describe(entry.itemSpec());
-        player.sendMessage(TaText.line("<#b8ffde>兑换成功：获得 <#ffd166>" + TaText.escape(itemName)
-                + " <#aab8b0>（消耗 " + entry.cost() + " 枚硬币，剩余 " + result.balanceAfter() + " 枚"
-                + (mailedOverflow ? "，背包已满部分已发至邮箱" : "") + "）"));
+        String itemName = RewardItemResolver.describeWithSprite(entry.itemSpec());
+        player.sendMessage(TaText.line("<#b8ffde>兑换成功：获得 " + itemName
+                + " <#aab8b0>（消耗 <#ffd166>" + entry.cost() + " " + RewardItemResolver.TA_COIN_SPRITE
+                + "<#aab8b0>，剩余 <#ffd166>" + result.balanceAfter() + " " + RewardItemResolver.TA_COIN_SPRITE
+                + "<#aab8b0>" + (mailedOverflow ? "，背包已满部分已发至邮箱" : "") + "）"));
         open(player, page);
     }
 
@@ -243,7 +247,7 @@ public final class TaShopMenu {
             if (resolved.isPresent() && resolved.get().getAmount() > displayAmount) {
                 lore.add(TaText.line("<#aab8b0>单次获得数量：<#ffffff>x" + resolved.get().getAmount()));
             }
-            lore.add(TaText.line("<#aab8b0>兑换价格：<#ffd166>" + entry.cost() + " 总力战硬币"));
+            lore.add(TaText.line("<#aab8b0>兑换价格：<#ffd166>" + entry.cost() + " " + RewardItemResolver.TA_COIN_SPRITE));
             boolean soldOut = false;
             if (entry.limitType() == TaShopConfig.LimitType.UNLIMITED) {
                 lore.add(TaText.line("<#aab8b0>限购规则：<#b8ffde>不限购"));

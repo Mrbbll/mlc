@@ -115,6 +115,7 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(new PlayerHeadListener(), instance);
         Bukkit.getPluginManager().registerEvents(new Eatlistener(), instance);
         Bukkit.getPluginManager().registerEvents(new EnchantUpgradeMenu(), instance);
+        Bukkit.getPluginManager().registerEvents(new com.mlc.mlc.combat.AttributeCoreAnvilListener(), instance);
         Bukkit.getPluginManager().registerEvents(new Sleeplistener(), instance);
         Bukkit.getPluginManager().registerEvents(new Maillistener(), instance);
         Bukkit.getPluginManager().registerEvents(new ServerJoinListener(), instance);
