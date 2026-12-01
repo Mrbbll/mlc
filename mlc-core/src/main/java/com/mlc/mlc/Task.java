@@ -11,6 +11,7 @@ import com.mlc.mlc.mlcmain.fastxporb.xporb;
 import com.mlc.mlc.mlcmain.fish.FishingEffects;
 import com.mlc.mlc.mlcmain.fish.listener.FishingListener;
 import com.mlc.mlc.mlcmain.items.itemfunc.create.crates.listener.Opencreates;
+import com.mlc.mlc.mlcmain.items.itemfunc.magnet.ItemMagnetManager;
 import com.mlc.mlc.mlcmain.items.itemfunc.superhopper.SuperHopperManager;
 import com.mlc.mlc.mlcmain.dialog.Listener.ServerJoinListener;
 import com.mlc.mlc.mlcmain.dropmoney.DropmoneyListener;
@@ -72,6 +73,7 @@ public class Task {
     private static DamageIndicatorService damageIndicator;
     private static FishingEffects fishingEffects;
     private static SuperHopperManager superHopperManager;
+    private static ItemMagnetManager itemMagnetManager;
 
     public static DamageIndicatorService damageIndicator() {
         return damageIndicator;
@@ -93,6 +95,10 @@ public class Task {
         if (superHopperManager != null) {
             superHopperManager.shutdown();
             superHopperManager = null;
+        }
+        if (itemMagnetManager != null) {
+            itemMagnetManager.shutdown();
+            itemMagnetManager = null;
         }
     }
 
@@ -199,6 +205,10 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(superHopperManager, instance);
         Bukkit.getPluginManager().registerEvents(superHopperManager.menu(), instance);
         superHopperManager.init();
+
+        itemMagnetManager = new ItemMagnetManager();
+        Bukkit.getPluginManager().registerEvents(itemMagnetManager, instance);
+        itemMagnetManager.init();
 
         //注册物品配方
         Backpack.backpackrecipe();

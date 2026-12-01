@@ -4,6 +4,7 @@ import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
+import com.mlc.mlc.mlcmain.items.itemfunc.magnet.ItemMagnetManager;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -48,6 +49,7 @@ public class Mlcitems {
     public static ItemStack blueCore;
     public static ItemStack purpleCore;
     public static ItemStack superHopper;
+    public static ItemStack itemMagnet;
     public static Map<Integer,ItemStack> itemsmap;
 
     public static void init(){
@@ -274,6 +276,14 @@ public class Mlcitems {
         );
         superHopper.setItemMeta(superHopperMeta);
 
+        itemMagnet = ItemStack.of(Material.COMPASS);
+        ItemMeta itemMagnetMeta = itemMagnet.getItemMeta();
+        itemMagnetMeta.itemName(miniMessage.deserialize("<b><#6ee7ff>物品磁铁"));
+        itemMagnetMeta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        itemMagnetMeta.setMaxStackSize(1);
+        ItemMagnetManager.applyState(itemMagnetMeta, false);
+        itemMagnet.setItemMeta(itemMagnetMeta);
+
         itemsmap.put(1,backpack);
         itemsmap.put(2,healfood);
         itemsmap.put(3,elytraitem);
@@ -299,6 +309,7 @@ public class Mlcitems {
         itemsmap.put(23,blueCore);
         itemsmap.put(24,purpleCore);
         itemsmap.put(25,superHopper);
+        itemsmap.put(26,itemMagnet);
     }
 
     private static ItemStack createAttributeCore(String coreId, String displayName, String modelKey,
