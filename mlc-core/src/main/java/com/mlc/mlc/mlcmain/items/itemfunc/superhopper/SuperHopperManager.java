@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.items.itemfunc.superhopper;
 
+import com.mlc.mlc.Mlc;
 import com.mlc.mlc.mlcmain.items.itemfunc.superhopper.SuperHopperData.BlockPos;
 import com.mlc.mlc.mlcmain.items.itemfunc.superhopper.SuperHopperData.Entry;
 import com.mlc.mlc.mlcmain.items.itemmannager.Mlcitems;
@@ -8,9 +9,11 @@ import com.mlc.mlcdomain.dataManager.Databasemanager;
 import com.mlc.mlcdomain.dataManager.DomainData;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.Color;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Particle;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -19,8 +22,10 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.Container;
 import org.bukkit.block.Hopper;
 import org.bukkit.block.ShulkerBox;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -46,6 +51,10 @@ import org.bukkit.inventory.FurnaceInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Transformation;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -62,10 +71,24 @@ import static com.mlc.mlc.Mlc.miniMessage;
 public final class SuperHopperManager implements Listener {
 
     private static final long SWEEP_COOLDOWN_MS = 3000L;
+    private static final int RANGE_PREVIEW_TICKS = 60;
+    private static final int RANGE_PREVIEW_INTERVAL_TICKS = 5;
+    private static final Particle.DustOptions RANGE_BORDER_DUST =
+            new Particle.DustOptions(Color.fromRGB(0x6E, 0xE7, 0xFF), 1.4f);
+    private static final Particle.DustOptions RANGE_MID_BORDER_DUST =
+            new Particle.DustOptions(Color.fromRGB(0xFF, 0xD1, 0x66), 1.6f);
+    private static final Transformation EYE_TRANSFORMATION = new Transformation(
+            new Vector3f(0f, 0f, 0f),
+            new AxisAngle4f(0f, 0f, 0f, 1f),
+            new Vector3f(0.38f, 0.38f, 0.38f),
+            new AxisAngle4f(0f, 0f, 0f, 1f)
+    );
 
     private final Map<BlockPos, Entry> byPos = new HashMap<>();
     private final Map<UUID, Map<Long, List<Entry>>> byWorldAndCoveredChunk = new HashMap<>();
     private final Map<UUID, Map<Long, Integer>> ownedCountByChunk = new HashMap<>();
+    private final Map<BlockPos, ItemDisplay> eyeDisplays = new HashMap<>();
+    private final Map<UUID, BukkitTask> rangePreviewTasks = new HashMap<>();
     private final SuperHopperMenu menu = new SuperHopperMenu(this);
     private int packedCount = 0;
 
@@ -89,6 +112,16 @@ public final class SuperHopperManager implements Listener {
     }
 
     public void shutdown() {
+        for (BukkitTask task : rangePreviewTasks.values()) {
+            task.cancel();
+        }
+        rangePreviewTasks.clear();
+        for (ItemDisplay display : eyeDisplays.values()) {
+            if (display != null && display.isValid()) {
+                display.remove();
+            }
+        }
+        eyeDisplays.clear();
         for (Entry entry : byPos.values()) {
             flushBufferIfDirty(entry);
         }
@@ -97,6 +130,93 @@ public final class SuperHopperManager implements Listener {
         byWorldAndCoveredChunk.clear();
         ownedCountByChunk.clear();
         packedCount = 0;
+    }
+
+    public void showRangeBorder(Player player, Entry entry) {
+        if (player == null || entry == null || Mlc.instance == null || !Mlc.instance.isEnabled()) return;
+        UUID playerUid = player.getUniqueId();
+        BukkitTask prev = rangePreviewTasks.remove(playerUid);
+        if (prev != null) {
+            prev.cancel();
+        }
+
+        BlockPos pos = entry.pos;
+        int totalRuns = RANGE_PREVIEW_TICKS / RANGE_PREVIEW_INTERVAL_TICKS;
+        int[] remainingRuns = {totalRuns};
+
+        BukkitTask task = Bukkit.getScheduler().runTaskTimer(Mlc.instance, () -> {
+            if (!player.isOnline() || !player.getWorld().getUID().equals(pos.worldUid())) {
+                cancelRangePreview(playerUid);
+                return;
+            }
+            Entry current = byPos.get(pos);
+            if (current == null) {
+                cancelRangePreview(playerUid);
+                return;
+            }
+            spawnRangeBorderParticles(player, current);
+            if (--remainingRuns[0] <= 0) {
+                cancelRangePreview(playerUid);
+            }
+        }, 0L, RANGE_PREVIEW_INTERVAL_TICKS);
+        rangePreviewTasks.put(playerUid, task);
+    }
+
+    private void cancelRangePreview(UUID playerUid) {
+        BukkitTask task = rangePreviewTasks.remove(playerUid);
+        if (task != null) {
+            task.cancel();
+        }
+    }
+
+    private void spawnRangeBorderParticles(Player player, Entry entry) {
+        World world = player.getWorld();
+        double minX = entry.pos.x() - entry.radius;
+        double maxX = entry.pos.x() + entry.radius + 1.0;
+        double minY = Math.max(world.getMinHeight(), entry.pos.y() - entry.height);
+        double maxY = Math.min(world.getMaxHeight(), entry.pos.y() + entry.height + 1.0);
+        double midY = entry.pos.y() + 0.5;
+        double minZ = entry.pos.z() - entry.radius;
+        double maxZ = entry.pos.z() + entry.radius + 1.0;
+
+        double hStep = 0.75;
+        double vStep = 1.0;
+
+        // X 方向水平棱（底面、漏斗同高度中框、顶面）
+        for (double x = minX; x <= maxX; x += hStep) {
+            spawnBorderPoint(world, player, x, minY, minZ, RANGE_BORDER_DUST);
+            spawnBorderPoint(world, player, x, minY, maxZ, RANGE_BORDER_DUST);
+            spawnBorderPoint(world, player, x, midY, minZ, RANGE_MID_BORDER_DUST);
+            spawnBorderPoint(world, player, x, midY, maxZ, RANGE_MID_BORDER_DUST);
+            spawnBorderPoint(world, player, x, maxY, minZ, RANGE_BORDER_DUST);
+            spawnBorderPoint(world, player, x, maxY, maxZ, RANGE_BORDER_DUST);
+        }
+        // Z 方向水平棱（底面、漏斗同高度中框、顶面）
+        for (double z = minZ; z <= maxZ; z += hStep) {
+            spawnBorderPoint(world, player, minX, minY, z, RANGE_BORDER_DUST);
+            spawnBorderPoint(world, player, maxX, minY, z, RANGE_BORDER_DUST);
+            spawnBorderPoint(world, player, minX, midY, z, RANGE_MID_BORDER_DUST);
+            spawnBorderPoint(world, player, maxX, midY, z, RANGE_MID_BORDER_DUST);
+            spawnBorderPoint(world, player, minX, maxY, z, RANGE_BORDER_DUST);
+            spawnBorderPoint(world, player, maxX, maxY, z, RANGE_BORDER_DUST);
+        }
+        // Y 方向 4 条垂直棱
+        for (double y = minY; y <= maxY; y += vStep) {
+            spawnBorderPoint(world, player, minX, y, minZ, RANGE_BORDER_DUST);
+            spawnBorderPoint(world, player, maxX, y, minZ, RANGE_BORDER_DUST);
+            spawnBorderPoint(world, player, minX, y, maxZ, RANGE_BORDER_DUST);
+            spawnBorderPoint(world, player, maxX, y, maxZ, RANGE_BORDER_DUST);
+        }
+    }
+
+    private static void spawnBorderPoint(World world, Player player, double x, double y, double z, Particle.DustOptions dust) {
+        Particle.DUST.builder()
+                .location(world, x, y, z)
+                .receivers(player)
+                .count(1)
+                .data(dust)
+                .force(true)
+                .spawn();
     }
 
     public void saveAndUpdate(Entry entry, boolean radiusChanged) {
@@ -492,9 +612,32 @@ public final class SuperHopperManager implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onItemSpawn(ItemSpawnEvent event) {
-        if (collectItem(event.getEntity())) {
+        Item item = event.getEntity();
+        if (item.getThrower() != null) {
+            // 玩家丢弃的物品（例如在箱子界面按 Ctrl+Q 丢弃）不能在 ItemSpawnEvent 中同步写回容器，
+            // 否则当超级漏斗指向玩家正打开的容器时，会与 AbstractContainerMenu.doClick 形成无限循环。
+            if (hasCoveringHopper(item) && Mlc.instance != null && Mlc.instance.isEnabled()) {
+                Bukkit.getScheduler().runTask(Mlc.instance, () -> {
+                    if (!item.isValid() || item.isDead()) return;
+                    if (collectItem(item)) {
+                        item.remove();
+                    }
+                });
+            }
+            return;
+        }
+        if (collectItem(item)) {
             event.setCancelled(true);
         }
+    }
+
+    private boolean hasCoveringHopper(Item itemEntity) {
+        Map<Long, List<Entry>> worldMap = byWorldAndCoveredChunk.get(itemEntity.getWorld().getUID());
+        if (worldMap == null) return false;
+        int ix = Location.locToBlock(itemEntity.getX());
+        int iz = Location.locToBlock(itemEntity.getZ());
+        List<Entry> chunkEntries = worldMap.get(SuperHopperData.chunkKey(ix >> 4, iz >> 4));
+        return chunkEntries != null && !chunkEntries.isEmpty();
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -577,11 +720,13 @@ public final class SuperHopperManager implements Listener {
         }
         if (entry.shulkerPackMode) packedCount++;
         registerCoveredChunks(entry);
+        ensureEyeDisplay(entry);
     }
 
     private void unregister(Entry entry) {
         Entry removed = byPos.remove(entry.pos);
         if (removed == null) return;
+        removeEyeDisplay(removed.pos);
         if (removed.shulkerPackMode) packedCount = Math.max(0, packedCount - 1);
         unregisterCoveredChunks(removed);
 
@@ -594,6 +739,36 @@ public final class SuperHopperManager implements Listener {
                 else counts.put(ownKey, cur - 1);
             }
             if (counts.isEmpty()) ownedCountByChunk.remove(removed.pos.worldUid());
+        }
+    }
+
+    private void ensureEyeDisplay(Entry entry) {
+        ItemDisplay existing = eyeDisplays.get(entry.pos);
+        if (existing != null && existing.isValid()) return;
+
+        World world = Bukkit.getWorld(entry.pos.worldUid());
+        if (world == null || !world.isChunkLoaded(entry.pos.x() >> 4, entry.pos.z() >> 4)) return;
+
+        Location loc = new Location(world, entry.pos.x() + 0.5, entry.pos.y() + 0.88, entry.pos.z() + 0.5);
+        ItemDisplay display = world.spawn(loc, ItemDisplay.class, entity -> {
+            entity.setItemStack(ItemStack.of(Material.ENDER_EYE));
+            entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+            entity.setBillboard(Display.Billboard.CENTER);
+            entity.setTransformation(EYE_TRANSFORMATION);
+            entity.setBrightness(new Display.Brightness(15, 15));
+            entity.setShadowRadius(0f);
+            entity.setShadowStrength(0f);
+            entity.setViewRange(0.5f);
+            entity.setInvulnerable(true);
+            entity.setPersistent(false);
+        });
+        eyeDisplays.put(entry.pos, display);
+    }
+
+    private void removeEyeDisplay(BlockPos pos) {
+        ItemDisplay display = eyeDisplays.remove(pos);
+        if (display != null && display.isValid()) {
+            display.remove();
         }
     }
 

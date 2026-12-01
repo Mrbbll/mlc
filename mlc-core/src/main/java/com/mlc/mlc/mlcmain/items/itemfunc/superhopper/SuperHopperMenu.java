@@ -310,10 +310,12 @@ public final class SuperHopperMenu implements Listener {
             case SLOT_RADIUS -> {
                 entry.radius = SuperHopperData.nextOption(entry.radius, SuperHopperData.RADIUS_OPTIONS);
                 manager.saveAndUpdate(entry, true);
+                manager.showRangeBorder(player, entry);
             }
             case SLOT_HEIGHT -> {
                 entry.height = SuperHopperData.nextOption(entry.height, SuperHopperData.HEIGHT_OPTIONS);
                 manager.saveAndUpdate(entry, false);
+                manager.showRangeBorder(player, entry);
             }
             case SLOT_SWEEP -> manager.sweepOnce(player, entry);
             case SLOT_SHULKER_PACK -> manager.toggleShulkerPackMode(player, entry);

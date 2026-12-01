@@ -19,6 +19,6 @@ public final class SuperHopper {
                 .setIngredient('e', Material.ENDER_EYE)
                 .setIngredient('h', Material.HOPPER)
                 .setIngredient('r', Material.REDSTONE_BLOCK);
-        Bukkit.addRecipe(shapedRecipe);
+//        Bukkit.addRecipe(shapedRecipe);
     }
 }
