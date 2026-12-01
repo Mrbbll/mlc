@@ -2,10 +2,9 @@
 # MLC 物品使用 mlc_item_编号: 单价，例如 mlc_item_1: 100（背包）。
 # 编号对应 Mlcitems.itemsmap；默认不出售 MLC 物品。
 builder-shop:
-  # MLC 物品分类：添加商品时，将空的 {} 替换为下面的示例内容。
-  mlc-products: {}
-  # mlc-products:
-  #   mlc_item_1: 100
+  # MLC 物品分类：mlc_item_编号 对应 Mlcitems.itemsmap
+  mlc-products:
+    mlc_item_25: 200
 
   building-products:
     # 石材与砂岩

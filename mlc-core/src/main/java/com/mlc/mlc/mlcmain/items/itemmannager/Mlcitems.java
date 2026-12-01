@@ -47,6 +47,7 @@ public class Mlcitems {
     public static ItemStack yellowCore;
     public static ItemStack blueCore;
     public static ItemStack purpleCore;
+    public static ItemStack superHopper;
     public static Map<Integer,ItemStack> itemsmap;
 
     public static void init(){
@@ -254,6 +255,25 @@ public class Mlcitems {
         blueCore = createAttributeCore("BLUE", "<#4cc9f0>蔚蓝核心", "mlc:cores/blue_core", "mlc:blue", "神秘", "特殊装甲");
         purpleCore = createAttributeCore("PURPLE", "<#c77dff>霓紫核心", "mlc:cores/purple_core", "mlc:purple", "振动", "弹力装甲");
 
+        superHopper = ItemStack.of(Material.HOPPER);
+        ItemMeta superHopperMeta = superHopper.getItemMeta();
+        superHopperMeta.itemName(miniMessage.deserialize("<b><#6ee7ff>超级漏斗"));
+        superHopperMeta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        superHopperMeta.setEnchantmentGlintOverride(true);
+        superHopperMeta.lore(List.of(
+                miniMessage.deserialize("<!i><#aab8b0>自动吸收范围内掉落物，大幅减少地面实体卡顿"),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>优先存入指向的容器，容器满后存入漏斗自身"),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>支持满盒瞬时打包潜影盒 · 默认开启溢出销毁"),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>默认范围：水平半径 <#ffd166>8 <#d8e3dc>格 · 垂直 <#ffd166>±16 <#d8e3dc>格"),
+                miniMessage.deserialize("<!i><#ffd166>» 潜行 + 右键打开过滤、打包与范围配置")
+        ));
+        superHopperMeta.getPersistentDataContainer().set(
+                new NamespacedKey(instance, "super_hopper"),
+                PersistentDataType.BYTE,
+                (byte) 1
+        );
+        superHopper.setItemMeta(superHopperMeta);
+
         itemsmap.put(1,backpack);
         itemsmap.put(2,healfood);
         itemsmap.put(3,elytraitem);
@@ -278,6 +298,7 @@ public class Mlcitems {
         itemsmap.put(22,yellowCore);
         itemsmap.put(23,blueCore);
         itemsmap.put(24,purpleCore);
+        itemsmap.put(25,superHopper);
     }
 
     private static ItemStack createAttributeCore(String coreId, String displayName, String modelKey,

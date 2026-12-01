@@ -11,6 +11,7 @@ import com.mlc.mlc.mlcmain.fastxporb.xporb;
 import com.mlc.mlc.mlcmain.fish.FishingEffects;
 import com.mlc.mlc.mlcmain.fish.listener.FishingListener;
 import com.mlc.mlc.mlcmain.items.itemfunc.create.crates.listener.Opencreates;
+import com.mlc.mlc.mlcmain.items.itemfunc.superhopper.SuperHopperManager;
 import com.mlc.mlc.mlcmain.dialog.Listener.ServerJoinListener;
 import com.mlc.mlc.mlcmain.dropmoney.DropmoneyListener;
 import com.mlc.mlc.mlcmain.enchantments.listener.EnchantRestricter;
@@ -70,6 +71,7 @@ import static org.bukkit.Bukkit.getServer;
 public class Task {
     private static DamageIndicatorService damageIndicator;
     private static FishingEffects fishingEffects;
+    private static SuperHopperManager superHopperManager;
 
     public static DamageIndicatorService damageIndicator() {
         return damageIndicator;
@@ -87,6 +89,10 @@ public class Task {
         if (damageIndicator != null) {
             damageIndicator.shutdown();
             damageIndicator = null;
+        }
+        if (superHopperManager != null) {
+            superHopperManager.shutdown();
+            superHopperManager = null;
         }
     }
 
@@ -189,11 +195,17 @@ public class Task {
         Fesitems.init();
         Mlcmenu.initmenuinv();
 
+        superHopperManager = new SuperHopperManager();
+        Bukkit.getPluginManager().registerEvents(superHopperManager, instance);
+        Bukkit.getPluginManager().registerEvents(superHopperManager.menu(), instance);
+        superHopperManager.init();
+
         //注册物品配方
         Backpack.backpackrecipe();
         Healfood.healfoodrecipe();
         Elytra.elytrarecipe();
         Balloon.ballonrecipe();
+        SuperHopper.superHopperRecipe();
         Moneyitemrecipe.money_nugget_to_ingotrecipe();
         Moneyitemrecipe.money_ingot_to_stackrecipe();
         Moneyitemrecipe.money_gemrecipe();
