@@ -2,7 +2,6 @@ package com.mlc.mlc.mlcmain.items.itemfunc.superhopper;
 
 import com.mlc.mlc.mlcmain.items.itemfunc.superhopper.SuperHopperData.BlockPos;
 import com.mlc.mlc.mlcmain.items.itemfunc.superhopper.SuperHopperData.Entry;
-import com.mlc.mlc.mlcmain.items.itemfunc.superhopper.SuperHopperData.FilterMode;
 import com.mlc.mlc.mlcmain.items.itemmannager.Mlcitems;
 import com.mlc.mlcdomain.api.DomainProtection;
 import com.mlc.mlcdomain.dataManager.Databasemanager;
@@ -37,7 +36,6 @@ import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
-import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
@@ -69,6 +67,7 @@ public final class SuperHopperManager implements Listener {
     private final Map<UUID, Map<Long, List<Entry>>> byWorldAndCoveredChunk = new HashMap<>();
     private final Map<UUID, Map<Long, Integer>> ownedCountByChunk = new HashMap<>();
     private final SuperHopperMenu menu = new SuperHopperMenu(this);
+    private int packedCount = 0;
 
     private record Candidate(Entry entry, boolean voidAction, int priority, double distSq) {
     }
@@ -97,6 +96,7 @@ public final class SuperHopperManager implements Listener {
         byPos.clear();
         byWorldAndCoveredChunk.clear();
         ownedCountByChunk.clear();
+        packedCount = 0;
     }
 
     public void saveAndUpdate(Entry entry, boolean radiusChanged) {
@@ -163,6 +163,7 @@ public final class SuperHopperManager implements Listener {
 
         if (entry.shulkerPackMode) {
             entry.shulkerPackMode = false;
+            packedCount = Math.max(0, packedCount - 1);
             applyHopperLock(block, false);
             saveAndUpdate(entry, false);
             player.sendMessage(miniMessage.deserialize("<!i><#ffd166>已关闭潜影盒打包模式，漏斗已解锁。"));
@@ -183,6 +184,7 @@ public final class SuperHopperManager implements Listener {
         }
 
         entry.shulkerPackMode = true;
+        packedCount++;
         applyHopperLock(block, true);
         saveAndUpdate(entry, false);
         player.sendMessage(miniMessage.deserialize("<!i><#c77dff>已开启潜影盒打包模式 <#aab8b0>· 漏斗已锁定，自身 5 格仅作空盒补给仓。"));
@@ -384,7 +386,7 @@ public final class SuperHopperManager implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPhysics(BlockPhysicsEvent event) {
-        if (byPos.isEmpty()) return;
+        if (packedCount == 0) return;
         Block block = event.getBlock();
         if (block.getType() != Material.HOPPER) return;
 
@@ -397,32 +399,18 @@ public final class SuperHopperManager implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onInventoryMoveItem(InventoryMoveItemEvent event) {
-        if (byPos.isEmpty()) return;
-        if (event.getSource().getHolder() instanceof Hopper src && isPackedSuperHopper(src)) {
-            event.setCancelled(true);
-            return;
-        }
-        if (event.getDestination().getHolder() instanceof Hopper dst && isPackedSuperHopper(dst)) {
-            if (!SuperHopperData.isVanillaEmptyShulkerBox(event.getItem())) {
-                event.setCancelled(true);
-            }
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onInventoryPickupItem(InventoryPickupItemEvent event) {
-        if (byPos.isEmpty()) return;
-        if (event.getInventory().getHolder() instanceof Hopper hopper && isPackedSuperHopper(hopper)) {
+        if (packedCount == 0) return;
+        if (event.getInventory().getHolder(false) instanceof Hopper hopper && isPackedSuperHopper(hopper)) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onHopperInventoryClick(InventoryClickEvent event) {
-        if (byPos.isEmpty()) return;
+        if (packedCount == 0) return;
         Inventory top = event.getView().getTopInventory();
-        if (!(top.getHolder() instanceof Hopper hopper) || !isPackedSuperHopper(hopper)) return;
+        if (!(top.getHolder(false) instanceof Hopper hopper) || !isPackedSuperHopper(hopper)) return;
         if (!(event.getWhoClicked() instanceof Player player)) return;
 
         int rawSlot = event.getRawSlot();
@@ -460,9 +448,9 @@ public final class SuperHopperManager implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onHopperInventoryDrag(InventoryDragEvent event) {
-        if (byPos.isEmpty()) return;
+        if (packedCount == 0) return;
         Inventory top = event.getView().getTopInventory();
-        if (!(top.getHolder() instanceof Hopper hopper) || !isPackedSuperHopper(hopper)) return;
+        if (!(top.getHolder(false) instanceof Hopper hopper) || !isPackedSuperHopper(hopper)) return;
 
         int topSize = top.getSize();
         boolean affectsTop = false;
@@ -580,18 +568,21 @@ public final class SuperHopperManager implements Listener {
     private void register(Entry entry) {
         Entry old = byPos.put(entry.pos, entry);
         if (old != null) {
+            if (old.shulkerPackMode) packedCount = Math.max(0, packedCount - 1);
             unregisterCoveredChunks(old);
         } else {
             ownedCountByChunk
                     .computeIfAbsent(entry.pos.worldUid(), k -> new HashMap<>())
                     .merge(entry.pos.ownChunkKey(), 1, Integer::sum);
         }
+        if (entry.shulkerPackMode) packedCount++;
         registerCoveredChunks(entry);
     }
 
     private void unregister(Entry entry) {
         Entry removed = byPos.remove(entry.pos);
         if (removed == null) return;
+        if (removed.shulkerPackMode) packedCount = Math.max(0, packedCount - 1);
         unregisterCoveredChunks(removed);
 
         Map<Long, Integer> counts = ownedCountByChunk.get(removed.pos.worldUid());
@@ -644,16 +635,16 @@ public final class SuperHopperManager implements Listener {
         Material material = stack.getType();
         if (material.isAir() || stack.getAmount() <= 0) return false;
 
-        Location loc = itemEntity.getLocation();
-        World world = loc.getWorld();
-        if (world == null) return false;
-
+        World world = itemEntity.getWorld();
         Map<Long, List<Entry>> worldMap = byWorldAndCoveredChunk.get(world.getUID());
         if (worldMap == null) return false;
 
-        int ix = loc.getBlockX();
-        int iy = loc.getBlockY();
-        int iz = loc.getBlockZ();
+        double ex = itemEntity.getX();
+        double ey = itemEntity.getY();
+        double ez = itemEntity.getZ();
+        int ix = Location.locToBlock(ex);
+        int iy = Location.locToBlock(ey);
+        int iz = Location.locToBlock(ez);
         List<Entry> chunkEntries = worldMap.get(SuperHopperData.chunkKey(ix >> 4, iz >> 4));
         if (chunkEntries == null || chunkEntries.isEmpty()) return false;
 
@@ -662,6 +653,7 @@ public final class SuperHopperManager implements Listener {
         DomainData itemDomain = Databasemanager.getDomainAt(world.getName(), ix >> 4, iz >> 4);
         UUID itemDomainOwner = (itemDomain != null && itemDomain.getLevel() > 0) ? itemDomain.getPlayerUuid() : null;
 
+        Candidate singleCandidate = null;
         List<Candidate> candidates = null;
         for (int i = 0; i < chunkEntries.size(); i++) {
             Entry entry = chunkEntries.get(i);
@@ -670,23 +662,46 @@ public final class SuperHopperManager implements Listener {
             if (entry.ignorePlayerDrop && hasThrower) continue;
             if (!canCollectInDomain(entry, itemDomainOwner)) continue;
 
-            Candidate candidate = evaluateFilter(entry, material, loc, now);
+            Candidate candidate = evaluateFilter(entry, material, ex, ey, ez, now);
             if (candidate != null) {
-                if (candidates == null) candidates = new ArrayList<>(4);
-                candidates.add(candidate);
+                if (candidates != null) {
+                    candidates.add(candidate);
+                } else if (singleCandidate == null) {
+                    singleCandidate = candidate;
+                } else {
+                    candidates = new ArrayList<>(4);
+                    candidates.add(singleCandidate);
+                    candidates.add(candidate);
+                    singleCandidate = null;
+                }
             }
         }
-        if (candidates == null) return false;
+        if (singleCandidate == null && candidates == null) return false;
 
-        if (candidates.size() > 1) {
-            candidates.sort((a, b) -> {
-                int cmp = Integer.compare(a.priority(), b.priority());
-                return cmp != 0 ? cmp : Double.compare(a.distSq(), b.distSq());
-            });
+        if (singleCandidate != null) {
+            if (singleCandidate.voidAction()) return true;
+            Entry entry = singleCandidate.entry();
+            int originalAmount = stack.getAmount();
+            ItemStack remaining = insertIntoSuperHopper(entry, stack, false, now);
+            if (remaining == null || remaining.getAmount() <= 0) return true;
+            if (remaining.getAmount() == originalAmount) {
+                entry.markFull(material, now);
+            }
+            if (entry.voidOverflow) return true;
+            if (remaining.getAmount() < originalAmount) {
+                itemEntity.setItemStack(remaining);
+            }
+            return false;
         }
 
-        ItemStack remaining = stack.clone();
-        int originalAmount = remaining.getAmount();
+        candidates.sort((a, b) -> {
+            int cmp = Integer.compare(a.priority(), b.priority());
+            return cmp != 0 ? cmp : Double.compare(a.distSq(), b.distSq());
+        });
+
+        ItemStack remaining = stack;
+        boolean canMutate = false;
+        int originalAmount = stack.getAmount();
         boolean fullyHandled = false;
 
         for (int i = 0; i < candidates.size(); i++) {
@@ -697,7 +712,11 @@ public final class SuperHopperManager implements Listener {
             }
             Entry entry = candidate.entry();
             int before = remaining.getAmount();
-            remaining = insertIntoSuperHopper(entry, remaining);
+            ItemStack next = insertIntoSuperHopper(entry, remaining, canMutate, now);
+            if (next != remaining) {
+                remaining = next;
+                canMutate = true;
+            }
             if (remaining == null || remaining.getAmount() <= 0) {
                 fullyHandled = true;
                 break;
@@ -725,20 +744,21 @@ public final class SuperHopperManager implements Listener {
         Material material = stack.getType();
         if (material.isAir() || stack.getAmount() <= 0) return false;
 
-        Location loc = itemEntity.getLocation();
-        int ix = loc.getBlockX();
-        int iy = loc.getBlockY();
-        int iz = loc.getBlockZ();
+        double ex = itemEntity.getX();
+        double ey = itemEntity.getY();
+        double ez = itemEntity.getZ();
+        int ix = Location.locToBlock(ex);
+        int iy = Location.locToBlock(ey);
+        int iz = Location.locToBlock(ez);
         if (!entry.contains(ix, iy, iz)) return false;
         if (entry.ignorePlayerDrop && itemEntity.getThrower() != null) return false;
 
-        World world = loc.getWorld();
-        if (world == null) return false;
+        World world = itemEntity.getWorld();
         DomainData itemDomain = Databasemanager.getDomainAt(world.getName(), ix >> 4, iz >> 4);
         UUID itemDomainOwner = (itemDomain != null && itemDomain.getLevel() > 0) ? itemDomain.getPlayerUuid() : null;
         if (!canCollectInDomain(entry, itemDomainOwner)) return false;
 
-        Candidate candidate = evaluateFilter(entry, material, loc, now);
+        Candidate candidate = evaluateFilter(entry, material, ex, ey, ez, now);
         if (candidate == null) return false;
         if (candidate.voidAction()) {
             itemEntity.remove();
@@ -746,7 +766,7 @@ public final class SuperHopperManager implements Listener {
         }
 
         int before = stack.getAmount();
-        ItemStack remaining = insertIntoSuperHopper(entry, stack.clone());
+        ItemStack remaining = insertIntoSuperHopper(entry, stack, false, now);
         if (remaining == null || remaining.getAmount() <= 0 || entry.voidOverflow) {
             itemEntity.remove();
             return true;
@@ -766,7 +786,7 @@ public final class SuperHopperManager implements Listener {
         return hopperDomain != null && hopperDomain.getLevel() > 0 && itemDomainOwner.equals(hopperDomain.getPlayerUuid());
     }
 
-    private static Candidate evaluateFilter(Entry entry, Material material, Location loc, long now) {
+    private static Candidate evaluateFilter(Entry entry, Material material, double x, double y, double z, long now) {
         boolean inList = entry.filterMaterials.contains(material);
         boolean voidAction = false;
         int priority;
@@ -792,14 +812,16 @@ public final class SuperHopperManager implements Listener {
             default -> priority = 1;
         }
 
-        if (!voidAction && !entry.voidOverflow && entry.isCoolingDown(material, now)) {
-            return null;
+        if (!voidAction && entry.isCoolingDown(material, now)) {
+            if (!entry.voidOverflow) return null;
+            voidAction = true;
+            priority = 3;
         }
-        double distSq = entry.distanceSquared(loc.getX(), loc.getY(), loc.getZ());
+        double distSq = entry.distanceSquared(x, y, z);
         return new Candidate(entry, voidAction, priority, distSq);
     }
 
-    private ItemStack insertIntoSuperHopper(Entry entry, ItemStack stack) {
+    private ItemStack insertIntoSuperHopper(Entry entry, ItemStack stack, boolean canMutate, long now) {
         World world = Bukkit.getWorld(entry.pos.worldUid());
         if (world == null || !world.isChunkLoaded(entry.pos.x() >> 4, entry.pos.z() >> 4)) {
             return stack;
@@ -811,20 +833,20 @@ public final class SuperHopperManager implements Listener {
             return stack;
         }
 
-        ItemStack remaining = stack;
-
         if (entry.shulkerPackMode) {
-            applyHopperLock(hopperBlock, true);
-            if (SuperHopperData.isPlainStackable(remaining)) {
-                return insertWithShulkerPacking(entry, world, hopperBlock, remaining);
+            if (SuperHopperData.isPlainStackable(stack)) {
+                return insertWithShulkerPacking(entry, world, hopperBlock, stack, now);
             }
             Inventory targetInv = resolveTargetInventory(world, hopperBlock, false);
             if (targetInv != null) {
-                Map<Integer, ItemStack> leftover = targetInv.addItem(remaining);
-                remaining = leftover.isEmpty() ? null : leftover.get(0);
+                ItemStack toInsert = canMutate ? stack : stack.clone();
+                Map<Integer, ItemStack> leftover = targetInv.addItem(toInsert);
+                return leftover.isEmpty() ? null : leftover.get(0);
             }
-            return remaining;
+            return stack;
         }
+
+        ItemStack remaining = canMutate ? stack : stack.clone();
 
         // 1. 优先存入漏斗指向的容器
         if (hopperBlock.getBlockData() instanceof org.bukkit.block.data.type.Hopper hopperData) {
@@ -851,14 +873,22 @@ public final class SuperHopperManager implements Listener {
         return remaining;
     }
 
-    private ItemStack insertWithShulkerPacking(Entry entry, World world, Block hopperBlock, ItemStack stack) {
+    private ItemStack insertWithShulkerPacking(Entry entry, World world, Block hopperBlock, ItemStack stack, long now) {
         Material mat = stack.getType();
         int current = entry.packBuffer.getOrDefault(mat, 0);
         if (current == 0 && entry.packBuffer.size() >= SuperHopperData.MAX_BUFFER_TYPES) {
             Inventory targetInv = resolveTargetInventory(world, hopperBlock, false);
-            if (targetInv == null) return stack;
-            Map<Integer, ItemStack> leftover = targetInv.addItem(stack);
-            return leftover.isEmpty() ? null : leftover.get(0);
+            if (targetInv == null) {
+                entry.markFull(mat, now);
+                return entry.voidOverflow ? null : stack;
+            }
+            Map<Integer, ItemStack> leftover = targetInv.addItem(stack.clone());
+            if (leftover.isEmpty()) return null;
+            ItemStack left = leftover.get(0);
+            if (left.getAmount() == stack.getAmount()) {
+                entry.markFull(mat, now);
+            }
+            return entry.voidOverflow ? null : left;
         }
 
         int maxStack = mat.getMaxStackSize();
@@ -873,13 +903,17 @@ public final class SuperHopperManager implements Listener {
 
         Inventory targetInv = resolveTargetInventory(world, hopperBlock, true);
         if (targetInv == null || !(hopperBlock.getState(false) instanceof Hopper hopper)) {
-            return stack;
+            entry.markFull(mat, now);
+            return entry.voidOverflow ? null : stack;
         }
 
         Inventory hopperInv = hopper.getInventory();
         int packedBoxes = 0;
 
         while (total >= boxCapacity) {
+            if (targetInv.firstEmpty() == -1) {
+                break;
+            }
             int boxSlot = findEmptyShulkerSlot(hopperInv);
             if (boxSlot < 0) break;
 
@@ -907,8 +941,9 @@ public final class SuperHopperManager implements Listener {
             } else if (total < boxCapacity) {
                 entry.packBuffer.put(mat, total);
             } else {
-                // 已至少打包了 1 盒，但后续因目标满箱或空盒不足无法继续：超过单盒余数按溢出处理
+                // 已至少打包了 1 盒，但后续因目标满箱或空盒不足无法继续：记录满箱冷却并截断余数
                 entry.packBuffer.put(mat, boxCapacity - 1);
+                entry.markFull(mat, now);
                 if (!entry.voidOverflow) {
                     int unabsorbed = total - (boxCapacity - 1);
                     SuperHopperData.writeTo(hopper, entry);
@@ -921,11 +956,9 @@ public final class SuperHopperManager implements Listener {
             return null;
         }
 
-        // 一盒都没能打包出去（无空盒或目标容器已满/不合法）
-        if (entry.voidOverflow) {
-            return null;
-        }
-        return stack;
+        // 一盒都没能打包出去（无空盒或目标容器已满/不合法）：记录满箱冷却
+        entry.markFull(mat, now);
+        return entry.voidOverflow ? null : stack;
     }
 
     private static int findEmptyShulkerSlot(Inventory hopperInv) {
