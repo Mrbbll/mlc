@@ -1,16 +1,25 @@
 package com.mlc.mlc.mlcmain.damageindicator;
 
 import com.mlc.mlc.combat.Effectiveness;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
+import java.util.EnumMap;
 
 final class DamageIndicatorConfig {
     private static final String FILE_NAME = "damage-indicator.yml";
+    private static final int DEFAULT_MAX_ACTIVE = 64;
+
     private final JavaPlugin plugin;
+    private final MiniMessage miniMessage = MiniMessage.miniMessage();
+    private final EnumMap<Effectiveness, DamageTextTemplate> effectivenessTemplates = new EnumMap<>(Effectiveness.class);
     private FileConfiguration configuration;
+    private Component missComponent;
+    private DamageTextTemplate plainTemplate;
 
     DamageIndicatorConfig(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -23,10 +32,19 @@ final class DamageIndicatorConfig {
             plugin.saveResource(FILE_NAME, false);
         }
         configuration = YamlConfiguration.loadConfiguration(file);
+        missComponent = miniMessage.deserialize(missFormat());
+        plainTemplate = DamageTextTemplate.compile(plainFormat(), miniMessage);
+        for (Effectiveness effectiveness : Effectiveness.values()) {
+            effectivenessTemplates.put(effectiveness, DamageTextTemplate.compile(damageFormat(effectiveness), miniMessage));
+        }
     }
 
     public boolean enabled() {
         return configuration.getBoolean("enabled", true);
+    }
+
+    public int maxActiveHolograms() {
+        return Math.max(1, configuration.getInt("max-active", DEFAULT_MAX_ACTIVE));
     }
 
     public double viewDistance() {
@@ -52,6 +70,18 @@ final class DamageIndicatorConfig {
 
     public String missFormat() {
         return configuration.getString("miss-format", "<white><bold>MISS</bold>");
+    }
+
+    Component missComponent() {
+        return missComponent;
+    }
+
+    DamageTextTemplate plainTemplate() {
+        return plainTemplate;
+    }
+
+    DamageTextTemplate damageTemplate(Effectiveness effectiveness) {
+        return effectivenessTemplates.getOrDefault(effectiveness, plainTemplate);
     }
 
     public float spawnScale() {
@@ -93,5 +123,4 @@ final class DamageIndicatorConfig {
     public long removeDelay() {
         return Math.max(1L, configuration.getLong("animation.remove-delay", 19L));
     }
-
 }

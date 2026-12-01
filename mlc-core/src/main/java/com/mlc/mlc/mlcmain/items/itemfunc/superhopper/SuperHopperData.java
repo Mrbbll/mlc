@@ -4,6 +4,7 @@ import com.mlc.mlc.Mlc;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Tag;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.Hopper;
 import org.bukkit.block.ShulkerBox;
 import org.bukkit.inventory.Inventory;
@@ -100,6 +101,7 @@ public final class SuperHopperData {
         public boolean voidOverflow;
         public boolean ignorePlayerDrop;
         public boolean shulkerPackMode;
+        public BlockFace facing;
         public int radius;
         public int height;
         public long[] registeredChunks = new long[0];
@@ -158,9 +160,7 @@ public final class SuperHopperData {
 
     public static boolean isSuperHopperItem(ItemStack item) {
         if (item == null || item.getType() != Material.HOPPER) return false;
-        ItemMeta meta = item.getItemMeta();
-        if (meta == null) return false;
-        return meta.getPersistentDataContainer().has(KEY_MARKER, PersistentDataType.BYTE);
+        return item.getPersistentDataContainer().has(KEY_MARKER, PersistentDataType.BYTE);
     }
 
     public static boolean isSuperHopperBlock(PersistentDataContainer pdc) {
@@ -257,6 +257,9 @@ public final class SuperHopperData {
         BlockPos pos = new BlockPos(hopper.getWorld().getUID(), hopper.getX(), hopper.getY(), hopper.getZ());
         Entry entry = new Entry(pos, hopper.getWorld().getName(), owner, enabled, mode, filters,
                 voidOverflow, ignorePlayerDrop, shulkerPackMode, radius, height);
+        if (hopper.getBlockData() instanceof org.bukkit.block.data.type.Hopper hopperData) {
+            entry.facing = hopperData.getFacing();
+        }
         decodePackBuffer(pdc.get(KEY_PACK_BUFFER, PersistentDataType.STRING), entry.packBuffer);
         entry.bufferDirty = false;
         return entry;

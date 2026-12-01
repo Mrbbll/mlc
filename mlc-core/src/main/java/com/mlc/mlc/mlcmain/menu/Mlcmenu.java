@@ -53,6 +53,7 @@ public class Mlcmenu {
     public static final int SLOT_ITEMS = 32;
     public static final int SLOT_CHAT_FORMAT = 34;
     public static final int SLOT_TOTAL_ASSAULT = 37;
+    public static final int SLOT_FISH_MARKET = 39;
 
     // 超链接URL
     public static final String WEBSITE_URL = "https://mrbbll.github.io/mlcweb/#/";
@@ -186,6 +187,13 @@ public class Mlcmenu {
                 null,
                 "<!i><#aaaaaa>挑战 Boss 并查看成绩",
                 "<!i><#ffff55>» 点击打开总力战"));
+
+        menuinv.setItem(SLOT_FISH_MARKET, createMenuItem(
+                Material.TROPICAL_FISH,
+                "<!i><#6ee7ff>渔市收购",
+                null,
+                "<!i><#aaaaaa>出售钓到的鱼获，查看今日高价鱼榜",
+                "<!i><#ffff55>» 点击打开渔市收购"));
     }
 
     /**

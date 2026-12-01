@@ -1,6 +1,7 @@
 package com.mlc.mlc.mlcmain.reload;
 
 import com.mlc.mlc.Mlc;
+import com.mlc.mlc.mlcmain.fish.FishSpecies;
 import com.mlc.mlc.mlcmain.items.itemmannager.Cratesitems;
 import com.mlc.mlc.mlcmain.items.itemmannager.Fesitems;
 import com.mlc.mlc.mlcmain.items.itemmannager.Mlcitems;
@@ -33,6 +34,9 @@ public class reload implements CommandExecutor {
         }
         if (!BuybackShop.reload()) {
             commandSender.sendMessage(Component.text("收购商店配置重载失败，保留原有商品，请查看控制台", NamedTextColor.RED));
+        }
+        if (!FishSpecies.reload()) {
+            commandSender.sendMessage(Component.text("钓鱼配置重载失败，保留原有配置，请查看控制台", NamedTextColor.RED));
         }
         Cratesitems.init();
         Fesitems.init();

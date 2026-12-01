@@ -61,7 +61,10 @@ public class Others implements Listener {
             }
             else {
                 domainName = miniMessage.serialize(Objects.requireNonNull(item.getItemMeta().displayName()));
-                DomainData domainData = Databasemanager.getDomainAt(player.getWorld().getName(), player.getLocation().getChunk().getX(), player.getLocation().getChunk().getZ());
+                DomainData domainData = Databasemanager.getDomainAt(
+                        player.getWorld().getName(),
+                        Location.locToBlock(player.getX()) >> 4,
+                        Location.locToBlock(player.getZ()) >> 4);
                 if(domainData == null){
                     player.sendMessage(Component.text("你不在领地内！")
                             .color(TextColor.fromHexString("#FF0000")));
@@ -78,7 +81,9 @@ public class Others implements Listener {
             }
             //删除领地
         } else if (item.getType()==Material.BRUSH) {
-            DomainData domainData = Databasemanager.getDomainAt(player.getWorld().getName(), player.getLocation().getChunk().getX(), player.getLocation().getChunk().getZ());
+            int cx = Location.locToBlock(player.getX()) >> 4;
+            int cz = Location.locToBlock(player.getZ()) >> 4;
+            DomainData domainData = Databasemanager.getDomainAt(player.getWorld().getName(), cx, cz);
 
             if(domainData == null){
                 player.sendMessage(Component.text("你不在领地内！")
@@ -90,7 +95,7 @@ public class Others implements Listener {
                         .color(TextColor.fromHexString("#FF0000")));
                 return;
             }
-            if(Databasemanager.deleteDomain(player.getWorld().getName(), player.getLocation().getChunk().getX(), player.getLocation().getChunk().getZ(), player.getUniqueId())){
+            if(Databasemanager.deleteDomain(player.getWorld().getName(), cx, cz, player.getUniqueId())){
                 Domainmanager.deldomaingiveback(player);
                 player.sendMessage(Component.text("删除领地成功")
                         .color(TextColor.fromHexString("#00FF00")));
@@ -103,7 +108,10 @@ public class Others implements Listener {
 
             //改领地权限
         } else if (item.getType() == Material.ARROW){
-            DomainData domainData = Databasemanager.getDomainAt(player.getWorld().getName(), player.getLocation().getChunk().getX(), player.getLocation().getChunk().getZ());
+            DomainData domainData = Databasemanager.getDomainAt(
+                    player.getWorld().getName(),
+                    Location.locToBlock(player.getX()) >> 4,
+                    Location.locToBlock(player.getZ()) >> 4);
              if(domainData == null){
                 player.sendMessage(Component.text("你不在领地内！")
                         .color(TextColor.fromHexString("#FF0000")));
@@ -176,7 +184,10 @@ public class Others implements Listener {
         ItemStack item = player.getInventory().getItemInMainHand();
         //给玩家权限
         if (item.getType()==Material.BLAZE_ROD) {
-            DomainData domainData = Databasemanager.getDomainAt(player.getWorld().getName(), player.getLocation().getChunk().getX(), player.getLocation().getChunk().getZ());
+            DomainData domainData = Databasemanager.getDomainAt(
+                    player.getWorld().getName(),
+                    Location.locToBlock(player.getX()) >> 4,
+                    Location.locToBlock(player.getZ()) >> 4);
             if(domainData == null){
                 player.sendMessage(Component.text("你不在领地内！")
                         .color(TextColor.fromHexString("#FF0000")));
@@ -221,8 +232,8 @@ public class Others implements Listener {
         Location from = event.getFrom();
         Location to = event.getTo();
 
-        int fromX = from.getChunk().getX(), fromZ = from.getChunk().getZ();
-        int toX = to.getChunk().getX(), toZ = to.getChunk().getZ();
+        int fromX = from.getBlockX() >> 4, fromZ = from.getBlockZ() >> 4;
+        int toX = to.getBlockX() >> 4, toZ = to.getBlockZ() >> 4;
 
         if (fromX == toX && fromZ == toZ && from.getWorld().equals(to.getWorld())) {
             return;

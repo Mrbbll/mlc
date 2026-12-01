@@ -4,6 +4,7 @@ import com.mlc.mlcdomain.dataManager.Databasemanager;
 import com.mlc.mlcdomain.dataManager.Domainmanager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
 import static com.mlc.mlcdomain.Mlcdomain.instance;
@@ -16,7 +17,14 @@ public class Creatdomain {
 
             return;
         }
-        if(Databasemanager.createDomain(domainName, player.getUniqueId(), player.getName(), player.getWorld().getName(), player.getLocation().getChunk().getX(), player.getLocation().getChunk().getZ(), 1)){
+        if(Databasemanager.createDomain(
+                domainName,
+                player.getUniqueId(),
+                player.getName(),
+                player.getWorld().getName(),
+                Location.locToBlock(player.getX()) >> 4,
+                Location.locToBlock(player.getZ()) >> 4,
+                1)){
             instance.getLogger().info("玩家" + player.getName() + "创建了领地：" + domainName);
             player.sendMessage(Component.text("认领了区块：").color(TextColor.fromHexString("#00ff00"))
                     .append(Component.text(domainName).color(TextColor.fromHexString("#ffb000"))));

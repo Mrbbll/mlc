@@ -4,6 +4,7 @@ import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
+import com.mlc.mlc.mlcmain.items.itemfunc.magnet.ItemMagnetManager;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -48,6 +49,8 @@ public class Mlcitems {
     public static ItemStack blueCore;
     public static ItemStack purpleCore;
     public static ItemStack superHopper;
+    public static ItemStack itemMagnet;
+    public static ItemStack goldenFeast;
     public static Map<Integer,ItemStack> itemsmap;
 
     public static void init(){
@@ -274,6 +277,35 @@ public class Mlcitems {
         );
         superHopper.setItemMeta(superHopperMeta);
 
+        itemMagnet = ItemStack.of(Material.COMPASS);
+        ItemMeta itemMagnetMeta = itemMagnet.getItemMeta();
+        itemMagnetMeta.itemName(miniMessage.deserialize("<b><#6ee7ff>物品磁铁"));
+        itemMagnetMeta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        itemMagnetMeta.setMaxStackSize(1);
+        ItemMagnetManager.applyState(itemMagnetMeta, false);
+        itemMagnet.setItemMeta(itemMagnetMeta);
+
+        goldenFeast = ItemStack.of(Material.GOLDEN_APPLE);
+        ItemMeta goldenFeastMeta = goldenFeast.getItemMeta();
+        goldenFeastMeta.itemName(miniMessage.deserialize("<b><#ffd166>黄金什锦果"));
+        goldenFeastMeta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        FoodComponent goldenFeastFood = goldenFeastMeta.getFood();
+        goldenFeastFood.setNutrition(12);
+        goldenFeastFood.setSaturation(20.0f);
+        goldenFeastFood.setCanAlwaysEat(true);
+        goldenFeastMeta.setFood(goldenFeastFood);
+        goldenFeastMeta.lore(List.of(
+                miniMessage.deserialize("<!i><#aab8b0>由金胡萝卜、闪烁的西瓜片与金苹果融合而成"),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>回复 <#ffd166>12 <#d8e3dc>点饥饿值与极高饱和度"),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>保留金苹果的全部增益效果，满饥饿时亦可食用")
+        ));
+        goldenFeastMeta.getPersistentDataContainer().set(
+                new NamespacedKey(instance, "golden_feast"),
+                PersistentDataType.BYTE,
+                (byte) 1
+        );
+        goldenFeast.setItemMeta(goldenFeastMeta);
+
         itemsmap.put(1,backpack);
         itemsmap.put(2,healfood);
         itemsmap.put(3,elytraitem);
@@ -299,6 +331,8 @@ public class Mlcitems {
         itemsmap.put(23,blueCore);
         itemsmap.put(24,purpleCore);
         itemsmap.put(25,superHopper);
+        itemsmap.put(26,itemMagnet);
+        itemsmap.put(27,goldenFeast);
     }
 
     private static ItemStack createAttributeCore(String coreId, String displayName, String modelKey,

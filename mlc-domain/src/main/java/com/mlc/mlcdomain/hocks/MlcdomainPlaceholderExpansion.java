@@ -4,6 +4,7 @@ import com.mlc.mlcdomain.dataManager.Databasemanager;
 import com.mlc.mlcdomain.dataManager.DomainData;
 import com.mlc.mlcdomain.dataManager.PlayerData;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
@@ -42,8 +43,8 @@ public class MlcdomainPlaceholderExpansion extends PlaceholderExpansion {
             case "domain_name" -> {
                 DomainData domainData = Databasemanager.getDomainAt(
                         player.getWorld().getName(),
-                        player.getLocation().getChunk().getX(),
-                        player.getLocation().getChunk().getZ());
+                        Location.locToBlock(player.getX()) >> 4,
+                        Location.locToBlock(player.getZ()) >> 4);
                 return domainData != null ? domainData.getDomain() : "";
             }
 
@@ -51,8 +52,8 @@ public class MlcdomainPlaceholderExpansion extends PlaceholderExpansion {
             case "domain_owner" -> {
                 DomainData domainData = Databasemanager.getDomainAt(
                         player.getWorld().getName(),
-                        player.getLocation().getChunk().getX(),
-                        player.getLocation().getChunk().getZ());
+                        Location.locToBlock(player.getX()) >> 4,
+                        Location.locToBlock(player.getZ()) >> 4);
                 return domainData != null ? domainData.getPlayerName() : "";
             }
 

@@ -13,8 +13,8 @@ public final class DomainProtection {
     public static boolean canBreak(Player player, Block block) {
         DomainData domain = Databasemanager.getDomainAt(
                 block.getWorld().getName(),
-                block.getChunk().getX(),
-                block.getChunk().getZ()
+                block.getX() >> 4,
+                block.getZ() >> 4
         );
 
         if (domain == null) {

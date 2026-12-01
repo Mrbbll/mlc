@@ -1,41 +1,123 @@
 package com.mlc.mlc.mlcmain.fish.listener;
 
 import com.mlc.mlc.mlcmain.fish.FishingEffects;
+import com.mlc.mlc.mlcmain.fish.FishingService;
+import org.bukkit.Material;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerFishEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 
-/** 监听原版钓鱼生命周期，效果服务不拦截收竿与掉落。 */
+import java.util.EnumSet;
+import java.util.Set;
+
+/** 监听原版钓鱼生命周期，接管收竿并驱动卡点指针小游戏。 */
 public final class FishingListener implements Listener {
-    private final FishingEffects effects;
 
-    public FishingListener(FishingEffects effects) {
+    private static final Set<Material> VANILLA_FISH_MATERIALS = EnumSet.of(
+            Material.COD,
+            Material.SALMON,
+            Material.TROPICAL_FISH,
+            Material.PUFFERFISH
+    );
+
+    private final FishingEffects effects;
+    private final FishingService service;
+
+    public FishingListener(FishingEffects effects, FishingService service) {
         this.effects = effects;
+        this.service = service;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onFish(PlayerFishEvent event) {
         Player player = event.getPlayer();
+        if (service.isInMinigame(player)) {
+            event.setCancelled(true);
+            return;
+        }
+
         switch (event.getState()) {
             case FISHING -> effects.cast(player, event.getHook());
             case BITE -> effects.bite(player, event.getHook());
-            // Paper 的 LURED 表示鱼正在靠近，FAILED_ATTEMPT 表示错过咬钩；鱼漂仍有效。
             case LURED, FAILED_ATTEMPT -> { }
-            case CAUGHT_FISH, CAUGHT_ENTITY, REEL_IN, IN_GROUND -> effects.remove(player);
+            case CAUGHT_FISH -> {
+                EquipmentSlot rodHand = resolveRodHand(player, event.getHand());
+                if (rodHand == null) {
+                    effects.remove(player);
+                    return;
+                }
+                ItemStack bonusTreasure = null;
+                if (event.getCaught() instanceof Item caughtItem) {
+                    ItemStack caughtStack = caughtItem.getItemStack();
+                    if (!VANILLA_FISH_MATERIALS.contains(caughtStack.getType())) {
+                        bonusTreasure = caughtStack.clone();
+                    }
+                }
+                event.setCancelled(true);
+                service.startMinigame(player, event.getHook(), rodHand, bonusTreasure);
+            }
+            case CAUGHT_ENTITY, REEL_IN, IN_GROUND -> effects.remove(player);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onInteract(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
+        Player player = event.getPlayer();
+        if (!service.isInMinigame(player)) return;
+        event.setCancelled(true);
+        service.handleStrike(player, event.getHand());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onItemHeld(PlayerItemHeldEvent event) {
+        if (service.isInMinigame(event.getPlayer())) {
+            service.cancel(event.getPlayer(), "<#ff8a80>切换手持物品，钓鱼中断");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onSwapHand(PlayerSwapHandItemsEvent event) {
+        if (service.isInMinigame(event.getPlayer())) {
+            event.setCancelled(true);
+            service.cancel(event.getPlayer(), "<#ff8a80>切换副手，钓鱼中断");
         }
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
+        service.cancel(event.getPlayer(), null);
         effects.remove(event.getPlayer());
     }
 
     @EventHandler
     public void onDeath(PlayerDeathEvent event) {
+        service.cancel(event.getEntity(), null);
         effects.remove(event.getEntity());
+    }
+
+    private static EquipmentSlot resolveRodHand(Player player, EquipmentSlot eventHand) {
+        if (eventHand != null && player.getInventory().getItem(eventHand).getType() == Material.FISHING_ROD) {
+            return eventHand;
+        }
+        if (player.getInventory().getItemInMainHand().getType() == Material.FISHING_ROD) {
+            return EquipmentSlot.HAND;
+        }
+        if (player.getInventory().getItemInOffHand().getType() == Material.FISHING_ROD) {
+            return EquipmentSlot.OFF_HAND;
+        }
+        return null;
     }
 }

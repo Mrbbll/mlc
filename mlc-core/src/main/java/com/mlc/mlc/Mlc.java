@@ -1,6 +1,7 @@
 package com.mlc.mlc;
 
 import com.mlc.mlc.combat.EquipmentAttributes;
+import com.mlc.mlc.mlcmain.fish.FishSpecies;
 import com.mlc.mlc.mlcmain.hook.economy.MlcEconomy;
 import com.mlc.mlc.mlcmain.hook.economy.Moneyfilemanager;
 import com.mlc.mlc.mlcmain.hook.xearomap.XaeroMapHook;
@@ -90,6 +91,7 @@ public final class Mlc extends JavaPlugin {
         instance = this;
         buildershop.initConfig();
         BuybackShop.initConfig();
+        FishSpecies.initConfig();
         fileConfiguration = instance.getConfig();
         wordsnum = this.getConfig().getInt("words");
         attackType = new NamespacedKey(this, EquipmentAttributes.ATTACK_TYPE_KEY);
@@ -125,6 +127,7 @@ public final class Mlc extends JavaPlugin {
             Task.task();
             buildershop.reload();
             BuybackShop.reload();
+            FishSpecies.reload();
         } catch (URISyntaxException | NoSuchAlgorithmException | IOException e) {
             throw new RuntimeException(e);
         }

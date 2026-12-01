@@ -1,6 +1,7 @@
 package com.mlc.mlc.mlcmain.menu.listener;
 
 import com.mlc.mlc.mlcmain.lobby.LobbyWorld;
+import com.mlc.mlc.mlcmain.fish.FishMarketMenu;
 import com.mlc.mlc.totalassault.TaText;
 import com.mlc.mlc.mlcmain.menu.Mlcmenu;
 import com.mlc.mlc.mlcmain.menu.BuybackShop;
@@ -136,6 +137,14 @@ public class menuopenlistener implements Listener {
                     if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) {
                         player.closeInventory();
                         player.performCommand("ta");
+                    }
+                });
+                break;
+
+            case Mlcmenu.SLOT_FISH_MARKET:
+                Bukkit.getScheduler().runTask(instance, () -> {
+                    if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) {
+                        FishMarketMenu.open(player);
                     }
                 });
                 break;

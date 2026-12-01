@@ -6,13 +6,19 @@ import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.particle.type.ParticleTypes;
 import com.github.retrooper.packetevents.util.Vector3d;
-import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerParticle;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityPositionSync;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityRelativeMove;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityRelativeMoveAndRotation;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityVelocity;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerParticle;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
 import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -28,9 +34,10 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /** 原版钓鱼的视觉效果：随机假下沉、真实咬钩提示和鱼靠近水花过滤。 */
 public final class FishingEffects {
-    private static final int FAKE_MIN_TICKS = 80;
-    private static final int FAKE_MAX_TICKS = 240;
-    private static final int FAKE_ANIMATION_TICKS = 12;
+    private static final int FAKE_MIN_TICKS = 40;
+    private static final int FAKE_MAX_TICKS = 130;
+    private static final int FAKE_ANIMATION_TICKS = 14;
+    private static final double FAKE_DEPTH = 0.55;
     private static final double WAKE_RADIUS_SQUARED = 100.0;
     private static final Title.Times BITE_TIMES = Title.Times.times(
             Duration.ZERO, Duration.ofMillis(900), Duration.ofMillis(200));
@@ -38,13 +45,41 @@ public final class FishingEffects {
     private final Map<UUID, FloatState> hooks = new HashMap<>();
     // 发包监听器可能运行在网络线程，因此只读取主线程生成的不可变快照。
     private volatile Map<UUID, List<HookPosition>> viewerHooks = Map.of();
+    private volatile Map<UUID, Integer> fakeHookIds = Map.of();
     private final BukkitTask ticker;
-    private final PacketListenerAbstract particleFilter = new PacketListenerAbstract() {
+    private final PacketListenerAbstract packetListener = new PacketListenerAbstract() {
         @Override
         public void onPacketSend(PacketSendEvent event) {
-            if (event.getPacketType() != PacketType.Play.Server.PARTICLE) return;
             Player viewer = event.getPlayer();
             if (viewer == null) return;
+            var packetType = event.getPacketType();
+            if (packetType == PacketType.Play.Server.PARTICLE) {
+                handleParticleFilter(event, viewer);
+                return;
+            }
+            Integer suppressedEntityId = fakeHookIds.get(viewer.getUniqueId());
+            if (suppressedEntityId == null) return;
+
+            int entityId;
+            if (packetType == PacketType.Play.Server.ENTITY_POSITION_SYNC) {
+                entityId = new WrapperPlayServerEntityPositionSync(event).getId();
+            } else if (packetType == PacketType.Play.Server.ENTITY_TELEPORT) {
+                entityId = new WrapperPlayServerEntityTeleport(event).getEntityId();
+            } else if (packetType == PacketType.Play.Server.ENTITY_RELATIVE_MOVE) {
+                entityId = new WrapperPlayServerEntityRelativeMove(event).getEntityId();
+            } else if (packetType == PacketType.Play.Server.ENTITY_RELATIVE_MOVE_AND_ROTATION) {
+                entityId = new WrapperPlayServerEntityRelativeMoveAndRotation(event).getEntityId();
+            } else if (packetType == PacketType.Play.Server.ENTITY_VELOCITY) {
+                entityId = new WrapperPlayServerEntityVelocity(event).getEntityId();
+            } else {
+                return;
+            }
+            if (entityId == suppressedEntityId) {
+                event.setCancelled(true);
+            }
+        }
+
+        private void handleParticleFilter(PacketSendEvent event, Player viewer) {
             List<HookPosition> positions = viewerHooks.get(viewer.getUniqueId());
             if (positions == null) return;
             WrapperPlayServerParticle packet = new WrapperPlayServerParticle(event);
@@ -69,7 +104,7 @@ public final class FishingEffects {
     };
 
     public FishingEffects(JavaPlugin plugin) {
-        PacketEvents.getAPI().getEventManager().registerListener(particleFilter);
+        PacketEvents.getAPI().getEventManager().registerListener(packetListener);
         ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
@@ -85,9 +120,8 @@ public final class FishingEffects {
         if (state != null && state.hook.getUniqueId().equals(hook.getUniqueId())) {
             // 原版咬钩窗口为 20～40 tick，避免在这段时间叠加假的下沉。
             if (state.fakeTicks > 0) {
-                // 真咬钩期间立即恢复客户端的位置，避免假动画覆盖真实鱼漂。
-                sendVisualPosition(state, 0);
                 state.fakeTicks = 0;
+                resetVisualPosition(state);
             }
             state.delay = 60 + nextDelay();
         }
@@ -95,15 +129,34 @@ public final class FishingEffects {
                 Component.text("右键收竿", NamedTextColor.YELLOW), BITE_TIMES));
     }
 
+    /** 进入小游戏时暂停假下沉并复位鱼漂、清除咬钩标题。 */
+    public void pause(Player player) {
+        FloatState state = hooks.get(player.getUniqueId());
+        if (state != null) {
+            state.paused = true;
+            if (state.fakeTicks > 0) {
+                state.fakeTicks = 0;
+                resetVisualPosition(state);
+            }
+        }
+        player.clearTitle();
+        syncFakeHookSnapshot();
+    }
+
     public void remove(Player player) {
-        hooks.remove(player.getUniqueId());
+        FloatState removed = hooks.remove(player.getUniqueId());
+        if (removed != null && removed.fakeTicks > 0 && removed.hook.isValid()) {
+            resetVisualPosition(removed);
+        }
+        syncFakeHookSnapshot();
     }
 
     public void shutdown() {
         ticker.cancel();
-        PacketEvents.getAPI().getEventManager().unregisterListener(particleFilter);
+        PacketEvents.getAPI().getEventManager().unregisterListener(packetListener);
         hooks.clear();
         viewerHooks = Map.of();
+        fakeHookIds = Map.of();
     }
 
     private void tick() {
@@ -114,14 +167,25 @@ public final class FishingEffects {
             Location location = hook.getLocation();
             worlds.computeIfAbsent(location.getWorld().getUID(), ignored -> new ArrayList<>())
                     .add(new HookPosition(location.getX(), location.getY(), location.getZ()));
+            if (state.paused) return false;
+
             if (state.fakeTicks > 0) {
-                // 仅向钓鱼者发送位置包，服务端鱼漂、咬钩计时和战利品保持原样。
                 int elapsed = FAKE_ANIMATION_TICKS - state.fakeTicks + 1;
-                sendVisualPosition(state, fakeOffset(elapsed));
+                double offset = fakeOffset(elapsed);
+                double prevOffset = elapsed == 1 ? 0.0 : fakeOffset(elapsed - 1);
+                sendVisualMotion(state, offset, offset - prevOffset);
                 state.fakeTicks--;
-            } else if (hook.isInWater() && --state.delay <= 0) {
+                if (state.fakeTicks == 0) {
+                    resetVisualPosition(state);
+                }
+            } else if (hook.getState() == FishHook.HookState.BOBBING && --state.delay <= 0) {
                 state.fakeTicks = FAKE_ANIMATION_TICKS;
                 state.delay = nextDelay();
+                // 首帧立刻同步到当前tick，避免延迟感
+                double firstOffset = fakeOffset(1);
+                sendVisualMotion(state, firstOffset, -0.35);
+                playFakeEffects(state, location);
+                state.fakeTicks--;
             }
             return false;
         });
@@ -131,20 +195,63 @@ public final class FishingEffects {
             if (positions != null) snapshot.put(viewer.getUniqueId(), List.copyOf(positions));
         }
         viewerHooks = Map.copyOf(snapshot);
+        syncFakeHookSnapshot();
     }
 
-    /** 给客户端发送临时位置；不修改服务端实体位置或速度。 */
-    private static void sendVisualPosition(FloatState state, double yOffset) {
+    private void syncFakeHookSnapshot() {
+        if (hooks.isEmpty()) {
+            if (!fakeHookIds.isEmpty()) fakeHookIds = Map.of();
+            return;
+        }
+        Map<UUID, Integer> active = null;
+        for (var entry : hooks.entrySet()) {
+            FloatState state = entry.getValue();
+            if (state.fakeTicks > 0 && state.hook.isValid()) {
+                if (active == null) active = new HashMap<>();
+                active.put(entry.getKey(), state.hook.getEntityId());
+            }
+        }
+        fakeHookIds = active == null ? Map.of() : Map.copyOf(active);
+    }
+
+    private static void playFakeEffects(FloatState state, Location location) {
+        state.player.spawnParticle(Particle.SPLASH, location.getX(), location.getY() + 0.08, location.getZ(),
+                8, 0.18, 0.05, 0.18, 0.04);
+        state.player.spawnParticle(Particle.BUBBLE, location.getX(), location.getY() - 0.1, location.getZ(),
+                4, 0.12, 0.05, 0.12, 0.02);
+        state.player.playSound(location, Sound.ENTITY_FISHING_BOBBER_SPLASH, 0.35f, 1.25f);
+    }
+
+    /** 给客户端发送临时位置与下沉速度；不触发自身监听器。 */
+    private static void sendVisualMotion(FloatState state, double yOffset, double yVelocity) {
         Location location = state.hook.getLocation();
-        PacketEvents.getAPI().getPlayerManager().sendPacket(state.player,
-                new WrapperPlayServerEntityTeleport(state.hook.getEntityId(),
+        int entityId = state.hook.getEntityId();
+        var pm = PacketEvents.getAPI().getPlayerManager();
+        pm.sendPacketSilently(state.player,
+                new WrapperPlayServerEntityTeleport(entityId,
                         new Vector3d(location.getX(), location.getY() + yOffset, location.getZ()),
+                        location.getYaw(), location.getPitch(), false));
+        pm.sendPacketSilently(state.player,
+                new WrapperPlayServerEntityVelocity(entityId, new Vector3d(0.0, yVelocity, 0.0)));
+    }
+
+    /** 恢复客户端鱼漂真实坐标与零速度。 */
+    private static void resetVisualPosition(FloatState state) {
+        if (!state.player.isOnline() || !state.hook.isValid()) return;
+        Location location = state.hook.getLocation();
+        int entityId = state.hook.getEntityId();
+        var pm = PacketEvents.getAPI().getPlayerManager();
+        pm.sendPacketSilently(state.player,
+                new WrapperPlayServerEntityTeleport(entityId,
+                        new Vector3d(location.getX(), location.getY(), location.getZ()),
                         location.getYaw(), location.getPitch(), state.hook.isOnGround()));
+        pm.sendPacketSilently(state.player,
+                new WrapperPlayServerEntityVelocity(entityId, new Vector3d(0.0, 0.0, 0.0)));
     }
 
     /** 下沉后上浮，最后一帧回到服务端的真实位置。 */
     static double fakeOffset(int elapsed) {
-        return -0.35 * Math.sin(Math.PI * elapsed / FAKE_ANIMATION_TICKS);
+        return -FAKE_DEPTH * Math.sin(Math.PI * elapsed / FAKE_ANIMATION_TICKS);
     }
 
     /** 识别原版鱼靠近阶段的三种粒子，避免误过滤咬钩时的水花。 */
@@ -165,6 +272,7 @@ public final class FishingEffects {
         private final FishHook hook;
         private int delay;
         private int fakeTicks;
+        private boolean paused;
 
         private FloatState(Player player, FishHook hook, int delay) {
             this.player = player;

@@ -1,0 +1,336 @@
+# =========================================================
+# MLC 钓鱼价格与鱼种配置
+# 修改后执行 /mlcreload 即可热生效
+# =========================================================
+
+pricing:
+  # 今日高价收购榜倍率（例如 1.6 表示 1.6 倍收购价）
+  featured-multiplier: 1.6
+  # 每日高价收购榜鱼种数量
+  featured-count: 3
+  # 体长浮动对售价的倍率区间（最小体长 -> 最大体长）
+  size-min-multiplier: 0.75
+  size-max-multiplier: 1.50
+  # 全暴击（全部卡中金色中心格）额外售价加成（0.25 表示 +25%）
+  crit-max-bonus: 0.25
+
+# 鱼种配置：
+# - 内置鱼种（与 FishType 枚举同 id）可只修改需要覆盖的字段（如 base-price），也可加 enabled: false 禁用
+# - 也可以直接按相同格式新增自定义鱼种
+# - rarity 可选: COMMON, UNCOMMON, RARE, EPIC, LEGENDARY
+# - habitat 可选: ANY, RIVER, OCEAN, WARM_OCEAN, SWAMP, JUNGLE, COLD, CAVE
+# - time 可选: ANY, DAY, NIGHT
+# - weather 可选: ANY, RAIN, THUNDER
+# - item-model（可选）: 预留自定义资源包模型，如 "mlc:fish/river_carp"
+species:
+  river_carp:
+    name: 青背草鲤
+    material: COD
+    rarity: COMMON
+    min-cm: 22.0
+    max-cm: 55.0
+    base-price: 8.0
+    habitat: ANY
+    time: ANY
+    weather: ANY
+    flavor: 最常见也最肥厚的淡水鱼，在各大水域都能轻松咬钩。
+
+  silver_dace:
+    name: 银鳞雅罗鱼
+    material: COD
+    rarity: COMMON
+    min-cm: 14.0
+    max-cm: 34.0
+    base-price: 7.5
+    habitat: ANY
+    time: DAY
+    weather: ANY
+    flavor: 阳光穿透水面时喜欢成群游弋，鳞片折射出碎银光泽。
+
+  golden_loach:
+    name: 金纹泥鳅
+    material: SALMON
+    rarity: UNCOMMON
+    min-cm: 18.0
+    max-cm: 42.0
+    base-price: 14.0
+    habitat: ANY
+    time: NIGHT
+    weather: ANY
+    flavor: 只在夜色降临后悄然贴近浅滩觅食，肉质细嫩。
+
+  rain_perch:
+    name: 雨歌鲈鱼
+    material: SALMON
+    rarity: RARE
+    min-cm: 30.0
+    max-cm: 72.0
+    base-price: 24.0
+    habitat: ANY
+    time: ANY
+    weather: RAIN
+    flavor: 每逢细雨叩击水面便会异常活跃，力量感十足。
+
+  storm_eel:
+    name: 逐雷电鳗
+    material: TROPICAL_FISH
+    rarity: EPIC
+    min-cm: 65.0
+    max-cm: 135.0
+    base-price: 48.0
+    habitat: ANY
+    time: ANY
+    weather: THUNDER
+    flavor: 游动时身侧带起静电微光，只会在雷暴天气追逐鱼饵。
+
+  brook_trout:
+    name: 山涧溪鳟
+    material: SALMON
+    rarity: COMMON
+    min-cm: 20.0
+    max-cm: 48.0
+    base-price: 9.5
+    habitat: RIVER
+    time: ANY
+    weather: ANY
+    flavor: 沿着清澈湍急的河道逆流而上，背脊带有淡雅斑点。
+
+  jade_crucian:
+    name: 翠玉鲫鱼
+    material: COD
+    rarity: UNCOMMON
+    min-cm: 18.0
+    max-cm: 40.0
+    base-price: 15.0
+    habitat: RIVER
+    time: DAY
+    weather: ANY
+    flavor: 通体泛着微绿玉色，是老练垂钓者偏爱的河鲜。
+
+  moon_salmon:
+    name: 月影鲑鱼
+    material: SALMON
+    rarity: RARE
+    min-cm: 42.0
+    max-cm: 95.0
+    base-price: 28.0
+    habitat: RIVER
+    time: NIGHT
+    weather: ANY
+    flavor: 银蓝色的身躯只在月光照进河面时显现。
+
+  dragon_sturgeon:
+    name: 古河皇鲟
+    material: SALMON
+    rarity: LEGENDARY
+    min-cm: 140.0
+    max-cm: 260.0
+    base-price: 120.0
+    habitat: RIVER
+    time: ANY
+    weather: ANY
+    flavor: 传闻栖息在大河深潭的活化石，咬钩时仿佛拉住沉锚。
+
+  sea_mackerel:
+    name: 海风鲭鱼
+    material: COD
+    rarity: COMMON
+    min-cm: 24.0
+    max-cm: 52.0
+    base-price: 9.0
+    habitat: OCEAN
+    time: ANY
+    weather: ANY
+    flavor: 流线型的高速远洋鱼类，在浪涛中成列游行。
+
+  azure_tuna:
+    name: 碧海金枪鱼
+    material: SALMON
+    rarity: UNCOMMON
+    min-cm: 70.0
+    max-cm: 150.0
+    base-price: 18.0
+    habitat: OCEAN
+    time: DAY
+    weather: ANY
+    flavor: 体力充沛的远洋猎手，拉线时拉力格外沉稳。
+
+  starry_puffer:
+    name: 星斑刺豚
+    material: PUFFERFISH
+    rarity: RARE
+    min-cm: 20.0
+    max-cm: 45.0
+    base-price: 26.0
+    habitat: OCEAN
+    time: NIGHT
+    weather: ANY
+    flavor: 受惊时会鼓成圆球，夜间腹部的斑点会发出微弱荧光。
+
+  abyss_lantern:
+    name: 深海灯笼鱼
+    material: PUFFERFISH
+    rarity: EPIC
+    min-cm: 32.0
+    max-cm: 68.0
+    base-price: 52.0
+    habitat: OCEAN
+    time: NIGHT
+    weather: ANY
+    flavor: 额前悬着幽蓝光囊，只在深夜游上中层海域。
+
+  ocean_oarfish:
+    name: 沧溟皇带鱼
+    material: SALMON
+    rarity: LEGENDARY
+    min-cm: 220.0
+    max-cm: 420.0
+    base-price: 145.0
+    habitat: OCEAN
+    time: ANY
+    weather: ANY
+    flavor: 修长如银带的深海巨兽，传说中只有在海风低吟时才现身。
+
+  coral_clown:
+    name: 珊瑚小丑鱼
+    material: TROPICAL_FISH
+    rarity: COMMON
+    min-cm: 8.0
+    max-cm: 18.0
+    base-price: 10.5
+    habitat: WARM_OCEAN
+    time: ANY
+    weather: ANY
+    flavor: 橙白相间的小巧鱼儿，常在暖海珊瑚礁间穿梭。
+
+  sunburst_angelfish:
+    name: 日耀神仙鱼
+    material: TROPICAL_FISH
+    rarity: UNCOMMON
+    min-cm: 14.0
+    max-cm: 30.0
+    base-price: 17.0
+    habitat: WARM_OCEAN
+    time: DAY
+    weather: ANY
+    flavor: 舒展的鱼鳍宛如金色日冕，是珊瑚海最耀眼的风景。
+
+  prism_butterfly:
+    name: 虹彩蝶鱼
+    material: TROPICAL_FISH
+    rarity: RARE
+    min-cm: 16.0
+    max-cm: 36.0
+    base-price: 30.0
+    habitat: WARM_OCEAN
+    time: ANY
+    weather: ANY
+    flavor: 鳞片随着角度变化出七彩流光，深受收藏家喜爱。
+
+  phoenix_lionfish:
+    name: 炎鳍蓑鲉
+    material: PUFFERFISH
+    rarity: EPIC
+    min-cm: 25.0
+    max-cm: 52.0
+    base-price: 56.0
+    habitat: WARM_OCEAN
+    time: DAY
+    weather: ANY
+    flavor: 宛如火焰般展开的背鳍带着骄傲锋芒，极为少见。
+
+  mud_catfish:
+    name: 沼泽泥鲶
+    material: COD
+    rarity: COMMON
+    min-cm: 35.0
+    max-cm: 85.0
+    base-price: 10.0
+    habitat: SWAMP
+    time: ANY
+    weather: ANY
+    flavor: 长着长须潜伏在腐叶淤泥底，几乎不挑食。
+
+  willow_gar:
+    name: 幽苇雀鳝
+    material: SALMON
+    rarity: RARE
+    min-cm: 60.0
+    max-cm: 130.0
+    base-price: 29.0
+    habitat: SWAMP
+    time: NIGHT
+    weather: ANY
+    flavor: 修长的吻部布满利齿，在睡莲阴影下静候猎物。
+
+  emerald_piranha:
+    name: 翡翠食人鲳
+    material: TROPICAL_FISH
+    rarity: UNCOMMON
+    min-cm: 18.0
+    max-cm: 38.0
+    base-price: 16.5
+    habitat: JUNGLE
+    time: ANY
+    weather: ANY
+    flavor: 丛林水系中脾气最暴躁的掠食鱼，咬钩极其果断。
+
+  rainforest_arowana:
+    name: 赤金龙鱼
+    material: TROPICAL_FISH
+    rarity: EPIC
+    min-cm: 55.0
+    max-cm: 110.0
+    base-price: 58.0
+    habitat: JUNGLE
+    time: ANY
+    weather: ANY
+    flavor: 通体泛着赤金鳞甲的雨林王者，跃出水面时宛如流星。
+
+  frost_cod:
+    name: 霜鳞雪鳕
+    material: COD
+    rarity: COMMON
+    min-cm: 28.0
+    max-cm: 65.0
+    base-price: 11.0
+    habitat: COLD
+    time: ANY
+    weather: ANY
+    flavor: 在冰冷浮冰下依旧保持饱满油脂的寒带鳕鱼。
+
+  glacier_char:
+    name: 冰川红点鲑
+    material: SALMON
+    rarity: RARE
+    min-cm: 38.0
+    max-cm: 82.0
+    base-price: 32.0
+    habitat: COLD
+    time: ANY
+    weather: ANY
+    flavor: 冰川融水孕育出的冷水名鱼，体侧缀着霜红星点。
+
+  blind_cavefish:
+    name: 苍白洞鱼
+    material: COD
+    rarity: UNCOMMON
+    min-cm: 12.0
+    max-cm: 28.0
+    base-price: 19.0
+    habitat: CAVE
+    time: ANY
+    weather: ANY
+    flavor: 长期居于黑暗地底而退化了双眼，仅凭水流感知世界。
+
+  crystal_axolotl_koi:
+    name: 晶脉灵锦鲤
+    material: TROPICAL_FISH
+    rarity: LEGENDARY
+    min-cm: 48.0
+    max-cm: 96.0
+    base-price: 150.0
+    habitat: CAVE
+    time: ANY
+    weather: ANY
+    flavor: 在繁茂溶洞暗河中吸纳矿脉灵气诞生的奇幻锦鲤。

@@ -47,8 +47,7 @@ public class Databasemanager {
         List<DomainData> allDomains = getDomainDataList();
         if (allDomains != null) {
             for (DomainData domain : allDomains) {
-                String key = domain.getWorld() + "_" + domain.getX() + "_" + domain.getZ();
-                Domaincache.addCache(key, domain);
+                Domaincache.put(domain.getWorld(), domain.getX(), domain.getZ(), domain);
             }
             instance.getLogger().info("✓ 领地缓存预热完成: " + Domaincache.size() + " 个领地区块");
         }
@@ -345,7 +344,7 @@ public class Databasemanager {
                 DomainData domainData = new DomainData(
                         generatedId, domainName, playerUuid, playerName,
                         world, x, z, level, new Timestamp(System.currentTimeMillis()));
-                Domaincache.addCache(world + "_" + x + "_" + z, domainData);
+                Domaincache.put(world, x, z, domainData);
 
                 // 更新地图上的领地标记
                 Bluemapapi.createDomainMarker(domainName, playerName, Bukkit.getWorld(world), x, z, level);
@@ -365,7 +364,14 @@ public class Databasemanager {
      * 获取指定位置的领地（仅走缓存，启动时已全量加载）。
      */
     public static DomainData getDomainAt(String world, int x, int z) {
-        return Domaincache.getCache(world + "_" + x + "_" + z);
+        return Domaincache.get(world, x, z);
+    }
+
+    /**
+     * 快速检查指定区块是否为高等级保护领地（level >= 3）。
+     */
+    public static boolean isProtectedChunk(String world, int x, int z) {
+        return Domaincache.isProtected(world, x, z);
     }
 
     /**
@@ -430,7 +436,7 @@ public class Databasemanager {
                 // 更新玩家领地数量
                 updatePlayerChunkCount(playerUuid, -1);
                 // 清除缓存
-                Domaincache.removeCache(world + "_" + x + "_" + z);
+                Domaincache.remove(world, x, z);
                 return true;
             }
 
@@ -453,7 +459,7 @@ public class Databasemanager {
 
             // 更新缓存
             domain.setDomain(newName);
-            Domaincache.updateCache(domain.getWorld() + "_" + domain.getX() + "_" + domain.getZ(), domain);
+            Domaincache.put(domain.getWorld(), domain.getX(), domain.getZ(), domain);
 
             // 更新地图上的领地标记
             Bluemapapi.updateDomainMarker(newName, domain.getPlayerName(), Bukkit.getWorld(domain.getWorld()), domain.getX(), domain.getZ(), domain.getLevel());
@@ -477,7 +483,7 @@ public class Databasemanager {
 
             // 更新缓存
             domain.setLevel(newLevel);
-            Domaincache.updateCache(domain.getWorld() + "_" + domain.getX() + "_" + domain.getZ(), domain);
+            Domaincache.put(domain.getWorld(), domain.getX(), domain.getZ(), domain);
             // 更新地图上的领地标记
             Bluemapapi.updateDomainMarker(domain.getDomain(), domain.getPlayerName(), Bukkit.getWorld(domain.getWorld()), domain.getX(), domain.getZ(), newLevel);
 
@@ -503,7 +509,7 @@ public class Databasemanager {
             // 更新缓存
             domain.setDomain(newName);
             domain.setLevel(newLevel);
-            Domaincache.updateCache(domain.getWorld() + "_" + domain.getX() + "_" + domain.getZ(), domain);
+            Domaincache.put(domain.getWorld(), domain.getX(), domain.getZ(), domain);
             return pstmt.executeUpdate() > 0;
 
         } catch (SQLException e) {

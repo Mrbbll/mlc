@@ -1,6 +1,6 @@
 /**
  * 文件说明：通过 PacketEvents 向客户端发送临时 TextDisplay 浮字。
- * 浮字从不加入 Bukkit 世界；生成、缩放和销毁都只发送给本次命中的可见玩家。
+ * 浮字从不加入 Bukkit 世界；生成、缩放和销毁由服务统一调度，并只发送给可见玩家。
  */
 package com.mlc.mlc.mlcmain.damageindicator;
 
@@ -16,10 +16,8 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEn
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
 import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitScheduler;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -44,48 +42,77 @@ final class DamageHologram {
     private static final int BACKGROUND_COLOR = 25;
     private static final int TEXT_FLAGS_INDEX = 27;
 
-    private final JavaPlugin plugin;
     private final DamageIndicatorConfig config;
-    private final Location location;
+    private final double x;
+    private final double y;
+    private final double z;
     private final Component text;
-    private final boolean critical;
     private final Collection<? extends Player> viewers;
     private final int entityId;
     private final UUID entityUuid = UUID.randomUUID();
+    private final float popScale;
+    private final float settleScale;
+    private final float bounceHeight;
+    private final float settleHeight;
+    private long spawnTick;
+    private byte stage;
     private boolean destroyed;
 
-    DamageHologram(JavaPlugin plugin, DamageIndicatorConfig config, Location location, Component text,
-                  boolean critical, Collection<? extends Player> viewers) {
-        this.plugin = plugin;
+    DamageHologram(DamageIndicatorConfig config, World world, double x, double y, double z,
+                   Component text, boolean critical, Collection<? extends Player> viewers) {
         this.config = config;
-        this.location = location;
+        this.x = x;
+        this.y = y;
+        this.z = z;
         this.text = text;
-        this.critical = critical;
         this.viewers = viewers;
-        this.entityId = SpigotReflectionUtil.generateEntityId(location.getWorld());
+        this.entityId = SpigotReflectionUtil.generateEntityId(world);
+        this.popScale = critical ? config.criticalPopScale() : config.popScale();
+        this.settleScale = critical ? config.criticalSettleScale() : config.settleScale();
+        this.bounceHeight = critical ? config.criticalBounceHeight() : 0.0f;
+        this.settleHeight = this.bounceHeight * 0.35f;
     }
 
-    void start(Runnable expire) {
+    void spawn(long currentTick) {
+        this.spawnTick = currentTick;
         sendToViewers(new WrapperPlayServerSpawnEntity(
                 entityId,
                 Optional.of(entityUuid),
                 EntityTypes.TEXT_DISPLAY,
-                new Vector3d(location.getX(), location.getY(), location.getZ()),
+                new Vector3d(x, y, z),
                 0.0f, 0.0f, 0.0f, 0,
                 Optional.of(Vector3d.zero())
         ));
         sendToViewers(new WrapperPlayServerEntityMetadata(entityId, initialMetadata()));
+        if (config.popDelay() == 0L) {
+            sendTransform(popScale, bounceHeight, 4);
+            stage = 1;
+        }
+    }
 
-        float popScale = critical ? config.criticalPopScale() : config.popScale();
-        float settleScale = critical ? config.criticalSettleScale() : config.settleScale();
-        float bounceHeight = critical ? config.criticalBounceHeight() : 0.0f;
-        float settleHeight = bounceHeight * 0.35f;
-
-        BukkitScheduler scheduler = plugin.getServer().getScheduler();
-        scheduler.runTaskLater(plugin, () -> sendTransform(popScale, bounceHeight, 4), config.popDelay());
-        scheduler.runTaskLater(plugin, () -> sendTransform(settleScale, settleHeight, 1), config.settleDelay());
-        scheduler.runTaskLater(plugin, () -> sendTransform(SHRINK_SCALE, settleHeight, 3), config.shrinkDelay());
-        scheduler.runTaskLater(plugin, expire, config.removeDelay());
+    /** 推进浮字动画状态；返回 true 表示浮字已完成生命周期并已销毁。 */
+    boolean tick(long currentTick) {
+        if (destroyed) {
+            return true;
+        }
+        long elapsed = currentTick - spawnTick;
+        if (elapsed >= config.removeDelay()) {
+            destroy();
+            return true;
+        }
+        if (stage < 1 && elapsed >= config.popDelay()) {
+            sendTransform(popScale, bounceHeight, 4);
+            stage = 1;
+        }
+        if (stage < 2 && elapsed >= config.settleDelay()) {
+            sendTransform(settleScale, settleHeight, 1);
+            stage = 2;
+        }
+        if (stage < 3 && elapsed >= config.shrinkDelay()) {
+            sendTransform(SHRINK_SCALE, settleHeight, 3);
+            stage = 3;
+        }
+        return false;
     }
 
     private List<EntityData<?>> initialMetadata() {
@@ -115,6 +142,7 @@ final class DamageHologram {
     }
 
     void destroy() {
+        if (destroyed) return;
         destroyed = true;
         sendToViewers(new WrapperPlayServerDestroyEntities(entityId));
     }

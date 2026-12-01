@@ -8,9 +8,12 @@ import com.mlc.mlc.mlcmain.chat.listener.Chatlistener;
 import com.mlc.mlc.mlcmain.damageindicator.DamageIndicatorService;
 import com.mlc.mlc.mlcmain.enchantments.listener.Villanplus;
 import com.mlc.mlc.mlcmain.fastxporb.xporb;
+import com.mlc.mlc.mlcmain.fish.FishMarketMenu;
 import com.mlc.mlc.mlcmain.fish.FishingEffects;
+import com.mlc.mlc.mlcmain.fish.FishingService;
 import com.mlc.mlc.mlcmain.fish.listener.FishingListener;
 import com.mlc.mlc.mlcmain.items.itemfunc.create.crates.listener.Opencreates;
+import com.mlc.mlc.mlcmain.items.itemfunc.magnet.ItemMagnetManager;
 import com.mlc.mlc.mlcmain.items.itemfunc.superhopper.SuperHopperManager;
 import com.mlc.mlc.mlcmain.dialog.Listener.ServerJoinListener;
 import com.mlc.mlc.mlcmain.dropmoney.DropmoneyListener;
@@ -71,7 +74,9 @@ import static org.bukkit.Bukkit.getServer;
 public class Task {
     private static DamageIndicatorService damageIndicator;
     private static FishingEffects fishingEffects;
+    private static FishingService fishingService;
     private static SuperHopperManager superHopperManager;
+    private static ItemMagnetManager itemMagnetManager;
 
     public static DamageIndicatorService damageIndicator() {
         return damageIndicator;
@@ -82,6 +87,10 @@ public class Task {
     }
 
     public static void shutdown() {
+        if (fishingService != null) {
+            fishingService.shutdown();
+            fishingService = null;
+        }
         if (fishingEffects != null) {
             fishingEffects.shutdown();
             fishingEffects = null;
@@ -93,6 +102,10 @@ public class Task {
         if (superHopperManager != null) {
             superHopperManager.shutdown();
             superHopperManager = null;
+        }
+        if (itemMagnetManager != null) {
+            itemMagnetManager.shutdown();
+            itemMagnetManager = null;
         }
     }
 
@@ -110,7 +123,9 @@ public class Task {
         damageIndicator = new DamageIndicatorService(instance);
         getServer().getPluginManager().registerEvents(damageIndicator, instance);
         fishingEffects = new FishingEffects(instance);
-        getServer().getPluginManager().registerEvents(new FishingListener(fishingEffects), instance);
+        fishingService = new FishingService(instance, fishingEffects);
+        getServer().getPluginManager().registerEvents(new FishingListener(fishingEffects, fishingService), instance);
+        getServer().getPluginManager().registerEvents(new FishMarketMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new MobMove(instance), instance);
         Bukkit.getPluginManager().registerEvents(new Backpacklistener(),instance);
         Bukkit.getPluginManager().registerEvents(new BackpackDyeListener(), instance);
@@ -200,9 +215,14 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(superHopperManager.menu(), instance);
         superHopperManager.init();
 
+        itemMagnetManager = new ItemMagnetManager();
+        Bukkit.getPluginManager().registerEvents(itemMagnetManager, instance);
+        itemMagnetManager.init();
+
         //注册物品配方
         Backpack.backpackrecipe();
         Healfood.healfoodrecipe();
+        GoldenFeast.goldenFeastRecipe();
         Elytra.elytrarecipe();
         Balloon.ballonrecipe();
         SuperHopper.superHopperRecipe();
