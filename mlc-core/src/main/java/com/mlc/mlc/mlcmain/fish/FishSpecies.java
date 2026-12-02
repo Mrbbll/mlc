@@ -10,6 +10,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -183,18 +184,31 @@ public record FishSpecies(
         byId = Collections.unmodifiableMap(map);
     }
 
+    private static final String RESOURCE_PATH = "fish/fish.yml";
+
     public static void initConfig() {
         if (Mlc.instance == null) return;
-        File file = new File(Mlc.instance.getDataFolder(), "fish.yml");
+        File file = new File(Mlc.instance.getDataFolder(), RESOURCE_PATH);
         if (!file.exists()) {
-            Mlc.instance.saveResource("fish.yml", false);
+            if (file.getParentFile() != null) {
+                file.getParentFile().mkdirs();
+            }
+            File legacy = new File(Mlc.instance.getDataFolder(), "fish.yml");
+            if (legacy.exists()) {
+                try {
+                    Files.copy(legacy.toPath(), file.toPath());
+                    return;
+                } catch (IOException ignored) {
+                }
+            }
+            Mlc.instance.saveResource(RESOURCE_PATH, false);
         }
     }
 
     public static boolean reload() {
         if (Mlc.instance == null) return false;
         initConfig();
-        File file = new File(Mlc.instance.getDataFolder(), "fish.yml");
+        File file = new File(Mlc.instance.getDataFolder(), RESOURCE_PATH);
         YamlConfiguration config = new YamlConfiguration();
         try {
             config.load(file);
@@ -235,7 +249,7 @@ public record FishSpecies(
             byId = Collections.unmodifiableMap(parsedMap);
             return true;
         } catch (IOException | InvalidConfigurationException | IllegalArgumentException e) {
-            Mlc.instance.getLogger().severe("无法加载 fish.yml，保留原有钓鱼配置: " + e.getMessage());
+            Mlc.instance.getLogger().severe("无法加载 fish/fish.yml，保留原有钓鱼配置: " + e.getMessage());
             return false;
         }
     }
@@ -381,24 +395,36 @@ public record FishSpecies(
     }
 
     public static FishSpecies rollSpecies(Location hookLoc, int luckOfTheSea) {
+        return rollSpecies(hookLoc, luckOfTheSea, null);
+    }
+
+    public static FishSpecies rollSpecies(Location hookLoc, int luckOfTheSea, FishBait bait) {
         List<FishSpecies> speciesPool = loadedSpecies;
         World world = hookLoc.getWorld();
         Habitat habitat = detectHabitat(hookLoc);
         boolean isNight = world != null && world.getTime() >= 13000L && world.getTime() <= 23000L;
         boolean hasStorm = world != null && world.hasStorm();
         boolean isThundering = world != null && world.isThundering();
+        boolean ignoreTimeWeather = bait == FishBait.WEATHER;
+        int effectiveLuck = luckOfTheSea + switch (bait) {
+            case RARE -> 3;
+            case TREASURE -> 1;
+            case null, default -> 0;
+        };
 
         List<FishSpecies> candidates = new ArrayList<>();
         double totalWeight = 0.0;
 
         for (FishSpecies species : speciesPool) {
             if (species.habitat != Habitat.ANY && species.habitat != habitat) continue;
-            if (species.time == TimeCondition.DAY && isNight) continue;
-            if (species.time == TimeCondition.NIGHT && !isNight) continue;
-            if (species.weather == WeatherCondition.RAIN && !hasStorm) continue;
-            if (species.weather == WeatherCondition.THUNDER && !isThundering) continue;
+            if (!ignoreTimeWeather) {
+                if (species.time == TimeCondition.DAY && isNight) continue;
+                if (species.time == TimeCondition.NIGHT && !isNight) continue;
+                if (species.weather == WeatherCondition.RAIN && !hasStorm) continue;
+                if (species.weather == WeatherCondition.THUNDER && !isThundering) continue;
+            }
 
-            double weight = weightFor(species, habitat, luckOfTheSea);
+            double weight = weightFor(species, habitat, effectiveLuck);
             candidates.add(species);
             totalWeight += weight;
         }
@@ -410,7 +436,7 @@ public record FishSpecies(
         double roll = ThreadLocalRandom.current().nextDouble(totalWeight);
         double cursor = 0.0;
         for (FishSpecies species : candidates) {
-            cursor += weightFor(species, habitat, luckOfTheSea);
+            cursor += weightFor(species, habitat, effectiveLuck);
             if (roll <= cursor) {
                 return species;
             }

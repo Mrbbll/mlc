@@ -190,10 +190,10 @@ public class Mlcmenu {
 
         menuinv.setItem(SLOT_FISH_MARKET, createMenuItem(
                 Material.TROPICAL_FISH,
-                "<!i><#6ee7ff>渔市收购",
+                "<!i><#6ee7ff>渔市中心",
                 null,
-                "<!i><#aaaaaa>出售钓到的鱼获，查看今日高价鱼榜",
-                "<!i><#ffff55>» 点击打开渔市收购"));
+                "<!i><#aaaaaa>出售鱼获、查看钓鱼图鉴与全服纪录、购买鱼饵",
+                "<!i><#ffff55>» 点击打开渔市中心"));
     }
 
     /**

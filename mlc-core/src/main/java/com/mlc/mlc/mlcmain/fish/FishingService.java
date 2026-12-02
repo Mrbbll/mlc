@@ -39,11 +39,13 @@ public final class FishingService {
     private static final double MAX_HOOK_DISTANCE_SQ = 36.0 * 36.0;
 
     private final FishingEffects effects;
+    private final FishDatabase database;
     private final Map<UUID, MinigameSession> sessions = new HashMap<>();
     private final BukkitTask ticker;
 
-    public FishingService(JavaPlugin plugin, FishingEffects effects) {
+    public FishingService(JavaPlugin plugin, FishingEffects effects, FishDatabase database) {
         this.effects = effects;
+        this.database = database;
         this.ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
@@ -59,14 +61,26 @@ public final class FishingService {
         ItemStack rod = player.getInventory().getItem(rodHand);
         if (rod.getType() != Material.FISHING_ROD) return;
 
+        EquipmentSlot baitHand = (rodHand == EquipmentSlot.HAND) ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
+        ItemStack baitStack = player.getInventory().getItem(baitHand);
+        FishBait activeBait = FishBait.fromItem(baitStack);
+        if (activeBait != null) {
+            consumeOne(player, baitHand, baitStack);
+            player.sendMessage(miniMessage.deserialize(
+                    "<!i><#b8ffde>[鱼饵] <#d8e3dc>已消耗 1 个 " + activeBait.colorTag() + activeBait.displayName()
+            ));
+        }
+
         int luck = rod.getEnchantmentLevel(Enchantment.LUCK_OF_THE_SEA);
         Location hookLoc = hook.getLocation();
         Habitat habitat = FishSpecies.detectHabitat(hookLoc);
-        FishSpecies species = FishSpecies.rollSpecies(hookLoc, luck);
+        FishSpecies species = FishSpecies.rollSpecies(hookLoc, luck, activeBait);
 
         effects.pause(player);
 
-        MinigameSession session = new MinigameSession(player, hook, rodHand, species, habitat.displayName(), bonusTreasure);
+        MinigameSession session = new MinigameSession(
+                player, hook, rodHand, luck, activeBait, species, habitat.displayName(), bonusTreasure
+        );
         setupRound(session);
         sessions.put(uid, session);
 
@@ -243,7 +257,7 @@ public final class FishingService {
         player.giveExp(ThreadLocalRandom.current().nextInt(1, 7));
 
         FishSpecies species = session.species;
-        double sizeCm = FishItemFactory.rollSizeCm(species, session.perfectHits, session.totalRounds);
+        double sizeCm = FishItemFactory.rollSizeCm(species, session.perfectHits, session.totalRounds, session.activeBait);
         ItemStack fishItem = FishItemFactory.createFish(
                 species, sizeCm, session.perfectHits, session.totalRounds,
                 player.getName(), session.habitatName
@@ -257,6 +271,7 @@ public final class FishingService {
 
         FishRarity rarity = species.rarity();
         String sizeText = String.format(java.util.Locale.ROOT, "%.1f cm", sizeCm);
+        boolean fullCrit = session.perfectHits == session.totalRounds;
         player.sendActionBar(miniMessage.deserialize(
                 "<#7CFF4D>成功起竿！ " + rarity.colorTag() + species.displayName() + " <#ffd166>(" + sizeText + ")"
         ));
@@ -264,8 +279,62 @@ public final class FishingService {
                 "<!i><#b8ffde>[钓鱼] <#d8e3dc>你钓到了 [" + rarity.colorTag() + rarity.label()
                         + "<#d8e3dc>] " + rarity.colorTag() + species.displayName()
                         + " <#ffd166>(" + sizeText + ")"
-                        + (session.perfectHits == session.totalRounds ? " <#ffd166>★完美收竿" : "")
+                        + (fullCrit ? " <#ffd166>★完美收竿" : "")
         ));
+
+        if (database != null) {
+            FishDatabase.CatchRecordResult rec = database.recordCatch(
+                    player.getUniqueId(), player.getName(), species.id(), sizeCm
+            );
+            if (rec.firstUnlock()) {
+                int unlocked = database.getPlayerCodex(player.getUniqueId()).size();
+                player.sendMessage(miniMessage.deserialize(
+                        "<!i><#7CFF4D>★ [图鉴解锁] <#d8e3dc>首次收录 "
+                                + rarity.colorTag() + species.displayName()
+                                + " <#aab8b0>(当前进度 " + unlocked + "/" + FishSpecies.all().size() + ")"
+                ));
+            } else if (rec.newPersonalRecord()) {
+                player.sendMessage(miniMessage.deserialize(
+                        "<!i><#6ee7ff>✦ [个人纪录] <#d8e3dc>刷新了 " + rarity.colorTag() + species.displayName()
+                                + " <#d8e3dc>最大体长：<#ffd166>" + sizeText
+                                + " <#71877a>(原 " + String.format(java.util.Locale.ROOT, "%.1f cm", rec.previousPersonalMax()) + ")"
+                ));
+            }
+
+            if (rec.serverRecordCreated()) {
+                double bonus = FishTreasureConfig.recordBonus().firstServerRecord();
+                FishTreasureConfig.depositMoney(player.getUniqueId(), bonus);
+                Bukkit.broadcast(miniMessage.deserialize(
+                        "<#ffd166>★ [全服纪录] <#b8ffde>" + player.getName()
+                                + " <#d8e3dc>首个钓起 " + rarity.colorTag() + species.displayName()
+                                + "<#d8e3dc>，创立全服体长纪录 <#ffd166>" + sizeText
+                                + (bonus > 0 ? " <#7CFF4D>(+" + FishItemFactory.formatPrice(bonus)
+                                        + " " + FishItemFactory.MONEY_SPRITE + "<#7CFF4D>)" : "")
+                ));
+            } else if (rec.serverRecordBroken()) {
+                double bonus = FishTreasureConfig.recordBonus().breakServerRecord();
+                FishTreasureConfig.depositMoney(player.getUniqueId(), bonus);
+                Bukkit.broadcast(miniMessage.deserialize(
+                        "<#ffd166>★ [破纪录！] <#b8ffde>" + player.getName()
+                                + " <#d8e3dc>钓起 <#ffd166>" + sizeText + " <#d8e3dc>的 "
+                                + rarity.colorTag() + species.displayName()
+                                + "<#d8e3dc>，打破了 <#aab8b0>" + rec.previousHolderName()
+                                + " <#d8e3dc>保持的 <#71877a>"
+                                + String.format(java.util.Locale.ROOT, "%.1f cm", rec.previousServerMax())
+                                + " <#d8e3dc>全服纪录！"
+                                + (bonus > 0 ? " <#7CFF4D>(+" + FishItemFactory.formatPrice(bonus)
+                                        + " " + FishItemFactory.MONEY_SPRITE + "<#7CFF4D>)" : "")
+                ));
+            }
+        }
+
+        if (FishTreasureConfig.rollTreasureDrop(session.luck, fullCrit, session.activeBait)) {
+            giveOrDrop(player, FishTreasureConfig.createTreasureChest(1));
+            player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.9f, 1.3f);
+            player.sendMessage(miniMessage.deserialize(
+                    "<!i><#ffd166>★ [沉船宝箱] <#d8e3dc>起竿时顺带钩起了一个 <#ffd166>沉船宝箱<#d8e3dc>！（已放入背包，右键开启）"
+            ));
+        }
 
         if (rarity == FishRarity.LEGENDARY) {
             player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.15f);
@@ -297,6 +366,14 @@ public final class FishingService {
         if (hook != null && hook.isValid()) {
             Location loc = hook.getLocation();
             loc.getWorld().spawnParticle(Particle.SPLASH, loc, 10, 0.2, 0.1, 0.2, 0.05);
+        }
+    }
+
+    private static void consumeOne(Player player, EquipmentSlot slot, ItemStack stack) {
+        if (stack.getAmount() <= 1) {
+            player.getInventory().setItem(slot, null);
+        } else {
+            stack.setAmount(stack.getAmount() - 1);
         }
     }
 
@@ -336,6 +413,8 @@ public final class FishingService {
         private final Player player;
         private final FishHook hook;
         private final EquipmentSlot rodHand;
+        private final int luck;
+        private final FishBait activeBait;
         private final FishSpecies species;
         private final String habitatName;
         private final ItemStack bonusTreasure;
@@ -353,18 +432,20 @@ public final class FishingService {
         private int misses = 0;
         private long lastStrikeMillis = 0L;
 
-        private MinigameSession(Player player, FishHook hook, EquipmentSlot rodHand,
-                                FishSpecies species, String habitatName, ItemStack bonusTreasure) {
+        private MinigameSession(Player player, FishHook hook, EquipmentSlot rodHand, int luck,
+                                FishBait activeBait, FishSpecies species, String habitatName, ItemStack bonusTreasure) {
             this.player = player;
             this.hook = hook;
             this.rodHand = rodHand;
+            this.luck = luck;
+            this.activeBait = activeBait;
             this.species = species;
             this.habitatName = habitatName;
             this.bonusTreasure = bonusTreasure;
             FishRarity rarity = species.rarity();
             this.totalRounds = rarity.rounds();
             this.zoneHalfWidth = rarity.zoneHalfWidth();
-            this.speed = rarity.cursorSpeed();
+            this.speed = activeBait == FishBait.SWIFT ? rarity.cursorSpeed() * 0.90 : rarity.cursorSpeed();
             this.maxMisses = rarity.maxMisses();
         }
     }

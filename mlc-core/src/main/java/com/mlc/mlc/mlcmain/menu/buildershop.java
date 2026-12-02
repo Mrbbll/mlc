@@ -35,6 +35,7 @@ import static com.mlc.mlc.Mlc.miniMessage;
 public final class buildershop implements Listener {
     private static final int SIZE = 54;
     private static final int PAGE_SIZE = 28;
+    private static final int BACK = 45;
     private static final int PREVIOUS = 46;
     private static final int PROFILE = 49;
     private static final int NEXT = 52;
@@ -189,8 +190,13 @@ public final class buildershop implements Listener {
             Product product = products.get(page * PAGE_SIZE + i);
             inventory.setItem(productSlot(i), product.display().clone());
         }
-        if (page > 0) inventory.setItem(PREVIOUS, item(Material.ARROW, "<!i><#b8ffde>← 上一页"));
-        if (page + 1 < pages) inventory.setItem(NEXT, item(Material.ARROW, "<!i><#b8ffde>下一页 →"));
+        ItemStack back = item(Material.ARROW, "<!i><#b8ffde>« 返回快捷菜单");
+        ItemMeta backMeta = back.getItemMeta();
+        backMeta.lore(List.of(line("<#aab8b0>返回 MLC 主菜单")));
+        back.setItemMeta(backMeta);
+        inventory.setItem(BACK, back);
+        if (page > 0) inventory.setItem(PREVIOUS, item(Material.SPECTRAL_ARROW, "<!i><#b8ffde>← 上一页"));
+        if (page + 1 < pages) inventory.setItem(NEXT, item(Material.SPECTRAL_ARROW, "<!i><#b8ffde>下一页 →"));
         ItemStack head = item(Material.PLAYER_HEAD, "<!i><#ffd166>我的钱包");
         SkullMeta headMeta = (SkullMeta) head.getItemMeta();
         headMeta.setOwningPlayer(player);
@@ -222,6 +228,12 @@ public final class buildershop implements Listener {
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
         int slot = event.getRawSlot();
+        if (slot == BACK) {
+            Bukkit.getScheduler().runTask(instance, () -> {
+                if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(holder.inventory)) Mlcmenu.open(player);
+            });
+            return;
+        }
         for (Category tab : Category.values()) {
             if (slot == tab.slot) {
                 if (tab != holder.category) refresh(player, holder, tab, 0);

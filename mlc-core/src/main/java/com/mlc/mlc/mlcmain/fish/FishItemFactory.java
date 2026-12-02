@@ -24,6 +24,8 @@ import static com.mlc.mlc.Mlc.miniMessage;
  */
 public final class FishItemFactory {
 
+    public static final String MONEY_SPRITE = "<!shadow><white><sprite:items:\"mlc:item/crystal_coin\">";
+
     public static final NamespacedKey KEY_FISH_ID = new NamespacedKey(Mlc.instance, "fish_id");
     public static final NamespacedKey KEY_FISH_RARITY = new NamespacedKey(Mlc.instance, "fish_rarity");
     public static final NamespacedKey KEY_FISH_SIZE = new NamespacedKey(Mlc.instance, "fish_size");
@@ -41,12 +43,17 @@ public final class FishItemFactory {
     }
 
     public static double rollSizeCm(FishSpecies species, int perfectHits, int totalRounds) {
+        return rollSizeCm(species, perfectHits, totalRounds, null);
+    }
+
+    public static double rollSizeCm(FishSpecies species, int perfectHits, int totalRounds, FishBait bait) {
         double min = species.minCm();
         double max = species.maxCm();
         // 使用偏向中位数的双随机平均分布，偶尔出现极小或极大个体
         double u = (ThreadLocalRandom.current().nextDouble() + ThreadLocalRandom.current().nextDouble()) * 0.5;
         double critBonus = totalRounds > 0 ? 0.14 * ((double) perfectHits / totalRounds) : 0.0;
-        double ratio = Math.min(1.0, Math.max(0.0, u + critBonus));
+        double baitBonus = bait == FishBait.RARE ? 0.10 : (bait == FishBait.WEATHER ? 0.05 : 0.0);
+        double ratio = Math.min(1.0, Math.max(0.0, u + critBonus + baitBonus));
         double size = min + (max - min) * ratio;
         return round2(size);
     }
@@ -98,8 +105,8 @@ public final class FishItemFactory {
                     + (fullCrit ? "★ 完美收竿 (全暴击)" : "精准卡点 ×" + perfectHits)));
         }
         lore.add(miniMessage.deserialize("<!i><#71877a>钓手：<#d8e3dc>" + catcherName));
-        lore.add(miniMessage.deserialize("<!i><#71877a>参考收购价：<#ffd166>" + formatPrice(basePrice) + " 水晶币"));
-        lore.add(miniMessage.deserialize("<!i><#555e59>» 可在 /menu → 渔市收购 出售"));
+        lore.add(miniMessage.deserialize("<!i><#71877a>参考收购价：<#ffd166>" + formatPrice(basePrice) + " " + MONEY_SPRITE));
+        lore.add(miniMessage.deserialize("<!i><#555e59>» 可在 /menu → 渔市中心 出售"));
         meta.lore(lore);
 
         PersistentDataContainer pdc = meta.getPersistentDataContainer();

@@ -25,7 +25,7 @@ import static com.mlc.mlc.Mlc.miniMessage;
 
 /** 每个玩家拥有独立的钱包容器，关闭时自动存入剩余水晶币。 */
 public final class WalletMenu implements Listener {
-    private static final int SIZE = 54, DEPOSIT = 48, BALANCE = 49, WITHDRAW = 50;
+    private static final int SIZE = 54, BACK = 45, DEPOSIT = 48, BALANCE = 49, WITHDRAW = 50;
 
     private static final class Holder implements InventoryHolder {
         private Inventory inventory;
@@ -47,6 +47,7 @@ public final class WalletMenu implements Listener {
         headMeta.lore(List.of(line("<#aab8b0>关闭时，容器中剩余的水晶币会自动存入")));
         head.setItemMeta(headMeta);
         inventory.setItem(4, head);
+        inventory.setItem(BACK, icon(Material.ARROW, "<#b8ffde>« 返回快捷菜单", "<#aab8b0>返回 MLC 主菜单"));
         inventory.setItem(DEPOSIT, icon(Material.HOPPER, "<#b8ffde>存入水晶币",
                 "<#aab8b0>将水晶币放入中间的容器", "<#ffd166>点击存入容器中的全部水晶币"));
         inventory.setItem(WITHDRAW, icon(Material.DROPPER, "<#ffd166>取出水晶币",
@@ -156,7 +157,12 @@ public final class WalletMenu implements Listener {
         if (!(inventory.getHolder() instanceof Holder) || !(event.getWhoClicked() instanceof Player player)) return;
         int slot = event.getRawSlot();
         ClickType click = event.getClick();
-        if (slot == DEPOSIT) {
+        if (slot == BACK) {
+            event.setCancelled(true);
+            Bukkit.getScheduler().runTask(com.mlc.mlc.Mlc.instance, () -> {
+                if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inventory)) Mlcmenu.open(player);
+            });
+        } else if (slot == DEPOSIT) {
             event.setCancelled(true);
             if (click == ClickType.LEFT || click == ClickType.RIGHT) deposit(player, inventory);
         } else if (slot == WITHDRAW) {

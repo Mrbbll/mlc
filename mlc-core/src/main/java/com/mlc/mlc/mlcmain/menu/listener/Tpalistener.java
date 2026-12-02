@@ -1,44 +1,45 @@
 package com.mlc.mlc.mlcmain.menu.listener;
 
+import com.mlc.mlc.mlcmain.menu.Mlcmenu;
 import com.mlc.mlc.mlcmain.menu.Tpagui;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
+import static com.mlc.mlc.Mlc.instance;
 
 public class Tpalistener implements Listener {
 
-    /** 所有打开的 TPA GUI 列表 */
-    public static Set<Inventory> tpaInvs = new HashSet<>();
-
-    /** 每个玩家当前查看的页码 */
-    public static Map<Player, Integer> playerPageMap = new HashMap<>();
-
     @EventHandler
     public void onTpaGuiClick(InventoryClickEvent e) {
-        Player player = (Player) e.getWhoClicked();
-        Inventory inv = e.getInventory();
-
-        // 只处理 TPA GUI 内的点击
-        if (!tpaInvs.contains(inv)) {
+        Inventory inv = e.getView().getTopInventory();
+        if (!(inv.getHolder() instanceof Tpagui.TpaHolder holder)) {
+            return;
+        }
+        e.setCancelled(true);
+        if (!(e.getWhoClicked() instanceof Player player)) {
             return;
         }
 
-        // 阻止物品移动
-        e.setCancelled(true);
-
         int slot = e.getRawSlot();
         if (slot < 0 || slot >= inv.getSize()) {
+            return;
+        }
+
+        if (slot == Tpagui.SLOT_BACK) {
+            Bukkit.getScheduler().runTask(instance, () -> {
+                if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) {
+                    Mlcmenu.open(player);
+                }
+            });
             return;
         }
 
@@ -47,59 +48,41 @@ public class Tpalistener implements Listener {
             return;
         }
 
-        // 处理翻页 - 上一页
-        if (slot == 45 && clicked.getType() == Material.ARROW) {
-            int currentPage = playerPageMap.getOrDefault(player, 1);
-            if (currentPage > 1) {
-                switchPage(player, inv, currentPage - 1);
-            }
-            return;
-        }
-
-        // 处理翻页 - 下一页
-        if (slot == 53 && clicked.getType() == Material.ARROW) {
-            int currentPage = playerPageMap.getOrDefault(player, 1);
-            switchPage(player, inv, currentPage + 1);
-            return;
-        }
-
-        // 处理玩家头颅点击 - 发送 TPA 请求
-        if (clicked.getType() == Material.PLAYER_HEAD) {
-            if (clicked.getItemMeta() instanceof SkullMeta skullMeta) {
-                OfflinePlayer target = skullMeta.getOwningPlayer();
-                if (target != null && target.getName() != null) {
-                    String targetName = target.getName();
-
-                    // 防止向自己发送传送请求
-                    if (targetName.equalsIgnoreCase(player.getName())) {
-                        return;
-                    }
-
-                    // 清理 GUI 记录
-                    cleanup(player, inv);
-
-                    // 关闭界面并执行 TPA 指令
-                    player.closeInventory();
-                    player.performCommand("tpa " + targetName);
+        if (slot == Tpagui.SLOT_PREV && holder.page() > 1) {
+            Bukkit.getScheduler().runTask(instance, () -> {
+                if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) {
+                    Tpagui.open(player, holder.page() - 1);
                 }
+            });
+            return;
+        }
+
+        if (slot == Tpagui.SLOT_NEXT && clicked.getType() == Material.SPECTRAL_ARROW) {
+            Bukkit.getScheduler().runTask(instance, () -> {
+                if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) {
+                    Tpagui.open(player, holder.page() + 1);
+                }
+            });
+            return;
+        }
+
+        if (clicked.getType() == Material.PLAYER_HEAD && clicked.getItemMeta() instanceof SkullMeta skullMeta) {
+            OfflinePlayer target = skullMeta.getOwningPlayer();
+            if (target != null && target.getName() != null) {
+                String targetName = target.getName();
+                if (targetName.equalsIgnoreCase(player.getName())) {
+                    return;
+                }
+                player.closeInventory();
+                player.performCommand("tpa " + targetName);
             }
         }
     }
 
-    /**
-     * 切换页面
-     */
-    private void switchPage(Player player, Inventory inv, int newPage) {
-        cleanup(player, inv);
-        player.closeInventory();
-        Tpagui.open(player, newPage);
-    }
-
-    /**
-     * 清理 GUI 追踪数据
-     */
-    private void cleanup(Player player, Inventory inv) {
-        tpaInvs.remove(inv);
-        playerPageMap.remove(player);
+    @EventHandler
+    public void onTpaGuiDrag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof Tpagui.TpaHolder) {
+            event.setCancelled(true);
+        }
     }
 }

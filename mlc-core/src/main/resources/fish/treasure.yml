@@ -1,0 +1,212 @@
+# =========================================================
+# MLC 钓鱼奖励、鱼饵商店、图鉴里程碑与宝箱配置
+# 修改后执行 /mlcreload 即可热生效
+# =========================================================
+
+# 全服最大体长纪录奖金（单位：水晶币）
+record-bonus:
+  # 全服首次钓获某鱼种创立纪录时的奖金
+  first-server-record: 25.0
+  # 打破已有全服最大体长纪录时的奖金
+  break-server-record: 80.0
+
+# 副手鱼饵单价（单位：水晶币）
+baits:
+  swift: 12.0
+  rare: 35.0
+  weather: 40.0
+  treasure: 45.0
+
+# 钓鱼图鉴阶梯奖励（最多展示前 4 档）
+milestones:
+  tier_5:
+    required: 5
+    title: 初入渔门
+    money: 100.0
+    chests: 1
+  tier_12:
+    required: 12
+    title: 湖海游钓
+    money: 300.0
+    chests: 2
+  tier_20:
+    required: 20
+    title: 垂钓宗师
+    money: 800.0
+    chests: 3
+  tier_all:
+    required: 26
+    title: 万鱼图鉴全收集
+    money: 2000.0
+    chests: 5
+
+# 钓鱼宝箱（沉船宝箱）掉落与奖池配置
+treasure:
+  # 基础掉落概率（0.08 = 8%）
+  base-chance: 0.08
+  # 每级海之眷顾额外提升的概率
+  luck-bonus-per-level: 0.02
+  # 完美收竿（全暴击）额外概率
+  perfect-catch-bonus: 0.05
+  # 副手使用「寻宝鱼饵」时额外概率
+  treasure-bait-bonus: 0.22
+  # 每次开启宝箱抽取次数区间
+  rolls-min: 1
+  rolls-max: 2
+
+  # 奖池条目：
+  # type 支持：
+  #   money    - 水晶币（amount-min ~ amount-max）
+  #   material - 原版物品（id 为 Material 名称，amount-min ~ amount-max）
+  #   mlcitem  - Mlcitems 编号（16强化符文 / 17保护符文 / 19修复符文 / 20稳定符文 / 21~24属性核心 / 27黄金什锦果）
+  #   bait     - 鱼饵（id 为 swift / rare / weather / treasure）
+  rewards:
+    coins_small:
+      type: money
+      weight: 30
+      amount-min: 20
+      amount-max: 55
+      name: 沉船钱袋
+
+    coins_large:
+      type: money
+      weight: 10
+      amount-min: 80
+      amount-max: 160
+      name: 遗落金匣
+
+    diamonds:
+      type: material
+      id: DIAMOND
+      weight: 16
+      amount-min: 1
+      amount-max: 3
+      name: 深海钻石
+
+    exp_bottles:
+      type: material
+      id: EXPERIENCE_BOTTLE
+      weight: 18
+      amount-min: 4
+      amount-max: 10
+      name: 附魔之瓶
+
+    nautilus_shell:
+      type: material
+      id: NAUTILUS_SHELL
+      weight: 12
+      amount-min: 1
+      amount-max: 2
+      name: 鹦鹉螺壳
+
+    heart_of_the_sea:
+      type: material
+      id: HEART_OF_THE_SEA
+      weight: 4
+      amount-min: 1
+      amount-max: 1
+      name: 海洋之心
+
+    netherite_scrap:
+      type: material
+      id: NETHERITE_SCRAP
+      weight: 4
+      amount-min: 1
+      amount-max: 1
+      name: 远古残骸碎片
+
+    enchanted_golden_apple:
+      type: material
+      id: ENCHANTED_GOLDEN_APPLE
+      weight: 2
+      amount-min: 1
+      amount-max: 1
+      name: 附魔金苹果
+
+    golden_feast:
+      type: mlcitem
+      id: 27
+      weight: 10
+      amount-min: 1
+      amount-max: 2
+      name: 黄金什锦果
+
+    upgrade_rune:
+      type: mlcitem
+      id: 16
+      weight: 7
+      amount-min: 1
+      amount-max: 1
+      name: 魔咒强化符文
+
+    protection_rune:
+      type: mlcitem
+      id: 17
+      weight: 5
+      amount-min: 1
+      amount-max: 1
+      name: 魔咒保护符文
+
+    repair_rune:
+      type: mlcitem
+      id: 19
+      weight: 6
+      amount-min: 1
+      amount-max: 1
+      name: 魔咒修复符文
+
+    stability_rune:
+      type: mlcitem
+      id: 20
+      weight: 5
+      amount-min: 1
+      amount-max: 1
+      name: 魔咒稳定符文
+
+    core_red:
+      type: mlcitem
+      id: 21
+      weight: 3
+      amount-min: 1
+      amount-max: 1
+      name: 赤红核心
+
+    core_yellow:
+      type: mlcitem
+      id: 22
+      weight: 3
+      amount-min: 1
+      amount-max: 1
+      name: 耀金核心
+
+    core_blue:
+      type: mlcitem
+      id: 23
+      weight: 3
+      amount-min: 1
+      amount-max: 1
+      name: 蔚蓝核心
+
+    core_purple:
+      type: mlcitem
+      id: 24
+      weight: 3
+      amount-min: 1
+      amount-max: 1
+      name: 霓紫核心
+
+    bait_rare:
+      type: bait
+      id: rare
+      weight: 12
+      amount-min: 2
+      amount-max: 4
+      name: 珍稀鱼饵
+
+    bait_treasure:
+      type: bait
+      id: treasure
+      weight: 9
+      amount-min: 2
+      amount-max: 4
+      name: 寻宝鱼饵

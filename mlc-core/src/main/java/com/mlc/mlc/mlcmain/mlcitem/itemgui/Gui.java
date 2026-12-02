@@ -19,6 +19,9 @@ import static com.mlc.mlc.Mlc.miniMessage;
 public class Gui {
     public static final Map<Player, Openedgui> openinvmap = new HashMap<>();
     public static final int PAGE_SIZE = 28;
+    public static final int SLOT_BACK = 45;
+    public static final int SLOT_PREV = 46;
+    public static final int SLOT_NEXT = 52;
 
     public static boolean isItemSlot(int slot) {
         return slot >= 9 && slot < 45 && slot % 9 > 0 && slot % 9 < 8;
@@ -61,11 +64,12 @@ public class Gui {
                 "<#aab8b0>浏览各类特殊物品并查看配方",
                 "<#aab8b0>当前分类 <#d8e3dc>" + categoryName(type),
                 "<#aab8b0>第 <#ffd166>" + (offset / PAGE_SIZE + 1) + " <#aab8b0>/ <#ffd166>" + pages + " <#aab8b0>页"));
-        if (offset > 0) inv.setItem(45, icon(Material.ARROW, "<#b8ffde>← 上一页", "<#aab8b0>查看上一页物品"));
+        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回快捷菜单", "<#aab8b0>返回 MLC 主菜单"));
+        if (offset > 0) inv.setItem(SLOT_PREV, icon(Material.SPECTRAL_ARROW, "<#b8ffde>← 上一页", "<#aab8b0>查看上一页物品"));
         inv.setItem(48, category(Material.RED_DYE, "常用物品", type == Guitype.MLCITEMSGUI));
         inv.setItem(49, category(Material.YELLOW_DYE, "节日物品", type == Guitype.FESITEMSGUI));
         inv.setItem(50, category(Material.BLUE_DYE, "宝箱物品", type == Guitype.CRATESITEMSGUI));
-        if (offset + PAGE_SIZE < items.size()) inv.setItem(53, icon(Material.ARROW, "<#b8ffde>下一页 →", "<#aab8b0>查看更多物品"));
+        if (offset + PAGE_SIZE < items.size()) inv.setItem(SLOT_NEXT, icon(Material.SPECTRAL_ARROW, "<#b8ffde>下一页 →", "<#aab8b0>查看更多物品"));
         opened.setNum(offset);
         opened.setGuitype(type);
     }

@@ -24,7 +24,7 @@ import static com.mlc.mlc.Mlc.miniMessage;
 /** 查询服务器注册的配方；界面中的物品均为不可取出的展示物品。 */
 public final class RecipeMenu implements Listener {
     private static final int[] GRID = {10, 11, 12, 19, 20, 21, 28, 29, 30};
-    private static final int PREVIOUS = 37, INFO = 40, NEXT = 43;
+    private static final int BACK = 36, PREVIOUS = 37, INFO = 40, NEXT = 43;
 
     private static final class Holder implements InventoryHolder {
         private final List<Recipe> recipes;
@@ -120,6 +120,7 @@ public final class RecipeMenu implements Listener {
         for (int i = 0; i < 45; i++) {
             if (i < 9 || i >= 36 || i % 9 == 0 || i % 9 == 8) inv.setItem(i, frame);
         }
+        inv.setItem(BACK, icon(Material.ARROW, "<#b8ffde>« 返回快捷菜单", "<#aab8b0>返回 MLC 主菜单"));
         inv.setItem(INFO, icon(Material.KNOWLEDGE_BOOK, "<#b8ffde>配方查询",
                 "<#aab8b0>点击背包或配方中的物品", "<#d8e3dc>左键 <#aab8b0>查看如何制作",
                 "<#d8e3dc>右键 <#aab8b0>查看可以制作什么"));
@@ -315,6 +316,8 @@ public final class RecipeMenu implements Listener {
             ItemStack query = holder.searchableItems.get(slot).clone();
             boolean usages = event.getClick() == ClickType.RIGHT;
             later(player, holder, () -> search(player, query, usages));
+        } else if (slot == BACK) {
+            later(player, holder, () -> Mlcmenu.open(player));
         } else if (slot == PREVIOUS && holder.page > 0) {
             later(player, holder, () -> show(player, holder.recipes, holder.page - 1, holder.query, holder.usages));
         } else if (slot == NEXT && holder.page + 1 < holder.recipes.size()) {

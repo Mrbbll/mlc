@@ -8,6 +8,7 @@ import com.mlc.mlc.mlcmain.chat.listener.Chatlistener;
 import com.mlc.mlc.mlcmain.damageindicator.DamageIndicatorService;
 import com.mlc.mlc.mlcmain.enchantments.listener.Villanplus;
 import com.mlc.mlc.mlcmain.fastxporb.xporb;
+import com.mlc.mlc.mlcmain.fish.FishDatabase;
 import com.mlc.mlc.mlcmain.fish.FishMarketMenu;
 import com.mlc.mlc.mlcmain.fish.FishingEffects;
 import com.mlc.mlc.mlcmain.fish.FishingService;
@@ -73,6 +74,7 @@ import static org.bukkit.Bukkit.getServer;
 
 public class Task {
     private static DamageIndicatorService damageIndicator;
+    private static FishDatabase fishDatabase;
     private static FishingEffects fishingEffects;
     private static FishingService fishingService;
     private static SuperHopperManager superHopperManager;
@@ -94,6 +96,10 @@ public class Task {
         if (fishingEffects != null) {
             fishingEffects.shutdown();
             fishingEffects = null;
+        }
+        if (fishDatabase != null) {
+            fishDatabase.shutdown();
+            fishDatabase = null;
         }
         if (damageIndicator != null) {
             damageIndicator.shutdown();
@@ -122,10 +128,15 @@ public class Task {
 
         damageIndicator = new DamageIndicatorService(instance);
         getServer().getPluginManager().registerEvents(damageIndicator, instance);
+        try {
+            fishDatabase = new FishDatabase();
+        } catch (java.sql.SQLException e) {
+            throw new RuntimeException("初始化钓鱼数据库失败", e);
+        }
         fishingEffects = new FishingEffects(instance);
-        fishingService = new FishingService(instance, fishingEffects);
+        fishingService = new FishingService(instance, fishingEffects, fishDatabase);
         getServer().getPluginManager().registerEvents(new FishingListener(fishingEffects, fishingService), instance);
-        getServer().getPluginManager().registerEvents(new FishMarketMenu(), instance);
+        getServer().getPluginManager().registerEvents(new FishMarketMenu(fishDatabase), instance);
         Bukkit.getPluginManager().registerEvents(new MobMove(instance), instance);
         Bukkit.getPluginManager().registerEvents(new Backpacklistener(),instance);
         Bukkit.getPluginManager().registerEvents(new BackpackDyeListener(), instance);

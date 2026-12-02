@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.mlcitem.listener;
 
+import com.mlc.mlc.mlcmain.menu.Mlcmenu;
 import com.mlc.mlc.mlcmain.menu.RecipeMenu;
 import com.mlc.mlc.mlcmain.mlcitem.itemgui.Gui;
 import com.mlc.mlc.mlcmain.mlcitem.itemgui.Guitype;
@@ -27,9 +28,15 @@ public class Guilistener implements Listener {
         event.setCancelled(true);
         int slot = event.getRawSlot();
         if (slot < 0 || slot >= inv.getSize()) return;
-        if (slot == 45 && opened.getNum() > 0) {
+        if (slot == Gui.SLOT_BACK) {
+            Bukkit.getScheduler().runTask(instance, () -> {
+                if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) {
+                    Mlcmenu.open(player);
+                }
+            });
+        } else if (slot == Gui.SLOT_PREV && opened.getNum() > 0) {
             Gui.refresh(opened.getGuitype(), player, opened.getNum() - Gui.PAGE_SIZE, opened);
-        } else if (slot == 53 && Gui.hasNext(opened)) {
+        } else if (slot == Gui.SLOT_NEXT && Gui.hasNext(opened)) {
             Gui.refresh(opened.getGuitype(), player, opened.getNum() + Gui.PAGE_SIZE, opened);
         } else if (slot == 48 || slot == 49 || slot == 50) {
             Guitype type = switch (slot) {

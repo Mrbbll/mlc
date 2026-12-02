@@ -1,8 +1,11 @@
 package com.mlc.mlc.mlcmain.fish.listener;
 
+import com.mlc.mlc.mlcmain.fish.FishBait;
+import com.mlc.mlc.mlcmain.fish.FishTreasureConfig;
 import com.mlc.mlc.mlcmain.fish.FishingEffects;
 import com.mlc.mlc.mlcmain.fish.FishingService;
 import org.bukkit.Material;
+import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -48,7 +51,19 @@ public final class FishingListener implements Listener {
         }
 
         switch (event.getState()) {
-            case FISHING -> effects.cast(player, event.getHook());
+            case FISHING -> {
+                FishHook hook = event.getHook();
+                EquipmentSlot rodHand = resolveRodHand(player, event.getHand());
+                if (rodHand != null) {
+                    EquipmentSlot baitHand = (rodHand == EquipmentSlot.HAND) ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
+                    if (FishBait.fromItem(player.getInventory().getItem(baitHand)) == FishBait.SWIFT) {
+                        int minWait = Math.min(hook.getMinWaitTime(), 40);
+                        int maxWait = Math.max(minWait, Math.min(hook.getMaxWaitTime(), 160));
+                        hook.setWaitTime(minWait, maxWait);
+                    }
+                }
+                effects.cast(player, hook);
+            }
             case BITE -> effects.bite(player, event.getHook());
             case LURED, FAILED_ATTEMPT -> { }
             case CAUGHT_FISH -> {
@@ -76,9 +91,30 @@ public final class FishingListener implements Listener {
         Action action = event.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
         Player player = event.getPlayer();
-        if (!service.isInMinigame(player)) return;
-        event.setCancelled(true);
-        service.handleStrike(player, event.getHand());
+        if (service.isInMinigame(player)) {
+            event.setCancelled(true);
+            service.handleStrike(player, event.getHand());
+            return;
+        }
+
+        ItemStack item = event.getItem();
+        if (FishTreasureConfig.isTreasureChest(item)) {
+            event.setCancelled(true);
+            EquipmentSlot hand = event.getHand();
+            if (hand != null) {
+                if (item.getAmount() <= 1) {
+                    player.getInventory().setItem(hand, null);
+                } else {
+                    item.setAmount(item.getAmount() - 1);
+                }
+            }
+            FishTreasureConfig.openTreasureChest(player);
+            return;
+        }
+
+        if (action == Action.RIGHT_CLICK_BLOCK && FishBait.fromItem(item) != null) {
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

@@ -4,6 +4,8 @@ import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
+import com.mlc.mlc.mlcmain.fish.FishBait;
+import com.mlc.mlc.mlcmain.fish.FishTreasureConfig;
 import com.mlc.mlc.mlcmain.items.itemfunc.magnet.ItemMagnetManager;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -51,6 +53,11 @@ public class Mlcitems {
     public static ItemStack superHopper;
     public static ItemStack itemMagnet;
     public static ItemStack goldenFeast;
+    public static ItemStack fishBaitSwift;
+    public static ItemStack fishBaitRare;
+    public static ItemStack fishBaitWeather;
+    public static ItemStack fishBaitTreasure;
+    public static ItemStack fishTreasureChest;
     public static Map<Integer,ItemStack> itemsmap;
 
     public static void init(){
@@ -306,6 +313,12 @@ public class Mlcitems {
         );
         goldenFeast.setItemMeta(goldenFeastMeta);
 
+        fishBaitSwift = FishBait.SWIFT.createItem(1);
+        fishBaitRare = FishBait.RARE.createItem(1);
+        fishBaitWeather = FishBait.WEATHER.createItem(1);
+        fishBaitTreasure = FishBait.TREASURE.createItem(1);
+        fishTreasureChest = FishTreasureConfig.createTreasureChest(1);
+
         itemsmap.put(1,backpack);
         itemsmap.put(2,healfood);
         itemsmap.put(3,elytraitem);
@@ -333,6 +346,11 @@ public class Mlcitems {
         itemsmap.put(25,superHopper);
         itemsmap.put(26,itemMagnet);
         itemsmap.put(27,goldenFeast);
+        itemsmap.put(28,fishBaitSwift);
+        itemsmap.put(29,fishBaitRare);
+        itemsmap.put(30,fishBaitWeather);
+        itemsmap.put(31,fishBaitTreasure);
+        itemsmap.put(32,fishTreasureChest);
     }
 
     private static ItemStack createAttributeCore(String coreId, String displayName, String modelKey,

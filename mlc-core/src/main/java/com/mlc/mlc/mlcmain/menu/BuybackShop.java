@@ -37,6 +37,7 @@ import static com.mlc.mlc.Mlc.miniMessage;
 /** 按玩家和物品分别计算每日原价收购额度。 */
 public final class BuybackShop implements Listener {
     private static final int PAGE_SIZE = 28;
+    private static final int BACK = 45;
     private static List<Product> products = List.of();
     private static long generation;
 
@@ -179,15 +180,25 @@ public final class BuybackShop implements Listener {
             meta.lore(lore); icon.setItemMeta(meta);
             inventory.setItem(slot(i), icon);
         }
-        if (page > 0) inventory.setItem(46, button(Material.ARROW, "<#b8ffde>上一页"));
-        if (page + 1 < pages) inventory.setItem(52, button(Material.ARROW, "<#b8ffde>下一页"));
+        inventory.setItem(BACK, button(Material.ARROW, "<#b8ffde>« 返回快捷菜单", "<#aab8b0>返回 MLC 主菜单"));
+        if (page > 0) inventory.setItem(46, button(Material.SPECTRAL_ARROW, "<#b8ffde>上一页"));
+        if (page + 1 < pages) inventory.setItem(52, button(Material.SPECTRAL_ARROW, "<#b8ffde>下一页"));
         player.openInventory(inventory);
     }
 
     private static int slot(int index) { return 10 + index / 7 * 9 + index % 7; }
     private static Component line(String text) { return miniMessage.deserialize("<!i>" + text); }
-    private static ItemStack button(Material material, String name) {
-        ItemStack item = new ItemStack(material); ItemMeta meta = item.getItemMeta(); meta.displayName(line(name)); item.setItemMeta(meta); return item;
+    private static ItemStack button(Material material, String name, String... loreLines) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(line(name));
+        if (loreLines.length > 0) {
+            List<Component> lore = new ArrayList<>(loreLines.length);
+            for (String s : loreLines) lore.add(line(s));
+            meta.lore(lore);
+        }
+        item.setItemMeta(meta);
+        return item;
     }
 
     @EventHandler public void click(InventoryClickEvent event) {
@@ -196,6 +207,12 @@ public final class BuybackShop implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) return;
         if (holder.version != generation) { refresh(player, holder, 0); return; }
         int raw = event.getRawSlot();
+        if (raw == BACK) {
+            Bukkit.getScheduler().runTask(instance, () -> {
+                if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(holder.inventory)) Mlcmenu.open(player);
+            });
+            return;
+        }
         if (raw == 46 && holder.page > 0) { refresh(player, holder, holder.page - 1); return; }
         if (raw == 52 && (holder.page + 1) * PAGE_SIZE < holder.entries.size()) { refresh(player, holder, holder.page + 1); return; }
         if (event.getClick() != ClickType.LEFT && event.getClick() != ClickType.SHIFT_LEFT) return;

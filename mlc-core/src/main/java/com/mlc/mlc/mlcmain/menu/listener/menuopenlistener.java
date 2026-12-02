@@ -73,8 +73,9 @@ public class menuopenlistener implements Listener {
                 break;
 
             case Mlcmenu.SLOT_TPA:
-                player.closeInventory();
-                Tpagui.open(player);
+                Bukkit.getScheduler().runTask(instance, () -> {
+                    if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) Tpagui.open(player);
+                });
                 break;
                 
 
