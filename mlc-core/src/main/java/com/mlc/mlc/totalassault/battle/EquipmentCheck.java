@@ -6,6 +6,7 @@ import com.mlc.mlc.totalassault.boss.AssaultBoss;
 import com.mlc.mlc.totalassault.data.Banneditem;
 import com.mlc.mlc.totalassault.data.Filereader;
 import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
+import com.mlc.mlc.totalassault.accessory.AccessoryEffects;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
@@ -46,6 +47,9 @@ public final class EquipmentCheck {
             ItemStack item = inventory.getItem(slot);
             if (item != null && !item.getType().isAir()) errors.add("背包第 " + (slot + 1) + " 格必须为空。");
         }
+        checkHand(inventory.getItem(0), "快捷栏第 1 格", false, errors);
+        ItemStack offHand = inventory.getItemInOffHand();
+        checkHand(offHand, "副手", new AccessoryEffects(plugin).isAccessory(offHand), errors);
         add("MAIN_HAND", "快捷栏第 1 格", inventory.getItem(0), false, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
         add("HOTBAR_2", "快捷栏第 2 格", inventory.getItem(1), true, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
         add("HOTBAR_3", "快捷栏第 3 格", inventory.getItem(2), true, used, savedAttempts, attemptKey, errors, items, identities, bannedModels, bannedMaterials);
@@ -75,10 +79,6 @@ public final class EquipmentCheck {
         if (original == null) return;
         identities.add(original);
         if (Banneditem.isitembanned(item, bannedModels, bannedMaterials)) errors.add(label + "的物品已被禁止。");
-        if ((slot.equals("MAIN_HAND") || slot.equals("OFF_HAND"))
-                && !isAttackWeapon(item) && !isDefenseEquipment(item)) {
-            errors.add(label + "只能放置常规攻击武器或防御装备（盾牌/不死图腾）。");
-        }
         if (auxiliary && isAttackWeapon(item)) {
             errors.add(label + "（辅助栏位）不能放置攻击类型武器。");
         }
@@ -96,6 +96,11 @@ public final class EquipmentCheck {
         if (used.contains(key)) errors.add(label + "的物品已在本次挑战中使用过。");
         int separator = key.indexOf(':');
         items.add(new TotalAssaultStorage.AttemptItem(slot, key.substring(0, separator), key.substring(separator + 1), item.serializeAsBytes()));
+    }
+
+    private static void checkHand(ItemStack item, String label, boolean accessory, List<String> errors) {
+        if (item == null || item.getType().isAir() || accessory || isAttackWeapon(item) || isDefenseEquipment(item)) return;
+        errors.add(label + "只能放置常规攻击武器或防御装备，饰品只能放在副手。");
     }
 
     /** 常规攻击武器（原版近战/远程武器，或带非 NONE 攻击属性的自定义武器）。 */

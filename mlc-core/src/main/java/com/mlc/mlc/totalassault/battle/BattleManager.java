@@ -4,6 +4,7 @@ import com.mlc.mlc.Task;
 import com.mlc.mlc.combat.CombatTypes;
 import com.mlc.mlc.combat.DamageCalculator;
 import com.mlc.mlc.combat.EquipmentAttributes;
+import com.mlc.mlc.totalassault.accessory.AccessoryEffects;
 import com.mlc.mlc.mlcmain.damageindicator.DamageIndicatorService;
 import com.mlc.mlc.totalassault.boss.AssaultBoss;
 import com.mlc.mlc.totalassault.boss.BossHandle;
@@ -77,6 +78,7 @@ public final class BattleManager implements Listener {
     private final RewardService rewardService;
     private final NamespacedKey controlKey;
     private final EquipmentAttributes equipmentAttributes;
+    private final AccessoryEffects accessoryEffects;
     /** 记录伤害事件的暴击判定，供最终有效伤害触发眩晕使用。 */
     private final Map<EntityDamageByEntityEvent, Boolean> criticalHits = new java.util.IdentityHashMap<>();
     private final Map<UUID, Battle> battles = new HashMap<>();
@@ -145,6 +147,7 @@ public final class BattleManager implements Listener {
         this.rewardService = rewardService;
         this.controlKey = new NamespacedKey(plugin, "totalassault_control");
         this.equipmentAttributes = new EquipmentAttributes(plugin);
+        this.accessoryEffects = new AccessoryEffects(plugin);
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
@@ -864,7 +867,8 @@ public final class BattleManager implements Listener {
             if (battle == null || !battle.boss().entityId().equals(event.getEntity().getUniqueId())) return;
             AssaultBoss definition = bosses.find(battle.battleActivity().bossId()).orElse(null);
             if (definition == null || event.getDamage() <= 0) return;
-            var attackerAttrs = equipmentAttributes.read(event.getDamager());
+            var attackerAttrs = accessoryEffects.applyOffHand(equipmentAttributes.read(event.getDamager()),
+                    attacker.getInventory().getItemInOffHand());
             var defenderAttrs = definition.combatAttributes(battle.difficulty());
             var result = DamageCalculator.playerAttack(event.getDamage(), attackerAttrs, defenderAttrs);
             event.setDamage(result.damage());
