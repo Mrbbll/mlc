@@ -7,6 +7,8 @@ import com.mlc.mlc.totalassault.boss.BossAttributes;
 import com.mlc.mlc.totalassault.boss.BossHandle;
 import com.mlc.mlc.totalassault.TaText;
 import kr.toxicity.model.api.BetterModel;
+import kr.toxicity.model.api.animation.AnimationIterator;
+import kr.toxicity.model.api.animation.AnimationModifier;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
 import kr.toxicity.model.api.tracker.EntityTracker;
 import org.bukkit.Bukkit;
@@ -113,6 +115,12 @@ public final class Saint implements AssaultBoss {
 
     /** 绑定 BetterModel 模型，并管理当前技能动画。 */
     static final class Model {
+        private static final String IDLE = "idle";
+        private static final String LEGACY_IDLE = "\tidle";
+        private static final AnimationModifier IDLE_LOOP = AnimationModifier.builder()
+                .type(AnimationIterator.Type.LOOP)
+                .build();
+
         private final EntityTracker tracker;
         private final Set<String> reportedFailures = new HashSet<>();
         private String currentAnimation;
@@ -126,26 +134,31 @@ public final class Saint implements AssaultBoss {
 
         /** 技能结束后恢复待机；兼容模型文件中名称带前导制表符的旧动画。 */
         void idle() {
+            if (IDLE.equals(currentAnimation) || LEGACY_IDLE.equals(currentAnimation)) return;
+            if (switchAnimation(IDLE, IDLE_LOOP) || switchAnimation(LEGACY_IDLE, IDLE_LOOP)) return;
             stop();
-            if (tracker.animate("idle")) currentAnimation = "idle";
-            else if (tracker.animate("\tidle")) currentAnimation = "\tidle";
-            else if (reportedFailures.add("idle")) {
+            if (reportedFailures.add(IDLE)) {
                 Bukkit.getLogger().warning("圣徒待机动画无法播放，请检查 BetterModel 模型中的动画名称：idle");
             }
         }
 
         /** 新技能会替换上一技能的动画，避免循环动画在技能结束后继续播放。 */
         void play(String animation) {
-            stop();
-            boolean played = tracker.animate(animation);
-            if (played) {
-                currentAnimation = animation;
-            } else if (reportedFailures.add(animation)) {
+            if (switchAnimation(animation, AnimationModifier.DEFAULT)) return;
+            if (reportedFailures.add(animation)) {
                 Bukkit.getLogger().warning("圣徒动画无法播放，请检查 BetterModel 模型中的动画名称：" + animation);
             }
+            idle();
         }
 
-        void stop() {
+        private boolean switchAnimation(String animation, AnimationModifier modifier) {
+            if (!tracker.animate(animation, modifier)) return false;
+            if (!animation.equals(currentAnimation)) stop();
+            currentAnimation = animation;
+            return true;
+        }
+
+        private void stop() {
             if (currentAnimation == null) return;
             tracker.stopAnimation(currentAnimation);
             currentAnimation = null;

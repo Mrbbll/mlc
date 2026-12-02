@@ -53,7 +53,7 @@ public record FishSpecies(
         UNCOMMON("精良", "<#7CFF4D>", 1.5, 25.0, 2, 3, 0.70, 1),
         RARE("稀有", "<#4cc9f0>", 2.2, 14.0, 2, 3, 0.85, 1),
         EPIC("史诗", "<#c77dff>", 3.5, 6.5, 3, 2, 1.00, 1),
-        LEGENDARY("传说", "<#ffd166>", 6.0, 2.5, 3, 2, 1.15, 1);
+        LEGENDARY("传说", "<#ffd166>", 6.0, 1.6, 3, 2, 1.15, 1);
 
         private final String label;
         private final String colorTag;
@@ -455,7 +455,7 @@ public record FishSpecies(
                 case UNCOMMON -> 1.0 + luckOfTheSea * 0.12;
                 case RARE -> 1.0 + luckOfTheSea * 0.30;
                 case EPIC -> 1.0 + luckOfTheSea * 0.45;
-                case LEGENDARY -> 1.0 + luckOfTheSea * 0.60;
+                case LEGENDARY -> 1.0 + luckOfTheSea * 0.45;
             };
         }
         return weight;
