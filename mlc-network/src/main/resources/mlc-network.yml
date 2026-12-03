@@ -1,0 +1,104 @@
+# /mlcnetwork reload 重新读取本文件。所有功能可独立启停。
+
+chunk-data:
+  enabled: false
+  # 只修改发往客户端的区块包。启用 Minecraft 网络压缩，并关闭同一世界的其他反矿透重写。
+  # 更换填充列表后，已发送的区块会在重新发送时采用新设置。
+  # 未列出的世界使用 _default。
+  anti-xray-random-block-list:
+    _default: [bedrock]
+    world: [coal_ore, copper_ore, iron_ore, gold_ore, emerald_ore, diamond_ore, redstone_ore, lapis_ore,
+            deepslate_coal_ore, deepslate_copper_ore, deepslate_iron_ore, deepslate_gold_ore,
+            deepslate_emerald_ore, deepslate_diamond_ore, deepslate_redstone_ore, deepslate_lapis_ore]
+    world_nether: [nether_quartz_ore, nether_gold_ore, ancient_debris]
+    world_the_end: [end_stone]
+  # 这些方块不作为遮挡物；会降低压缩率。
+  non-invisible-blocks-overrides: []
+  # 仅在不增加调色板位宽时引入假矿，否则使用可见方块中最常见的状态。
+  enhanced-anti-xray: true
+  block-update:
+    update-distance: 2
+    # 累计补发达到此数量时发送不含假矿的完整原始区块。-1 禁用。
+    updates-to-resent-whole-chunk: -1
+    update-pos-on-teleport: true
+    update-pos-on-non-entity-damage: true
+    # 仅在开始挖掘的目标距离玩家视点不超过六格时提前补发。
+    update-on-legal-interact-only: true
+  checks:
+    # false 时假定世界最低层的下方不可见；允许进入虚空的服务器应启用。
+    minimal-height: false
+    # false 时假定下界 Y=127 上方不可见；允许玩家到基岩顶层时应启用。
+    nether-roof: true
+    # 将完全封闭的单个透明方块视为遮挡物，可能提高下界压缩率。
+    invisible-single-block: false
+    # 隐藏被覆盖的熔岩池内部。玩家靠近熔岩时补发真实方块。
+    lava-pool: false
+
+entity-culling:
+  enabled: false
+  updates-per-second: 15
+  force-visible-distance: 8
+  max-distance: 512
+  # 每名玩家每轮最多检查的实体数量。
+  max-checks: 32
+  fast-raytrace: true
+  predict-player-position: true
+  # 不设置时使用逻辑处理器数量的三分之一。
+  # raytrace-threads: 2
+  # 可追踪实体少于这个数量时不执行遮挡判断；-1 始终执行。
+  cull-threshold: -1
+  excluded-types: [wither]
+
+dynamic-chunks:
+  enabled: false
+  # 使用已安装 ESU 且拦截客户端同名消息的 Velocity 代理发送限流信号。
+  # 需要 Paper 的 Velocity 转发配置。此模式下流量阈值在代理端配置。
+  velocity-esu: false
+  # 按后端所有玩家连接的已编码出站字节计，单位为 KiB/s。
+  total-kib-per-second: 6400
+  player-kib-per-second: 256
+  remaining-send-tokens: 8
+  throttle-ticks: 10
+
+afk:
+  enabled: false
+  idle-seconds: 120
+  entity-distance: 7
+  entity-update-interval-ticks: 5
+  # -1 保留全部，0 停发全部，正值表示允许接收的距离（方块）。
+  ranged-packets:
+    particle: 0
+    sound-effect: 8
+    entity-sound-effect: 10
+    hurt-animation: 0
+    damage-event: 0
+    entity-head-look: 0
+  global-packets:
+    time-update: true
+    player-info-update:
+      update-game-mode: true
+      update-latency: false
+
+entity-tracking:
+  enabled: false
+  # ESU 的实体类型追踪距离，单位为区块，并受服务端追踪距离配置约束。
+  client-tracking-range-override: {}
+  # 距离单位为方块，更新间隔单位为游戏刻。只处理列出的实体类型。
+  ranges:
+    zombie: 48
+  entity-type-update-interval:
+    zombie: 5
+
+skip-empty-movement:
+  enabled: false
+  # 使用 ESU 的零位移、零角度过滤规则。
+  esu-zero-movement: true
+
+high-latency:
+  enabled: false
+  # 高延迟连续达到设定时长后，逐步减少区块发送视距。
+  ping-ms: 150
+  duration-seconds: 60
+  min-view-distance: 5
+  # true 时只有客户端主动更改视距才能重置；false 时任意客户端设置更新均可。
+  new-view-distance-to-reset: false

@@ -28,6 +28,7 @@ dependencies {
     implementation(project(":mlc-waystone"))
     implementation(project(":mlc-styte"))
     implementation(project(":mlc-bot"))
+    implementation(project(":mlc-network"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testCompileOnly("io.papermc.paper:paper-api:26.3.build.+")
     testImplementation("org.mockito:mockito-core:5.24.0")

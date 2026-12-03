@@ -60,6 +60,9 @@ dependencies:
       required: false
       join-classpath: false
 permissions:
+  mlc.network.admin:
+    description: "热重载 MLC 网络优化配置"
+    default: op
   mlc.op:
     description: "管理 MLC"
     default: op

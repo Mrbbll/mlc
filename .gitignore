@@ -18,6 +18,7 @@ target/
 Thumbs.db
 
 test/
+!/mlc-network/src/test/
 !mlc-bot/src/test/
 !mlc-core/src/test/
 mlc-core/src/test/**

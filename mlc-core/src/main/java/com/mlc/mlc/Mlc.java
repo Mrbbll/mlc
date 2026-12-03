@@ -12,6 +12,7 @@ import com.mlc.mlc.mlcmain.menu.BuybackShop;
 import com.mlc.mlc.mlcmain.menu.WalletMenu;
 import com.mlc.mlc.mlcmain.web.MlcWeb;
 import com.mlc.mlc.totalassault.Totalassault;
+import com.mlc.network.NetworkModule;
 
 import com.github.retrooper.packetevents.PacketEvents;
 import io.github.retrooper.packetevents.factory.spigot.SpigotPacketEventsBuilder;
@@ -50,6 +51,7 @@ public final class Mlc extends JavaPlugin {
     private XaeroMapHook xaeroMapHook;
 
     private MlcWeb web;
+    private NetworkModule networkModule;
 
 
 
@@ -157,6 +159,9 @@ public final class Mlc extends JavaPlugin {
 
         web = MlcWeb.start(this);
 
+        networkModule = new NetworkModule(this);
+        networkModule.start();
+
         getLogger().info("\n\nmlc核心插件加载成功\n\n");
     }
 
@@ -184,6 +189,14 @@ public final class Mlc extends JavaPlugin {
             xaeroMapHook = null;
         }
         Balloon.shutdown();
+        if (networkModule != null) {
+            try {
+                networkModule.close();
+            } catch (RuntimeException e) {
+                getLogger().log(java.util.logging.Level.WARNING, "关闭网络优化模块失败", e);
+            }
+            networkModule = null;
+        }
         PacketEvents.getAPI().terminate();
         WalletMenu.closeAll();
         com.mlc.mlc.mlcmain.enchantments.enchantupgrade.EnchantUpgradeMenu.closeAll();
