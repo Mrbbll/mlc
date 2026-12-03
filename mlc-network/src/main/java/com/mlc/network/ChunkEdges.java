@@ -131,7 +131,7 @@ final class ChunkEdges {
     }
 
     private static byte computeVisibility(BlockState state, Set<Material> overrides) {
-        if (state.is(Blocks.LAVA)) return LAVA;
+        if (state.getBlock() == Blocks.LAVA) return LAVA;
         if (blocksView(state) && (overrides.isEmpty() || !overrides.contains(CraftMagicNumbers.getMaterial(state.getBlock())))) {
             return SOLID;
         }
