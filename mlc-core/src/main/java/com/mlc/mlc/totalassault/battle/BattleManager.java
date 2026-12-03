@@ -240,12 +240,13 @@ public final class BattleManager implements Listener {
             player.getInventory().setItem(8, null);
             player.setGameMode(original);
             player.setMaximumNoDamageTicks(originalMaximumNoDamageTicks);
-            if (moved) { try { teleport(player, Filereader.ArenaConfig.lobbySpawn()); } catch (RuntimeException ignored) { } }
+            if (moved) returnToLobby(player);
             if (started && challenge != null) {
                 try { Datamanager.rollbackAttempt(challenge.id(), Instant.now()); }
                 catch (SQLException rollback) { exception.addSuppressed(rollback); }
             }
-            plugin.getLogger().log(Level.SEVERE, "进入总力战出战失败", exception);
+            plugin.getLogger().log(Level.SEVERE, "总力战入场失败"
+                    + battleLogContext(player, challenge == null ? null : challenge.id(), attemptId), exception);
             player.sendMessage(TaText.line("<#b8ffde>无法进入出战，请稍后重试。"));
         }
     }
@@ -313,8 +314,9 @@ public final class BattleManager implements Listener {
             player.getInventory().setItem(8, null);
             player.setGameMode(original);
             player.setMaximumNoDamageTicks(originalMaximumNoDamageTicks);
-            if (moved) { try { teleport(player, Filereader.ArenaConfig.lobbySpawn()); } catch (RuntimeException ignored) { } }
-            plugin.getLogger().log(Level.SEVERE, "进入总力战模拟战失败", exception);
+            if (moved) returnToLobby(player);
+            plugin.getLogger().log(Level.SEVERE, "总力战模拟战入场失败"
+                    + battleLogContext(player, null, attemptId), exception);
             player.sendMessage(TaText.line("<#ffb4a8>无法进入模拟战，请稍后重试。"));
         }
     }
@@ -331,7 +333,10 @@ public final class BattleManager implements Listener {
         }
         // 超过四分钟才击败 Boss 时，按超时保存剩余进度处理。
         if (action.equals("通关") && System.nanoTime() - battle.startNanos() >= 240_000_000_000L) action = "保存";
-        if (battle.startNanos() == 0 && action.equals("保存")) action = "回退";
+        if (battle.startNanos() == 0 && action.equals("保存")) {
+            logRollback(player, Level.INFO, "入场演出尚未结束，无法保存出战进度", null);
+            action = "回退";
+        }
         long millis = battle.startNanos() == 0 ? 0 : Math.min(ATTEMPT_DURATION_MILLIS, Math.max(0, (System.nanoTime() - battle.startNanos()) / 1_000_000L));
 
         MockSession mock = battle.mockSession();
@@ -353,7 +358,8 @@ public final class BattleManager implements Listener {
                 default -> throw new IllegalArgumentException("未知出战操作");
             }
         } catch (SQLException exception) {
-            plugin.getLogger().log(Level.SEVERE, "保存总力战出战状态失败", exception);
+            plugin.getLogger().log(Level.SEVERE, "更新总力战出战状态失败，操作=" + action
+                    + battleLogContext(player, battle.challenge().id(), battle.attemptId()), exception);
             player.sendMessage(TaText.line("<#b8ffde>挑战状态保存失败，请联系管理员。"));
             return;
         }
@@ -475,11 +481,33 @@ public final class BattleManager implements Listener {
         intro.task = Bukkit.getScheduler().runTaskTimer(plugin, () -> advanceIntro(player, intro), 1L, 1L);
     }
 
+    /** 记录回退触发原因及关联出战，并保留异常堆栈供排查。 */
+    private void logRollback(Player player, Level level, String reason, Throwable exception) {
+        Battle battle = battles.get(player.getUniqueId());
+        if (battle == null) return;
+        String challengeId = battle.challenge() == null ? null : battle.challenge().id();
+        plugin.getLogger().log(level, "总力战触发出战回退，原因=" + reason
+                + battleLogContext(player, challengeId, battle.attemptId()), exception);
+    }
+
+    private static String battleLogContext(Player player, String challengeId, String attemptId) {
+        return "，玩家=" + player.getName()
+                + "，世界=" + player.getWorld().getName()
+                + "，挑战=" + (challengeId == null ? "无" : challengeId)
+                + "，出战=" + attemptId;
+    }
+
     /** 使用平滑插值沿配置点位移动，并对朝向使用最短旋转路径。 */
     private void advanceIntro(Player player, Intro intro) {
         if (intros.get(player.getUniqueId()) != intro) return;
-        if (!player.isOnline() || !intro.camera.isValid()) {
+        if (!player.isOnline()) {
+            logRollback(player, Level.INFO, "玩家在入场演出期间离线", null);
             finish(player, "回退", false);
+            return;
+        }
+        if (!intro.camera.isValid()) {
+            logRollback(player, Level.WARNING, "入场镜头实体失效", null);
+            finish(player, "回退", true);
             return;
         }
         try {
@@ -528,7 +556,7 @@ public final class BattleManager implements Listener {
                 if (intro.segment >= intro.config.points().size() - 1) completeIntro(player, intro);
             }
         } catch (RuntimeException exception) {
-            plugin.getLogger().log(Level.WARNING, "总力战入场演出失败，回退出战", exception);
+            logRollback(player, Level.WARNING, "入场演出失败：" + exception.getMessage(), exception);
             finish(player, "回退", true);
         }
     }
@@ -578,7 +606,7 @@ public final class BattleManager implements Listener {
                     ? "<#7ce8ff>【模拟战】出战开始，单次出战限时四分钟（不计入成绩与奖励）。"
                     : "<#b8ffde>出战开始，单次出战限时四分钟。"));
         } catch (RuntimeException exception) {
-            plugin.getLogger().log(Level.WARNING, "入场演出结束后无法开始战斗", exception);
+            logRollback(player, Level.WARNING, "入场演出结束后无法开始战斗：" + exception.getMessage(), exception);
             finish(player, "回退", true);
         }
     }
@@ -744,17 +772,30 @@ public final class BattleManager implements Listener {
         try { return player.teleport(location); } finally { internalTeleports.remove(player.getUniqueId()); }
     }
 
-    /** 返回大厅时检查传送结果，让玩家和管理员都能知道失败原因。 */
+    /** 大厅不可用或传送被拒绝时，尝试使用普通世界的出生点脱离场地。 */
     private void returnToLobby(Player player) {
         try {
-            if (!teleport(player, Filereader.ArenaConfig.lobbySpawn())) {
-                plugin.getLogger().warning("玩家返回总力战大厅的传送被取消：" + player.getName());
-                player.sendMessage(TaText.line("<#ffb4a8>返回大厅失败，传送被取消，请联系管理员。"));
-            }
+            if (teleport(player, Filereader.ArenaConfig.lobbySpawn())
+                    && !player.getWorld().getName().startsWith("ta_")) return;
+            plugin.getLogger().warning("玩家未能传送到总力战大厅：" + player.getName());
         } catch (RuntimeException exception) {
             plugin.getLogger().log(Level.SEVERE, "玩家返回总力战大厅失败：" + player.getName(), exception);
-            player.sendMessage(TaText.line("<#ffb4a8>返回大厅失败，请确认 lobbyworld 已加载并联系管理员。"));
         }
+        if (player.getWorld().getName().startsWith("ta_")) {
+            World fallback = Bukkit.getWorlds().stream()
+                    .filter(world -> !world.getName().startsWith("ta_"))
+                    .findFirst().orElse(null);
+            try {
+                if (fallback != null && teleport(player, fallback.getSpawnLocation())
+                        && !player.getWorld().getName().startsWith("ta_")) {
+                    player.sendMessage(TaText.line("<#ffd166>大厅暂不可用，已将你送到普通世界出生点。"));
+                    return;
+                }
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(Level.SEVERE, "玩家脱离总力战场地失败：" + player.getName(), exception);
+            }
+        }
+        player.sendMessage(TaText.line("<#ffb4a8>返回大厅失败，请联系管理员。"));
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -810,16 +851,19 @@ public final class BattleManager implements Listener {
         if (internalTeleports.contains(id) || !battles.containsKey(id)) return;
         // 同世界内使用末影珍珠、紫颂果等正常位移道具直接放行，不触发回退。
         if (sameWorld && isAllowedArenaTeleport(event.getCause())) return;
-        // 跨世界传送保留原目的地；同世界其他传送回退后在下一刻送回大厅，避免玩家滞留场地。
-        finish(event.getPlayer(), "回退", false);
-        if (sameWorld) {
-            Player player = event.getPlayer();
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                if (player.isOnline() && player.getWorld().getName().startsWith("ta_")) {
-                    returnToLobby(player);
-                }
-            });
-        }
+        Player player = event.getPlayer();
+        String destination = event.getTo() == null ? "无" : event.getTo().getWorld().getName();
+        logRollback(player, Level.WARNING,
+                "出战中触发外部传送，原因类型=" + event.getCause() + "，目标世界=" + destination, null);
+        finish(player, "回退", false);
+        if (battles.containsKey(id)) return;
+        // 等原传送处理完再检查实际位置，成功离开场地时保留原目的地。
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (player.isOnline() && !player.isDead() && !battles.containsKey(id)
+                    && player.getWorld().getName().startsWith("ta_")) {
+                returnToLobby(player);
+            }
+        });
     }
 
     static boolean isAllowedArenaTeleport(PlayerTeleportEvent.TeleportCause cause) {
@@ -832,21 +876,21 @@ public final class BattleManager implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         if (!battles.containsKey(id)) return;
+        logRollback(event.getPlayer(), Level.INFO, "玩家在出战期间离线", null);
         finish(event.getPlayer(), "回退", false);
         if (!battles.containsKey(id)) returnToLobby.add(id);
     }
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        if (!returnToLobby.remove(player.getUniqueId())) return;
+        UUID id = player.getUniqueId();
+        if (!returnToLobby.remove(id) && !player.getWorld().getName().startsWith("ta_")) return;
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (!player.isOnline()) { returnToLobby.add(player.getUniqueId()); return; }
-            try {
-                if (!teleport(player, Filereader.ArenaConfig.lobbySpawn())) returnToLobby.add(player.getUniqueId());
-            } catch (RuntimeException exception) {
-                returnToLobby.add(player.getUniqueId());
-                plugin.getLogger().log(Level.SEVERE, "断线后返回大厅失败", exception);
+            if (!player.isOnline()) {
+                returnToLobby.add(id);
+                return;
             }
+            if (!battles.containsKey(id) && player.getWorld().getName().startsWith("ta_")) returnToLobby(player);
         });
     }
     @EventHandler(priority = EventPriority.HIGH)
