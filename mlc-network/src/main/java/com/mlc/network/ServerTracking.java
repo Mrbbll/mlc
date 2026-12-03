@@ -1,18 +1,55 @@
 package com.mlc.network;
 
 import net.minecraft.world.entity.UpdateInterval;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.Player;
+import org.bukkit.Bukkit;
+import org.bukkit.World;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftEntityType;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
+import org.spigotmc.SpigotWorldConfig;
 import org.spigotmc.TrackingRange;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.WeakHashMap;
 
 final class ServerTracking {
+    enum SpigotTrackingType {
+        PLAYERS {
+            @Override int get(SpigotWorldConfig cfg) { return cfg.playerTrackingRange; }
+            @Override void set(SpigotWorldConfig cfg, int value) { cfg.playerTrackingRange = value; }
+        },
+        ANIMALS {
+            @Override int get(SpigotWorldConfig cfg) { return cfg.animalTrackingRange; }
+            @Override void set(SpigotWorldConfig cfg, int value) { cfg.animalTrackingRange = value; }
+        },
+        MONSTERS {
+            @Override int get(SpigotWorldConfig cfg) { return cfg.monsterTrackingRange; }
+            @Override void set(SpigotWorldConfig cfg, int value) { cfg.monsterTrackingRange = value; }
+        },
+        MISC {
+            @Override int get(SpigotWorldConfig cfg) { return cfg.miscTrackingRange; }
+            @Override void set(SpigotWorldConfig cfg, int value) { cfg.miscTrackingRange = value; }
+        },
+        DISPLAY {
+            @Override int get(SpigotWorldConfig cfg) { return cfg.displayTrackingRange; }
+            @Override void set(SpigotWorldConfig cfg, int value) { cfg.displayTrackingRange = value; }
+        },
+        OTHER {
+            @Override int get(SpigotWorldConfig cfg) { return cfg.otherTrackingRange; }
+            @Override void set(SpigotWorldConfig cfg, int value) { cfg.otherTrackingRange = value; }
+        };
+
+        abstract int get(SpigotWorldConfig cfg);
+        abstract void set(SpigotWorldConfig cfg, int value);
+    }
+
     private final Class<?> craftEntity = type("org.bukkit.craftbukkit.entity.CraftEntity");
     private final Method getHandle = method(craftEntity, "getHandle");
     private final Method getTracker = method(type("net.minecraft.world.entity.Entity"), "moonrise$getTrackedEntity");
@@ -24,6 +61,7 @@ final class ServerTracking {
     private final Map<Object, Original> originals = new WeakHashMap<>();
     private final Map<Object, Integer> originalTypeRanges = new HashMap<>();
     private final Map<Object, Integer> originalTypeIntervals = new HashMap<>();
+    private final Map<UUID, Map<SpigotTrackingType, Integer>> originalSpigotRanges = new HashMap<>();
 
     private record Original(int range, Object interval) {}
 
@@ -40,14 +78,24 @@ final class ServerTracking {
         });
     }
 
-    void apply(Entity entity, NetworkSettings.Tracking settings) {
+    int updateAllTrackedEntities(NetworkSettings.Tracking settings) {
+        int count = 0;
+        for (World world : Bukkit.getWorlds()) {
+            for (Entity entity : world.getEntities()) {
+                if (apply(entity, settings)) count++;
+            }
+        }
+        return count;
+    }
+
+    boolean apply(Entity entity, NetworkSettings.Tracking settings) {
         Integer nextRange = settings.ranges().get(entity.getType());
         Integer nextInterval = settings.intervals().get(entity.getType());
         Integer clientRange = settings.clientRanges().get(entity.getType());
-        if (nextRange == null && nextInterval == null && clientRange == null) return;
+        if (nextRange == null && nextInterval == null && clientRange == null) return false;
         var handle = (net.minecraft.world.entity.Entity) invoke(getHandle, entity);
         Object tracker = invoke(getTracker, handle);
-        if (tracker == null) return;
+        if (tracker == null) return false;
         Object state = get(serverEntity, tracker);
         originals.computeIfAbsent(tracker, ignored -> {
             Integer originalClientRange = originalTypeRanges.get(handle.getType());
@@ -60,6 +108,33 @@ final class ServerTracking {
         if (clientRange != null) nextRange = TrackingRange.getEntityTrackingRange(handle, clientRange << 4);
         if (nextRange != null) set(range, tracker, nextRange);
         if (nextInterval != null) set(interval, state, updateInterval(nextInterval));
+        return true;
+    }
+
+    static int getClientTrackingRange(EntityType type) {
+        return CraftEntityType.bukkitToMinecraft(type).clientTrackingRange();
+    }
+
+    static int getUpdateInterval(EntityType type) {
+        return CraftEntityType.bukkitToMinecraft(type).updateInterval();
+    }
+
+    static Map<String, Integer> getSpigotTrackingRanges(SpigotTrackingType type) {
+        Map<String, Integer> result = new LinkedHashMap<>();
+        for (World world : Bukkit.getWorlds()) {
+            SpigotWorldConfig cfg = ((CraftWorld) world).getHandle().spigotConfig;
+            result.put(world.getName(), type.get(cfg));
+        }
+        return result;
+    }
+
+    void setSpigotTrackingRange(SpigotTrackingType type, int value) {
+        for (World world : Bukkit.getWorlds()) {
+            SpigotWorldConfig cfg = ((CraftWorld) world).getHandle().spigotConfig;
+            originalSpigotRanges.computeIfAbsent(world.getUID(), ignored -> new HashMap<>())
+                .putIfAbsent(type, type.get(cfg));
+            type.set(cfg, value);
+        }
     }
 
     void restore() {
@@ -72,6 +147,13 @@ final class ServerTracking {
             set(interval, get(serverEntity, tracker), values.interval());
         });
         originals.clear();
+        originalSpigotRanges.forEach((worldId, values) -> {
+            World world = Bukkit.getWorld(worldId);
+            if (world == null) return;
+            SpigotWorldConfig cfg = ((CraftWorld) world).getHandle().spigotConfig;
+            values.forEach((type, rangeValue) -> type.set(cfg, rangeValue));
+        });
+        originalSpigotRanges.clear();
     }
 
     private static UpdateInterval updateInterval(int ticks) {

@@ -63,6 +63,9 @@ permissions:
   mlc.network.admin:
     description: "热重载 MLC 网络优化配置"
     default: op
+  mlc.network.culling.disable:
+    description: "跳过 MLC 实体遮挡剔除"
+    default: false
   mlc.op:
     description: "管理 MLC"
     default: op

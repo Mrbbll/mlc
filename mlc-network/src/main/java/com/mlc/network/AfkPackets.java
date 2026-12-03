@@ -12,9 +12,12 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPl
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSoundEffect;
 import net.minecraft.server.level.ServerLevel;
 
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.DoubleSupplier;
 
 final class AfkPackets {
+    private static final LongAdder SUPPRESSED = new LongAdder();
+
     record Rules(double particle, double sound, double entitySound, double hurt, double damage,
                  double headLook, boolean time, boolean gameMode, boolean latency) {}
 
@@ -27,16 +30,24 @@ final class AfkPackets {
         }
 
         double entityDistanceSquared(int id) {
-            var entity = level.getEntity(id);
-            if (entity == null) return Double.POSITIVE_INFINITY;
-            var pos = entity.position();
-            return distanceSquared(pos.x(), pos.y(), pos.z());
+            try {
+                var entity = level.getEntity(id);
+                if (entity == null) return Double.POSITIVE_INFINITY;
+                var pos = entity.position();
+                return distanceSquared(pos.x(), pos.y(), pos.z());
+            } catch (RuntimeException ignored) {
+                return Double.POSITIVE_INFINITY;
+            }
         }
+    }
+
+    static long suppressedCount() {
+        return SUPPRESSED.sum();
     }
 
     static boolean suppress(PacketSendEvent event, Position viewer, Rules rules) {
         if (!(event.getPacketType() instanceof PacketType.Play.Server type)) return false;
-        return switch (type) {
+        boolean cancel = switch (type) {
             case PARTICLE -> outside(rules.particle(), () -> {
                 var pos = new WrapperPlayServerParticle(event).getPosition();
                 return viewer.distanceSquared(pos.x, pos.y, pos.z);
@@ -54,12 +65,15 @@ final class AfkPackets {
             case ENTITY_HEAD_LOOK -> outside(rules.headLook(), () ->
                 viewer.entityDistanceSquared(new WrapperPlayServerEntityHeadLook(event).getEntityId()));
             case TIME_UPDATE -> !rules.time();
-            case PLAYER_INFO_UPDATE -> new WrapperPlayServerPlayerInfoUpdate(event).getActions().stream()
-                .allMatch(action -> switch (action) {
-                    case UPDATE_LATENCY -> !rules.latency();
-                    case UPDATE_GAME_MODE -> !rules.gameMode();
-                    default -> false;
-                });
+            case PLAYER_INFO_UPDATE -> {
+                var actions = new WrapperPlayServerPlayerInfoUpdate(event).getActions();
+                yield !actions.isEmpty() && actions.stream()
+                    .allMatch(action -> switch (action) {
+                        case UPDATE_LATENCY -> !rules.latency();
+                        case UPDATE_GAME_MODE -> !rules.gameMode();
+                        default -> false;
+                    });
+            }
             case PLAYER_INFO -> switch (new WrapperPlayServerPlayerInfo(event).getAction()) {
                 case UPDATE_LATENCY -> !rules.latency();
                 case UPDATE_GAME_MODE -> !rules.gameMode();
@@ -67,6 +81,8 @@ final class AfkPackets {
             };
             default -> false;
         };
+        if (cancel) SUPPRESSED.increment();
+        return cancel;
     }
 
     private static boolean outside(double radius, DoubleSupplier squaredDistance) {

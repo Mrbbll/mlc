@@ -25,6 +25,7 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.BlockState;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
@@ -34,6 +35,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -47,6 +49,7 @@ final class ChunkOptimizer {
     private final Map<UUID, View> views = new ConcurrentHashMap<>();
     private final Map<ClientVersion, Map<Integer, Boolean>> occlusion = new ConcurrentHashMap<>();
     private volatile NetworkSettings.Chunks settings;
+    private volatile Map<List<Material>, int[]> nativeFillCache = Map.of();
     private final LongAdder optimizedChunks = new LongAdder();
     private final LongAdder revealedBlocks = new LongAdder();
     private final LongAdder resentChunks = new LongAdder();
@@ -81,29 +84,69 @@ final class ChunkOptimizer {
         final Map<Long, Mask> resendRetries = new HashMap<>();
         volatile boolean pending;
         boolean revealPosition;
-        final World.Environment environment;
-        final UUID world;
-        final String worldName;
-        final World sourceWorld;
+        volatile UUID worldId;
 
         View(Player player) {
-            sourceWorld = player.getWorld();
-            world = sourceWorld.getUID();
-            worldName = sourceWorld.getName();
-            environment = sourceWorld.getEnvironment();
+            this.worldId = player.getWorld().getUID();
         }
     }
 
     void configure(NetworkSettings.Chunks settings) {
         this.settings = settings;
+        if (settings.enabled()) {
+            ChunkEdges.rebuildCache(settings.nonInvisibleBlocks());
+            Map<List<Material>, int[]> fillIds = new HashMap<>();
+            cacheFills(fillIds, settings.overworld());
+            cacheFills(fillIds, settings.nether());
+            cacheFills(fillIds, settings.end());
+            for (var entry : settings.worldFills().values()) {
+                cacheFills(fillIds, entry);
+            }
+            nativeFillCache = Map.copyOf(fillIds);
+        }
+    }
+
+    private static void cacheFills(Map<List<Material>, int[]> cache, List<Material> materials) {
+        if (cache.containsKey(materials)) return;
+        int[] ids = new int[materials.size()];
+        for (int i = 0; i < materials.size(); i++) {
+            var blockData = materials.get(i).createBlockData();
+            ids[i] = net.minecraft.world.level.block.Block.getId(((CraftBlockData) blockData).getState());
+        }
+        cache.put(materials, ids);
     }
 
     void add(Player player) {
         views.put(player.getUniqueId(), new View(player));
     }
 
+    void onWorldChanged(Player player) {
+        View view = views.get(player.getUniqueId());
+        if (view == null) {
+            add(player);
+            return;
+        }
+        UUID currentWorld = player.getWorld().getUID();
+        synchronized (view) {
+            if (!currentWorld.equals(view.worldId)) {
+                clearViewState(view, currentWorld);
+            }
+        }
+    }
+
     void remove(UUID player) {
         views.remove(player);
+    }
+
+    private static void clearViewState(View view, UUID nextWorldId) {
+        view.masks.clear();
+        view.updates.clear();
+        view.revealRetries.clear();
+        view.fullChunks.clear();
+        view.resendRetries.clear();
+        view.pending = false;
+        view.revealPosition = false;
+        view.worldId = nextWorldId;
     }
 
     void send(PacketSendEvent event) {
@@ -112,13 +155,7 @@ final class ChunkOptimizer {
         var type = event.getPacketType();
         synchronized (view) {
             if (type == PacketType.Play.Server.RESPAWN) {
-                view.masks.clear();
-                view.updates.clear();
-                view.revealRetries.clear();
-                view.fullChunks.clear();
-                view.resendRetries.clear();
-                view.pending = false;
-                view.revealPosition = false;
+                clearViewState(view, null);
             } else if (type == PacketType.Play.Server.UNLOAD_CHUNK && !view.masks.isEmpty()) {
                 var packet = new WrapperPlayServerUnloadChunk(event);
                 long key = Chunk.getChunkKey(packet.getChunkX(), packet.getChunkZ());
@@ -154,19 +191,27 @@ final class ChunkOptimizer {
         }
         NetworkSettings.Chunks config = settings;
         if (!config.enabled()) return;
+        if (!(event.getPlayer() instanceof CraftPlayer craftPlayer)) return;
+        World world = craftPlayer.getHandle().level().getWorld();
+        if (!world.getUID().equals(view.worldId)) {
+            clearViewState(view, world.getUID());
+        }
 
         BaseChunk[] sections = column.getChunks();
         if (sections == null || sections.length == 0) return;
         ClientVersion version = event.getUser().getPacketVersion();
-        int minY = event.getUser().getMinWorldHeight(version);
-        var fills = config.fills(view.worldName, view.environment);
+        boolean nativeVersion = version == PacketEvents.getAPI().getServerManager().getVersion().toClientVersion();
+        int minY = world.getMinHeight();
+        var fills = config.fills(world.getName(), world.getEnvironment());
+        int[] nativeFills = nativeVersion ? nativeFillCache.get(fills) : null;
 
         int size = sections.length * 4096;
         int[] states = new int[size];
         boolean[] opaque = new boolean[size];
-        Map<Integer, Boolean> columnOcclusion = new HashMap<>();
-        IntPredicate classify = state -> columnOcclusion.computeIfAbsent(state,
-            id -> isOpaque(version, id, config.nonInvisibleBlocks()));
+        Map<Integer, Boolean> columnOcclusion = nativeVersion ? null : new HashMap<>();
+        IntPredicate classify = nativeVersion
+            ? id -> ChunkEdges.classifyStateId(id) == ChunkEdges.SOLID
+            : state -> columnOcclusion.computeIfAbsent(state, id -> isOpaque(version, id, config.nonInvisibleBlocks()));
         for (int section = 0; section < sections.length; section++) {
             if (!(sections[section] instanceof Chunk_v1_18 data)) return;
             readSection(data.getChunkData(), section * 4096, states, opaque, classify);
@@ -183,20 +228,23 @@ final class ChunkOptimizer {
         DataPalette[] replacement = new DataPalette[sections.length];
         int height = sections.length * 16;
         boolean[][] lavaEdges = config.lavaPool() ? new boolean[4][height * 16] : null;
-        boolean[][] edges = ChunkEdges.read(view.sourceWorld, column.getX(), column.getZ(),
+        boolean[][] edges = ChunkEdges.read(world, column.getX(), column.getZ(),
             height, config.nonInvisibleBlocks(), lavaEdges);
         BitSet invisible = findInvisible(opaque, edges, protectedBlocks, minY,
-            !config.checkMinimumHeight(), view.environment == World.Environment.NETHER && !config.checkNetherRoof(),
+            !config.checkMinimumHeight(), world.getEnvironment() == World.Environment.NETHER && !config.checkNetherRoof(),
             config.invisibleSingleBlock());
         if (lavaEdges != null) {
             BitSet lava = new BitSet(size);
-            Map<Integer, Boolean> lavaStates = new HashMap<>();
+            Map<Integer, Boolean> lavaStates = nativeVersion ? null : new HashMap<>();
             for (int i = 0; i < size; i++) {
                 if (opaque[i]) continue;
-                if (lavaStates.computeIfAbsent(states[i], id -> {
-                    var state = WrappedBlockState.getByGlobalId(version, id, false);
-                    return state != null && state.getType() == StateTypes.LAVA;
-                })) lava.set(i);
+                boolean isLava = nativeVersion
+                    ? ChunkEdges.classifyStateId(states[i]) == ChunkEdges.LAVA
+                    : lavaStates.computeIfAbsent(states[i], id -> {
+                        var state = WrappedBlockState.getByGlobalId(version, id, false);
+                        return state != null && state.getType() == StateTypes.LAVA;
+                    });
+                if (isLava) lava.set(i);
             }
             addCoveredLava(invisible, protectedBlocks, opaque, edges, lava, lavaEdges,
                 !config.checkMinimumHeight());
@@ -211,10 +259,16 @@ final class ChunkOptimizer {
             BitSet candidates = hasCandidates ? invisible.get(start, start + 4096) : new BitSet();
             // A singleton can only be replaced without increasing its packet size if the whole section is hidden.
             if (original.palette instanceof SingletonPalette && candidates.cardinality() != 4096) continue;
-            Material material = fills.get(ThreadLocalRandom.current().nextInt(fills.size()));
-            var fill = WrappedBlockState.getByString(version, material.getKey().toString(), false);
-            if (fill == null) continue;
-            replacement[section] = compactHidden(states, start, candidates, fill.getGlobalId(),
+            int fillId;
+            if (nativeFills != null && nativeFills.length > 0) {
+                fillId = nativeFills[ThreadLocalRandom.current().nextInt(nativeFills.length)];
+            } else {
+                Material material = fills.get(ThreadLocalRandom.current().nextInt(fills.size()));
+                var fill = WrappedBlockState.getByString(version, material.getKey().toString(), false);
+                if (fill == null) continue;
+                fillId = fill.getGlobalId();
+            }
+            replacement[section] = compactHidden(states, start, candidates, fillId,
                 config.enhancedAntiXray(), original);
             rewritten |= replacement[section] != null;
             for (int i = candidates.nextSetBit(0); i >= 0; i = candidates.nextSetBit(i + 1)) {
@@ -444,9 +498,10 @@ final class ChunkOptimizer {
             String state = wrapped.toString();
             int properties = state.indexOf('[');
             Material type = Material.matchMaterial(properties < 0 ? state : state.substring(0, properties));
-            if (type == null || !type.isOccluding() || type.isInteractable() || type.hasGravity()) return false;
+            if (type == null || !type.isOccluding() || type.hasGravity()) return false;
             try {
-                return Bukkit.createBlockData(state).isOccluding();
+                return Bukkit.createBlockData(state) instanceof CraftBlockData blockData
+                    && ChunkEdges.blocksView(blockData.getState());
             } catch (IllegalArgumentException ignored) {
                 return false;
             }
@@ -454,6 +509,9 @@ final class ChunkOptimizer {
     }
 
     private boolean isOpaque(ClientVersion version, int id, Set<Material> overrides) {
+        if (version == PacketEvents.getAPI().getServerManager().getVersion().toClientVersion()) {
+            return ChunkEdges.classifyStateId(id) == ChunkEdges.SOLID;
+        }
         if (!isOpaque(version, id)) return false;
         if (overrides.isEmpty()) return true;
         var wrapped = WrappedBlockState.getByGlobalId(version, id, false);
@@ -506,7 +564,7 @@ final class ChunkOptimizer {
 
     void reveal(Player player, int x, int y, int z) {
         View view = views.get(player.getUniqueId());
-        if (view == null || !view.world.equals(player.getWorld().getUID())) return;
+        if (view == null || !player.getWorld().getUID().equals(view.worldId)) return;
         Map<Position, BlockState> output = new LinkedHashMap<>();
         synchronized (view) {
             collectNear(player.getWorld(), view, new Position(x, y, z), output);
@@ -530,7 +588,7 @@ final class ChunkOptimizer {
     void tick(Player player) {
         View view = views.get(player.getUniqueId());
         World world = player.getWorld();
-        if (view == null || !view.pending || !view.world.equals(world.getUID())) return;
+        if (view == null || !view.pending || !world.getUID().equals(view.worldId)) return;
         Map<Position, BlockState> output = new LinkedHashMap<>();
         Map<Position, BlockState> retryOutput = new LinkedHashMap<>();
         synchronized (view) {
@@ -679,7 +737,7 @@ final class ChunkOptimizer {
     void restore(Player player) {
         View view = views.get(player.getUniqueId());
         World world = player.getWorld();
-        if (view == null || !view.world.equals(world.getUID())) return;
+        if (view == null || !world.getUID().equals(view.worldId)) return;
         synchronized (view) {
             var masks = Map.copyOf(view.masks);
             view.masks.clear();

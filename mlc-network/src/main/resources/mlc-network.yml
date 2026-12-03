@@ -1,7 +1,7 @@
 # /mlcnetwork reload 重新读取本文件。所有功能可独立启停。
 
 chunk-data:
-  enabled: false
+  enabled: true
   # 只修改发往客户端的区块包。启用 Minecraft 网络压缩，并关闭同一世界的其他反矿透重写。
   # 更换填充列表后，已发送的区块会在重新发送时采用新设置。
   # 未列出的世界使用 _default。
@@ -32,15 +32,13 @@ chunk-data:
     # 将完全封闭的单个透明方块视为遮挡物，可能提高下界压缩率。
     invisible-single-block: false
     # 隐藏被覆盖的熔岩池内部。玩家靠近熔岩时补发真实方块。
-    lava-pool: false
+    lava-pool: true
 
 entity-culling:
-  enabled: false
+  enabled: true
   updates-per-second: 15
-  force-visible-distance: 8
+  force-visible-distance: 5
   max-distance: 512
-  # 每名玩家每轮最多检查的实体数量。
-  max-checks: 32
   fast-raytrace: true
   predict-player-position: true
   # 不设置时使用逻辑处理器数量的三分之一。
@@ -50,21 +48,34 @@ entity-culling:
   excluded-types: [wither]
 
 dynamic-chunks:
-  enabled: false
-  # 使用已安装 ESU 且拦截客户端同名消息的 Velocity 代理发送限流信号。
-  # 需要 Paper 的 Velocity 转发配置。此模式下流量阈值在代理端配置。
-  velocity-esu: false
-  # 按后端所有玩家连接的已编码出站字节计，单位为 KiB/s。
+  enabled: true
+  # 同时限制区块加载与生成令牌。
+  throttle-load-and-generate: true
+  # 按后端所有玩家连接的估算网络出站速率计，单位为 KiB/s。
   total-kib-per-second: 6400
   player-kib-per-second: 256
   remaining-send-tokens: 8
   throttle-ticks: 10
 
+traffic-monitor:
+  ack-packet-length: 54
+  include-padding: false
+  include-layer2: false
+  include-layer1: false
+  outgoing-pps-multiplier: 1.0
+  incoming-pps-multiplier: 1.0
+
 afk:
-  enabled: false
+  enabled: true
   idle-seconds: 120
-  entity-distance: 7
-  entity-update-interval-ticks: 5
+  # 新加入服务器的玩家至少等待此秒数后才可能进入挂机省流模式。
+  minimum-activate-delay-seconds: 30
+  entity-tracking:
+    enabled: true
+  limited-packet:
+    enabled: true
+  entity-distance: 0
+  entity-update-interval-ticks: 60
   # -1 保留全部，0 停发全部，正值表示允许接收的距离（方块）。
   ranged-packets:
     particle: 0
@@ -78,9 +89,14 @@ afk:
     player-info-update:
       update-game-mode: true
       update-latency: false
+  messages:
+    enabled: true
+    activated: "<yellow>挂机省流模式已开启，世界状态更新将适当延迟。"
+    activated-subtitle: "<gray>挂机省流模式激活中"
+    deactivated-subtitle: "<green>挂机省流模式已关闭"
 
 entity-tracking:
-  enabled: false
+  enabled: true
   # ESU 的实体类型追踪距离，单位为区块，并受服务端追踪距离配置约束。
   client-tracking-range-override: {}
   # 距离单位为方块，更新间隔单位为游戏刻。只处理列出的实体类型。
@@ -90,14 +106,14 @@ entity-tracking:
     zombie: 5
 
 skip-empty-movement:
-  enabled: false
+  enabled: true
   # 使用 ESU 的零位移、零角度过滤规则。
   esu-zero-movement: true
 
 high-latency:
-  enabled: false
+  enabled: true
   # 高延迟连续达到设定时长后，逐步减少区块发送视距。
-  ping-ms: 150
+  ping-ms: 100
   duration-seconds: 60
   min-view-distance: 5
   # true 时只有客户端主动更改视距才能重置；false 时任意客户端设置更新均可。

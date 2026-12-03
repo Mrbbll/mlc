@@ -1,5 +1,7 @@
 package com.mlc.network;
 
+import it.unimi.dsi.fastutil.objects.Reference2ByteOpenHashMap;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.GlobalPalette;
@@ -17,10 +19,52 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Reads only already-loaded neighboring sections; an unavailable edge remains visible. */
 final class ChunkEdges {
-    private static final byte VISIBLE = 0;
-    private static final byte SOLID = 1;
-    private static final byte LAVA = 2;
+    static final byte VISIBLE = 0;
+    static final byte SOLID = 1;
+    static final byte LAVA = 2;
     private static final Map<BlockState, Boolean> OCCLUDES = new ConcurrentHashMap<>();
+    private static volatile ByteCache cache;
+
+    private record ByteCache(byte[] byId, Reference2ByteOpenHashMap<BlockState> byState, Set<Material> overrides) {}
+
+    static void rebuildCache(Set<Material> overrides) {
+        Set<Material> normalized = overrides == null ? Set.of() : Set.copyOf(overrides);
+        ByteCache current = cache;
+        if (current != null && current.overrides().equals(normalized)) return;
+
+        int size = Block.BLOCK_STATE_REGISTRY.size();
+        byte[] byId = new byte[size];
+        Reference2ByteOpenHashMap<BlockState> byState = new Reference2ByteOpenHashMap<>(size);
+        byState.defaultReturnValue(VISIBLE);
+        for (int id = 0; id < size; id++) {
+            BlockState state = Block.BLOCK_STATE_REGISTRY.byId(id);
+            if (state == null) continue;
+            byte value = computeVisibility(state, normalized);
+            byId[id] = value;
+            if (value != VISIBLE) byState.put(state, value);
+        }
+        cache = new ByteCache(byId, byState, normalized);
+    }
+
+    static byte classifyStateId(int stateId) {
+        ByteCache current = cache;
+        if (current == null) {
+            rebuildCache(Set.of());
+            current = cache;
+        }
+        if (stateId < 0 || stateId >= current.byId().length) return VISIBLE;
+        return current.byId()[stateId];
+    }
+
+    static byte classifyBlockState(BlockState state) {
+        if (state == null) return VISIBLE;
+        ByteCache current = cache;
+        if (current == null) {
+            rebuildCache(Set.of());
+            current = cache;
+        }
+        return current.byState().getByte(state);
+    }
 
     static boolean[][] read(World world, int chunkX, int chunkZ, int height, Set<Material> overrides,
                             boolean[][] lavaEdges) {
@@ -68,13 +112,25 @@ final class ChunkEdges {
                     // A block change can append an entry after we copied this local palette.
                     byte visibility = local == null ? visibility(palette.valueFor(id), overrides)
                         : id < local.length ? local[id] : VISIBLE;
-                    edge[start + y * 16 + side] = visibility != VISIBLE;
+                    if (visibility == SOLID) {
+                        edge[start + y * 16 + side] = true;
+                    } else if (visibility == LAVA && lava != null) {
+                        lava[start + y * 16 + side] = true;
+                    }
                 }
             }
         }
     }
 
     private static byte visibility(BlockState state, Set<Material> overrides) {
+        ByteCache current = cache;
+        if (current != null && current.overrides().equals(overrides)) {
+            return current.byState().getByte(state);
+        }
+        return computeVisibility(state, overrides);
+    }
+
+    private static byte computeVisibility(BlockState state, Set<Material> overrides) {
         if (state.is(Blocks.LAVA)) return LAVA;
         if (blocksView(state) && (overrides.isEmpty() || !overrides.contains(CraftMagicNumbers.getMaterial(state.getBlock())))) {
             return SOLID;

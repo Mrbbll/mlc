@@ -14,7 +14,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk, Tracking tracking,
-                       boolean skipEmptyMovement, boolean esuZeroMovement, Latency latency) {
+                       boolean skipEmptyMovement, boolean esuZeroMovement, Latency latency,
+                       TrafficMonitor trafficMonitor) {
 
     record Chunks(boolean enabled, List<Material> overworld, List<Material> nether, List<Material> end,
                   int radius, boolean enhancedAntiXray, boolean checkMinimumHeight,
@@ -32,19 +33,36 @@ record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk,
             };
         }
     }
+
     record Culling(boolean enabled, int period, int visible, int distance, int checks, Set<EntityType> excluded,
                    boolean fastRaytrace, boolean predictMovement, int threshold, int raytraceThreads,
                    int updatesPerSecond) {}
-    record Dynamic(boolean enabled, long totalBytes, long playerBytes, int reserve, int ticks, boolean velocity) {}
-    record Afk(boolean enabled, int seconds, int entities, int entityUpdateTicks, AfkPackets.Rules packets) {}
+
+    record Dynamic(boolean enabled, long totalBytes, long playerBytes, int reserve, int ticks,
+                   boolean throttleLoadAndGenerate) {}
+
+    record Afk(boolean enabled, int seconds, int minimumActivateDelaySeconds,
+               boolean entityTrackingEnabled, boolean limitedPacketEnabled,
+               int entities, int entityUpdateTicks, AfkPackets.Rules packets,
+               boolean messagesEnabled, String activatedMessage, String activatedSubtitle,
+               String deactivatedSubtitle) {}
+
     record Tracking(boolean enabled, Map<EntityType, Integer> ranges, Map<EntityType, Integer> intervals,
                     Map<EntityType, Integer> clientRanges) {
         boolean appliesTo(EntityType type) {
             return ranges.containsKey(type) || intervals.containsKey(type) || clientRanges.containsKey(type);
         }
     }
+
     record Latency(boolean enabled, int high, int seconds, int distance, int low, int recoverySeconds,
                    boolean progressive, boolean newViewDistanceToReset) {}
+
+    record TrafficMonitor(int ackPacketLength, NetworkUtils.EstimatorOptions estimatorOptions,
+                          double outgoingPpsMultiplier, double incomingPpsMultiplier) {
+        static final TrafficMonitor DEFAULT = new TrafficMonitor(
+            54, NetworkUtils.EstimatorOptions.DEFAULT, 1.0, 1.0
+        );
+    }
 
     static NetworkSettings read(YamlConfiguration y) {
         int visible = number(y, "entity-culling.force-visible-distance", 1, 128);
@@ -52,37 +70,59 @@ record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk,
             readChunks(y),
             new Culling(enabled(y, "entity-culling"), optionalNumber(y, "entity-culling.period-ticks", 5, 1, 200),
                 visible, number(y, "entity-culling.max-distance", visible, 1024),
-                number(y, "entity-culling.max-checks", 1, 256),
+                optionalNumber(y, "entity-culling.max-checks", 32, 1, 256),
                 y.getStringList("entity-culling.excluded-types").stream().map(NetworkSettings::entityType).collect(Collectors.toUnmodifiableSet()),
                 y.getBoolean("entity-culling.fast-raytrace", false),
                 y.getBoolean("entity-culling.predict-player-position", false),
                 optionalNumber(y, "entity-culling.cull-threshold", -1, -1, Integer.MAX_VALUE),
                 optionalNumber(y, "entity-culling.raytrace-threads",
                     Math.min(64, Math.max(1, Runtime.getRuntime().availableProcessors() / 3)), 1, 64),
-                optionalNumber(y, "entity-culling.updates-per-second", 0, 1, 20)),
+                optionalNumber(y, "entity-culling.updates-per-second", 15, 1, 20)),
             new Dynamic(enabled(y, "dynamic-chunks"),
                 1024L * number(y, "dynamic-chunks.total-kib-per-second", 1, 1_000_000),
                 1024L * number(y, "dynamic-chunks.player-kib-per-second", 1, 1_000_000),
                 number(y, "dynamic-chunks.remaining-send-tokens", 1, 1000),
                 number(y, "dynamic-chunks.throttle-ticks", 1, 40),
-                y.getBoolean("dynamic-chunks.velocity-esu", false)),
+                y.getBoolean("dynamic-chunks.throttle-load-and-generate", true)),
             readAfk(y),
-            new Tracking(enabled(y, "entity-tracking"), entities(y, "entity-tracking.ranges", 8, 256),
-                entities(y, y.contains("entity-tracking.entity-type-update-interval")
-                    ? "entity-tracking.entity-type-update-interval" : "entity-tracking.update-intervals", 1, Integer.MAX_VALUE),
+            new Tracking(enabled(y, "entity-tracking"),
+                y.contains("entity-tracking.ranges") ? entities(y, "entity-tracking.ranges", 8, 256) : Map.of(),
+                y.contains("entity-tracking.entity-type-update-interval")
+                    ? entities(y, "entity-tracking.entity-type-update-interval", 1, Integer.MAX_VALUE)
+                    : (y.contains("entity-tracking.update-intervals")
+                        ? entities(y, "entity-tracking.update-intervals", 1, Integer.MAX_VALUE)
+                        : Map.of()),
                 y.contains("entity-tracking.client-tracking-range-override")
                     ? entities(y, "entity-tracking.client-tracking-range-override", 0, 32) : Map.of()),
             enabled(y, "skip-empty-movement"),
             y.getBoolean("skip-empty-movement.esu-zero-movement", false),
-            readLatency(y));
+            readLatency(y),
+            readTrafficMonitor(y));
+    }
+
+    private static TrafficMonitor readTrafficMonitor(YamlConfiguration y) {
+        int ack = optionalNumber(y, "traffic-monitor.ack-packet-length", 54, 0, 1500);
+        var estimator = new NetworkUtils.EstimatorOptions(
+            y.getBoolean("traffic-monitor.include-padding", false),
+            y.getBoolean("traffic-monitor.include-layer2", false),
+            y.getBoolean("traffic-monitor.include-layer1", false)
+        );
+        double outMult = positiveDouble(y, "traffic-monitor.outgoing-pps-multiplier", 1.0);
+        double inMult = positiveDouble(y, "traffic-monitor.incoming-pps-multiplier", 1.0);
+        return new TrafficMonitor(ack, estimator, outMult, inMult);
     }
 
     private static Afk readAfk(YamlConfiguration y) {
         boolean legacy = y.contains("afk.effects-distance") && !y.contains("afk.ranged-packets");
         int effects = legacy ? number(y, "afk.effects-distance", 0, 128) : 0;
-        return new Afk(enabled(y, "afk"), number(y, "afk.idle-seconds", 5, 86400),
+        return new Afk(enabled(y, "afk"),
+            number(y, "afk.idle-seconds", 5, 86400),
+            optionalNumber(y, "afk.minimum-activate-delay-seconds", 30, 0, 86400),
+            y.getBoolean("afk.entity-tracking.enabled", true),
+            y.getBoolean("afk.limited-packet.enabled", true),
             number(y, "afk.entity-distance", 1, 128),
-            optionalNumber(y, "afk.entity-update-interval-ticks", 5, 1, 200), new AfkPackets.Rules(
+            optionalNumber(y, "afk.entity-update-interval-ticks", 5, 1, 200),
+            new AfkPackets.Rules(
                 legacy ? effects : packetDistance(y, "particle", 0),
                 legacy ? effects : packetDistance(y, "sound-effect", 8),
                 packetDistance(y, "entity-sound-effect", legacy ? -1 : 10),
@@ -91,7 +131,11 @@ record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk,
                 packetDistance(y, "entity-head-look", legacy ? -1 : 0),
                 y.getBoolean("afk.global-packets.time-update", true),
                 y.getBoolean("afk.global-packets.player-info-update.update-game-mode", true),
-                y.getBoolean("afk.global-packets.player-info-update.update-latency", legacy)));
+                y.getBoolean("afk.global-packets.player-info-update.update-latency", legacy)),
+            y.getBoolean("afk.messages.enabled", true),
+            y.getString("afk.messages.activated", "<yellow>挂机省流模式已开启，世界状态更新将适当延迟。"),
+            y.getString("afk.messages.activated-subtitle", "<gray>挂机省流模式激活中"),
+            y.getString("afk.messages.deactivated-subtitle", "<green>挂机省流模式已关闭"));
     }
 
     private static double packetDistance(YamlConfiguration y, String name, double fallback) {
@@ -102,6 +146,15 @@ record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk,
             if (Double.isFinite(distance) && (distance == -1 || distance >= 0)) return distance;
         }
         throw new IllegalArgumentException(path + " 必须为 -1 或非负距离");
+    }
+
+    private static double positiveDouble(YamlConfiguration y, String path, double fallback) {
+        if (!y.contains(path)) return fallback;
+        if (y.get(path) instanceof Number number) {
+            double val = number.doubleValue();
+            if (Double.isFinite(val) && val > 0.0) return val;
+        }
+        throw new IllegalArgumentException(path + " 必须为正数");
     }
 
     private static Latency readLatency(YamlConfiguration y) {
