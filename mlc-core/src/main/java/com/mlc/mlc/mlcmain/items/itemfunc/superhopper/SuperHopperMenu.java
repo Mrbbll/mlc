@@ -179,13 +179,14 @@ public final class SuperHopperMenu implements Listener {
         }
         inv.setItem(SLOT_SHULKER_PACK, icon(
                 entry.shulkerPackMode ? Material.PURPLE_SHULKER_BOX : Material.SHULKER_BOX,
-                entry.shulkerPackMode ? "<#c77dff>潜影盒打包模式：已开启（漏斗已锁定）" : "<#b8ffde>潜影盒打包模式：未开启",
-                "<#aab8b0>开启要求：漏斗自身 5 格只能放<#d8e3dc>原版空潜影盒<#aab8b0>且至少 1 个",
-                "<#aab8b0>开启后漏斗将锁定，不会把空盒推入下方容器",
+                entry.shulkerPackMode ? "<#c77dff>潜影盒打包模式：已开启" : "<#b8ffde>潜影盒打包模式：未开启",
+                "<#aab8b0>可随时开启；放入原版空潜影盒后可打包",
+                "<#aab8b0>仅接收普通可堆叠物品和原版空潜影盒",
+                "<#aab8b0>开启后漏斗锁定，不再主动推送库存物品",
                 "<#aab8b0>标准物品攒满整盒（27 组）瞬时打包存入目标容器",
                 "<#aab8b0>当前空盒余量：" + (emptyBoxes > 0 ? "<#7CFF4D>" + emptyBoxes : "<#ff8a80>0")
                         + " <#aab8b0>· 待打包：<#ffd166>" + bufferedTypes + " <#aab8b0>种 / <#ffd166>" + bufferedItems + " <#aab8b0>个",
-                entry.shulkerPackMode ? "<#ffd166>» 点击关闭打包模式（解锁漏斗）" : "<#b8ffde>» 点击检查并开启打包模式"
+                entry.shulkerPackMode ? "<#ffd166>» 点击关闭打包模式" : "<#b8ffde>» 点击开启打包模式"
         ));
 
         List<String> bufferLore = new ArrayList<>();
@@ -237,7 +238,7 @@ public final class SuperHopperMenu implements Listener {
         }
 
         String packStatus = entry.shulkerPackMode
-                ? "<#c77dff>已开启（漏斗锁定，空盒余量 " + (emptyBoxes > 0 ? "<#7CFF4D>" + emptyBoxes : "<#ff8a80>0") + "<#c77dff>）"
+                ? "<#c77dff>已开启（空盒余量 " + (emptyBoxes > 0 ? "<#7CFF4D>" + emptyBoxes : "<#ff8a80>0") + "<#c77dff>）"
                 : "<#aab8b0>未开启";
         inv.setItem(SLOT_SUMMARY, icon(
                 Material.ENDER_CHEST,
