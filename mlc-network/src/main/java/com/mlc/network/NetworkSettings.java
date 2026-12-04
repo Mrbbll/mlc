@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk, Tracking tracking,
+record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk, Tracking tracking, PortalMobAi portalMobAi, SpawnerMobAi spawnerMobAi,
                        boolean skipEmptyMovement, boolean esuZeroMovement, Latency latency,
                        TrafficMonitor trafficMonitor) {
 
@@ -56,6 +56,8 @@ record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk,
 
     record Latency(boolean enabled, int high, int seconds, int distance, int low, int recoverySeconds,
                    boolean progressive, boolean newViewDistanceToReset) {}
+    record PortalMobAi(boolean enabled, Set<EntityType> excluded) {}
+    record SpawnerMobAi(boolean enabled, Set<EntityType> excluded) {}
 
     record TrafficMonitor(int ackPacketLength, NetworkUtils.EstimatorOptions estimatorOptions,
                           double outgoingPpsMultiplier, double incomingPpsMultiplier) {
@@ -94,6 +96,15 @@ record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk,
                         : Map.of()),
                 y.contains("entity-tracking.client-tracking-range-override")
                     ? entities(y, "entity-tracking.client-tracking-range-override", 0, 32) : Map.of()),
+            new PortalMobAi(y.contains("portal-mob-ai.enabled") && enabled(y, "portal-mob-ai"),
+                y.getStringList("portal-mob-ai.excluded-types").stream()
+                    .map(NetworkSettings::entityType).collect(Collectors.toUnmodifiableSet())),
+            new SpawnerMobAi(y.contains("spawner-mob-ai.enabled") && enabled(y, "spawner-mob-ai"),
+                y.contains("spawner-mob-ai.excluded-types")
+                    ? y.getStringList("spawner-mob-ai.excluded-types").stream()
+                        .map(NetworkSettings::entityType).collect(Collectors.toUnmodifiableSet())
+                    : Set.of(EntityType.ZOMBIE, EntityType.SKELETON, EntityType.SPIDER, EntityType.CAVE_SPIDER,
+                        EntityType.SILVERFISH, EntityType.BLAZE, EntityType.MAGMA_CUBE)),
             enabled(y, "skip-empty-movement"),
             y.getBoolean("skip-empty-movement.esu-zero-movement", false),
             readLatency(y),

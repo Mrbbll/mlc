@@ -28,6 +28,7 @@ import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.PortalType;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
@@ -36,12 +37,17 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Enemy;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Tameable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.entity.EntityPortalEvent;
+import org.bukkit.event.entity.SpawnerSpawnEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -260,6 +266,24 @@ public final class NetworkModule implements Listener, AutoCloseable {
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (tracking != null && entity.isValid()) tracking.apply(entity, settings.tracking());
         });
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void entityPortal(EntityPortalEvent event) {
+        var config = settings.portalMobAi();
+        var entity = event.getEntity();
+        if (!config.enabled() || event.getPortalType() != PortalType.NETHER
+                || !(entity instanceof Enemy enemy) || entity.customName() != null
+                || entity instanceof Tameable tameable && tameable.isTamed()
+                || !entity.getPassengers().isEmpty() || config.excluded().contains(entity.getType())) return;
+        enemy.setAI(false);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void spawnerSpawn(SpawnerSpawnEvent event) {
+        var config = settings.spawnerMobAi();
+        if (config.enabled() && event.getEntity() instanceof LivingEntity entity
+                && !config.excluded().contains(entity.getType())) entity.setAI(false);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

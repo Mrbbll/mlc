@@ -34,6 +34,16 @@ chunk-data:
     # 隐藏被覆盖的熔岩池内部。玩家靠近熔岩时补发真实方块。
     lava-pool: true
 
+portal-mob-ai:
+  enabled: true
+  # 通过下界传送门时关闭敌对生物 AI；已命名、已驯服或带乘客的生物除外。
+  excluded-types: []
+
+spawner-mob-ai:
+  enabled: true
+  # 原版自然生成的普通刷怪笼类型；试炼刷怪笼不属于普通刷怪笼。
+  excluded-types: [zombie, skeleton, spider, cave_spider, silverfish, blaze, magma_cube]
+
 entity-culling:
   enabled: true
   updates-per-second: 15
