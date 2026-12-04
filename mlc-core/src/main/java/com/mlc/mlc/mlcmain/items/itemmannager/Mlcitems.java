@@ -274,7 +274,7 @@ public class Mlcitems {
                 miniMessage.deserialize("<!i><#aab8b0>自动吸收范围内掉落物，大幅减少地面实体卡顿"),
                 miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>优先存入指向的容器，容器满后存入漏斗自身"),
                 miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>支持满盒瞬时打包潜影盒 · 默认开启溢出销毁"),
-                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>默认范围：水平半径 <#ffd166>8 <#d8e3dc>格 · 垂直 <#ffd166>±16 <#d8e3dc>格"),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>收集范围：支持切换 <#ffd166>3×3 / 5×5 / 9×9 <#d8e3dc>区域及相对偏移量"),
                 miniMessage.deserialize("<!i><#ffd166>» 潜行 + 右键打开过滤、打包与范围配置")
         ));
         superHopperMeta.getPersistentDataContainer().set(

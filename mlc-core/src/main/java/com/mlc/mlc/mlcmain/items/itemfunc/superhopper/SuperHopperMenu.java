@@ -9,6 +9,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
@@ -32,12 +33,13 @@ public final class SuperHopperMenu implements Listener {
     private static final int SLOT_FILTER_MODE = 11;
     private static final int SLOT_VOID_OVERFLOW = 12;
     private static final int SLOT_IGNORE_DROP = 13;
-    private static final int SLOT_RADIUS = 14;
-    private static final int SLOT_HEIGHT = 15;
-    private static final int SLOT_SWEEP = 16;
+    private static final int SLOT_OFFSET_X = 14;
+    private static final int SLOT_OFFSET_Y = 15;
+    private static final int SLOT_OFFSET_Z = 16;
     private static final int SLOT_SHULKER_PACK = 20;
     private static final int SLOT_FILTER_INFO = 22;
     private static final int SLOT_EXTRACT_BUFFER = 24;
+    private static final int SLOT_SWEEP = 45;
     private static final int SLOT_SUMMARY = 49;
     private static final int SLOT_CLEAR_FILTER = 53;
 
@@ -114,9 +116,10 @@ public final class SuperHopperMenu implements Listener {
 
         inv.setItem(SLOT_ENABLED, icon(
                 entry.enabled ? Material.LIME_DYE : Material.GRAY_DYE,
-                entry.enabled ? "<#7CFF4D>工作状态：已开启" : "<#aab8b0>工作状态：已暂停",
-                "<#aab8b0>控制是否自动吸收范围内的掉落物",
-                entry.enabled ? "<#ffd166>» 点击暂停收集" : "<#b8ffde>» 点击开启收集"
+                entry.enabled ? "<#7CFF4D>吸收状态：已开启" : "<#aab8b0>吸收状态：已暂停",
+                "<#aab8b0>仅控制是否自动吸收范围内的掉落物",
+                "<#aab8b0>顶部吸物（同样遵循过滤与溢出销毁）与快速传递仅受红石锁影响",
+                entry.enabled ? "<#ffd166>» 点击暂停范围吸收" : "<#b8ffde>» 点击开启范围吸收"
         ));
 
         Material modeIcon = switch (entry.filterMode) {
@@ -140,34 +143,31 @@ public final class SuperHopperMenu implements Listener {
                 entry.voidOverflow
                         ? "<#ffb4a8>· 多余掉落物将被直接粉碎销毁"
                         : "<#d8e3dc>· 停止吸入，等待腾出空位或顺延给其他漏斗",
+                entry.voidOverflow
+                        ? "<#ffb4a8>· 打包模式下无空盒/无输出/满箱时，输入物品（除潜影盒）也会销毁"
+                        : "<#d8e3dc>· 打包模式下无空盒或目标容器已满时保留物品不销毁",
                 "<#ffd166>» 点击切换"
         ));
 
         inv.setItem(SLOT_IGNORE_DROP, icon(
                 entry.ignorePlayerDrop ? Material.FEATHER : Material.PLAYER_HEAD,
                 entry.ignorePlayerDrop ? "<#b8ffde>玩家手动丢弃：忽略" : "<#ffd166>玩家手动丢弃：照常吸收",
-                "<#aab8b0>防止按 Q 丢出的随身装备被瞬间吸走或粉碎",
+                "<#aab8b0>防止按 Q 丢出的随身装备被范围吸收瞬间吸走（直接丢在漏斗顶部不受影响）",
                 "<#ffd166>» 点击切换"
         ));
 
-        inv.setItem(SLOT_RADIUS, icon(
-                Material.COMPASS,
-                "<#b8ffde>水平收集半径：<#ffd166>" + entry.radius + " 格",
-                "<#aab8b0>覆盖范围：<#d8e3dc>" + (entry.radius * 2 + 1) + " × " + (entry.radius * 2 + 1),
-                "<#ffd166>» 点击切换 (4 / 8 / 12 格)"
-        ));
-
-        inv.setItem(SLOT_HEIGHT, icon(
-                Material.LADDER,
-                "<#b8ffde>垂直收集高度：<#ffd166>±" + entry.height + " 格",
-                "<#aab8b0>上下各自覆盖 <#d8e3dc>" + entry.height + " <#aab8b0>格高度",
-                "<#ffd166>» 点击切换 (±8 / ±16 / ±24 格)"
-        ));
+        int boxSide = entry.radius * 2 + 1;
+        inv.setItem(SLOT_OFFSET_X, offsetIcon(Material.COMPASS, "X 轴相对偏移（东西）", entry.offsetX,
+                entry.centerX() - entry.radius, entry.centerX() + entry.radius, boxSide));
+        inv.setItem(SLOT_OFFSET_Y, offsetIcon(Material.LADDER, "Y 轴相对偏移（上下）", entry.offsetY,
+                entry.centerY() - entry.radius, entry.centerY() + entry.radius, boxSide));
+        inv.setItem(SLOT_OFFSET_Z, offsetIcon(Material.RECOVERY_COMPASS, "Z 轴相对偏移（南北）", entry.offsetZ,
+                entry.centerZ() - entry.radius, entry.centerZ() + entry.radius, boxSide));
 
         inv.setItem(SLOT_SWEEP, icon(
                 Material.BRUSH,
                 "<#6ee7ff>立即清扫范围内掉落物",
-                "<#aab8b0>手动清理已掉落在地面的物品（冷却 3 秒）",
+                "<#aab8b0>手动清理当前收集区内的掉落物（冷却 3 秒）",
                 "<#ffd166>» 点击执行"
         ));
 
@@ -180,10 +180,9 @@ public final class SuperHopperMenu implements Listener {
         inv.setItem(SLOT_SHULKER_PACK, icon(
                 entry.shulkerPackMode ? Material.PURPLE_SHULKER_BOX : Material.SHULKER_BOX,
                 entry.shulkerPackMode ? "<#c77dff>潜影盒打包模式：已开启" : "<#b8ffde>潜影盒打包模式：未开启",
-                "<#aab8b0>可随时开启；放入原版空潜影盒后可打包",
-                "<#aab8b0>仅接收普通可堆叠物品和原版空潜影盒",
-                "<#aab8b0>开启后漏斗锁定，不再主动推送库存物品",
-                "<#aab8b0>标准物品攒满整盒（27 组）瞬时打包存入目标容器",
+                "<#aab8b0>可随时开启；放入或通过漏斗输送原版空潜影盒即可打包",
+                "<#aab8b0>自身 5 格仅保留空潜影盒，可直接接收联动漏斗与上方容器物品",
+                "<#aab8b0>标准物品攒满整盒（27 组）瞬时打包并沿漏斗链输出",
                 "<#aab8b0>当前空盒余量：" + (emptyBoxes > 0 ? "<#7CFF4D>" + emptyBoxes : "<#ff8a80>0")
                         + " <#aab8b0>· 待打包：<#ffd166>" + bufferedTypes + " <#aab8b0>种 / <#ffd166>" + bufferedItems + " <#aab8b0>个",
                 entry.shulkerPackMode ? "<#ffd166>» 点击关闭打包模式" : "<#b8ffde>» 点击开启打包模式"
@@ -244,11 +243,14 @@ public final class SuperHopperMenu implements Listener {
                 Material.ENDER_CHEST,
                 "<#b8ffde>漏斗状态总览",
                 "<#aab8b0>位置：<#d8e3dc>" + entry.worldName + " (" + entry.pos.x() + ", " + entry.pos.y() + ", " + entry.pos.z() + ")",
+                "<#aab8b0>区域尺寸：<#ffd166>" + boxSide + "×" + boxSide + "×" + boxSide
+                        + " <#71877a>(偏移 " + formatOffset(entry.offsetX) + ", " + formatOffset(entry.offsetY) + ", " + formatOffset(entry.offsetZ) + ")",
                 "<#aab8b0>目标容器：<#d8e3dc>" + manager.describeTargetContainer(entry),
                 "<#aab8b0>打包模式：" + packStatus,
                 "<#aab8b0>存储顺序：" + (entry.shulkerPackMode
                         ? "<#c77dff>满盒打包入目标容器 <#aab8b0>（自身 5 格仅作空盒仓）"
-                        : "<#7CFF4D>优先指向容器 <#aab8b0>→ <#ffd166>满后存入自身")
+                        : "<#7CFF4D>优先指向容器 <#aab8b0>→ <#ffd166>满后存入自身"),
+                "<#ffd166>» 左键切换尺寸 (3×3 / 5×5 / 9×9) · <#6ee7ff>右键预览边框"
         ));
 
         inv.setItem(SLOT_CLEAR_FILTER, icon(
@@ -295,6 +297,9 @@ public final class SuperHopperMenu implements Listener {
             case SLOT_ENABLED -> {
                 entry.enabled = !entry.enabled;
                 manager.saveAndUpdate(entry, false);
+                if (entry.enabled) {
+                    manager.sweepNow(entry);
+                }
             }
             case SLOT_FILTER_MODE -> {
                 entry.filterMode = entry.filterMode.next();
@@ -308,14 +313,35 @@ public final class SuperHopperMenu implements Listener {
                 entry.ignorePlayerDrop = !entry.ignorePlayerDrop;
                 manager.saveAndUpdate(entry, false);
             }
-            case SLOT_RADIUS -> {
-                entry.radius = SuperHopperData.nextOption(entry.radius, SuperHopperData.RADIUS_OPTIONS);
-                manager.saveAndUpdate(entry, true);
+            case SLOT_OFFSET_X -> {
+                int next = updateOffsetValue(entry.offsetX, event);
+                if (next != entry.offsetX) {
+                    entry.offsetX = next;
+                    manager.saveAndUpdate(entry, true);
+                }
                 manager.showRangeBorder(player, entry);
             }
-            case SLOT_HEIGHT -> {
-                entry.height = SuperHopperData.nextOption(entry.height, SuperHopperData.HEIGHT_OPTIONS);
-                manager.saveAndUpdate(entry, false);
+            case SLOT_OFFSET_Y -> {
+                int next = updateOffsetValue(entry.offsetY, event);
+                if (next != entry.offsetY) {
+                    entry.offsetY = next;
+                    manager.saveAndUpdate(entry, false);
+                }
+                manager.showRangeBorder(player, entry);
+            }
+            case SLOT_OFFSET_Z -> {
+                int next = updateOffsetValue(entry.offsetZ, event);
+                if (next != entry.offsetZ) {
+                    entry.offsetZ = next;
+                    manager.saveAndUpdate(entry, true);
+                }
+                manager.showRangeBorder(player, entry);
+            }
+            case SLOT_SUMMARY -> {
+                if (!event.isRightClick()) {
+                    entry.radius = SuperHopperData.nextRadius(entry.radius);
+                    manager.saveAndUpdate(entry, true);
+                }
                 manager.showRangeBorder(player, entry);
             }
             case SLOT_SWEEP -> manager.sweepOnce(player, entry);
@@ -347,6 +373,32 @@ public final class SuperHopperMenu implements Listener {
         if (event.getView().getTopInventory().getHolder() instanceof SuperHopperHolder) {
             event.setCancelled(true);
         }
+    }
+
+    private static int updateOffsetValue(int current, InventoryClickEvent event) {
+        ClickType click = event.getClick();
+        if (click == ClickType.MIDDLE || click == ClickType.DROP || click == ClickType.CONTROL_DROP) {
+            return 0;
+        }
+        int step = event.isShiftClick() ? 4 : 1;
+        int delta = event.isRightClick() ? -step : (event.isLeftClick() ? step : 0);
+        return SuperHopperManager.adjustOffset(current, delta, SuperHopperData.MAX_OFFSET);
+    }
+
+    private static ItemStack offsetIcon(Material material, String title, int offset, int minCoord, int maxCoord, int boxSide) {
+        return icon(
+                material,
+                "<#b8ffde>" + title + "：<#ffd166>" + formatOffset(offset) + " 格",
+                "<#aab8b0>当前区域尺寸：<#d8e3dc>" + boxSide + "×" + boxSide + "×" + boxSide,
+                "<#aab8b0>当前坐标覆盖：<#d8e3dc>" + minCoord + " ~ " + maxCoord,
+                "<#aab8b0>可调范围：<#d8e3dc>-" + SuperHopperData.MAX_OFFSET + " ~ +" + SuperHopperData.MAX_OFFSET + " 格",
+                "<#ffd166>» 左键 +1 / 右键 -1（按住 Shift ±4）",
+                "<#71877a>» 中键或按 Q 归零"
+        );
+    }
+
+    private static String formatOffset(int offset) {
+        return offset > 0 ? "+" + offset : String.valueOf(offset);
     }
 
     private static Component line(String text) {

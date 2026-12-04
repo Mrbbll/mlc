@@ -27,10 +27,9 @@ public final class SuperHopperData {
     public static final int MAX_PER_CHUNK = 4;
     public static final int MAX_FILTER_MATERIALS = 14;
     public static final int MAX_BUFFER_TYPES = 27;
-    public static final int[] RADIUS_OPTIONS = {4, 8, 12};
-    public static final int[] HEIGHT_OPTIONS = {8, 16, 24};
-    public static final int DEFAULT_RADIUS = 8;
-    public static final int DEFAULT_HEIGHT = 16;
+    public static final int[] RADIUS_OPTIONS = {1, 2, 4};
+    public static final int DEFAULT_RADIUS = 4;
+    public static final int MAX_OFFSET = 16;
     public static final long FULL_COOLDOWN_MS = 2000L;
 
     public static final NamespacedKey KEY_MARKER = new NamespacedKey(Mlc.instance, "super_hopper");
@@ -40,6 +39,9 @@ public final class SuperHopperData {
     public static final NamespacedKey KEY_FILTER_ITEMS = new NamespacedKey(Mlc.instance, "super_hopper_filter_items");
     public static final NamespacedKey KEY_VOID_OVERFLOW = new NamespacedKey(Mlc.instance, "super_hopper_void_overflow");
     public static final NamespacedKey KEY_IGNORE_PLAYER_DROP = new NamespacedKey(Mlc.instance, "super_hopper_ignore_player_drop");
+    public static final NamespacedKey KEY_OFFSET_X = new NamespacedKey(Mlc.instance, "super_hopper_offset_x");
+    public static final NamespacedKey KEY_OFFSET_Y = new NamespacedKey(Mlc.instance, "super_hopper_offset_y");
+    public static final NamespacedKey KEY_OFFSET_Z = new NamespacedKey(Mlc.instance, "super_hopper_offset_z");
     public static final NamespacedKey KEY_RADIUS = new NamespacedKey(Mlc.instance, "super_hopper_radius");
     public static final NamespacedKey KEY_HEIGHT = new NamespacedKey(Mlc.instance, "super_hopper_height");
     public static final NamespacedKey KEY_SHULKER_PACK = new NamespacedKey(Mlc.instance, "super_hopper_shulker_pack");
@@ -103,7 +105,9 @@ public final class SuperHopperData {
         public boolean shulkerPackMode;
         public BlockFace facing;
         public int radius;
-        public int height;
+        public int offsetX;
+        public int offsetY;
+        public int offsetZ;
         public long[] registeredChunks = new long[0];
         public final EnumMap<Material, Long> fullCooldownUntil = new EnumMap<>(Material.class);
         public final EnumMap<Material, Integer> packBuffer = new EnumMap<>(Material.class);
@@ -113,7 +117,7 @@ public final class SuperHopperData {
         public Entry(BlockPos pos, String worldName, UUID ownerUuid, boolean enabled,
                      FilterMode filterMode, EnumSet<Material> filterMaterials,
                      boolean voidOverflow, boolean ignorePlayerDrop, boolean shulkerPackMode,
-                     int radius, int height) {
+                     int radius, int offsetX, int offsetY, int offsetZ) {
             this.pos = pos;
             this.worldName = worldName;
             this.ownerUuid = ownerUuid;
@@ -123,20 +127,34 @@ public final class SuperHopperData {
             this.voidOverflow = voidOverflow;
             this.ignorePlayerDrop = ignorePlayerDrop;
             this.shulkerPackMode = shulkerPackMode;
-            this.radius = clampOption(radius, RADIUS_OPTIONS, DEFAULT_RADIUS);
-            this.height = clampOption(height, HEIGHT_OPTIONS, DEFAULT_HEIGHT);
+            this.radius = clampRadius(radius);
+            this.offsetX = clampOffset(offsetX);
+            this.offsetY = clampOffset(offsetY);
+            this.offsetZ = clampOffset(offsetZ);
+        }
+
+        public int centerX() {
+            return pos.x() + offsetX;
+        }
+
+        public int centerY() {
+            return pos.y() + offsetY;
+        }
+
+        public int centerZ() {
+            return pos.z() + offsetZ;
         }
 
         public boolean contains(int ix, int iy, int iz) {
-            return Math.abs(ix - pos.x()) <= radius
-                    && Math.abs(iz - pos.z()) <= radius
-                    && Math.abs(iy - pos.y()) <= height;
+            return Math.abs(ix - centerX()) <= radius
+                    && Math.abs(iz - centerZ()) <= radius
+                    && Math.abs(iy - centerY()) <= radius;
         }
 
         public double distanceSquared(double ix, double iy, double iz) {
-            double dx = (pos.x() + 0.5) - ix;
-            double dy = (pos.y() + 0.5) - iy;
-            double dz = (pos.z() + 0.5) - iz;
+            double dx = (centerX() + 0.5) - ix;
+            double dy = (centerY() + 0.5) - iy;
+            double dz = (centerZ() + 0.5) - iz;
             return dx * dx + dy * dy + dz * dz;
         }
 
@@ -228,7 +246,9 @@ public final class SuperHopperData {
                 true,
                 false,
                 DEFAULT_RADIUS,
-                DEFAULT_HEIGHT
+                0,
+                0,
+                0
         );
     }
 
@@ -252,11 +272,13 @@ public final class SuperHopperData {
         boolean ignorePlayerDrop = pdc.getOrDefault(KEY_IGNORE_PLAYER_DROP, PersistentDataType.BYTE, (byte) 1) == 1;
         boolean shulkerPackMode = pdc.getOrDefault(KEY_SHULKER_PACK, PersistentDataType.BYTE, (byte) 0) == 1;
         int radius = pdc.getOrDefault(KEY_RADIUS, PersistentDataType.INTEGER, DEFAULT_RADIUS);
-        int height = pdc.getOrDefault(KEY_HEIGHT, PersistentDataType.INTEGER, DEFAULT_HEIGHT);
+        int offsetX = pdc.getOrDefault(KEY_OFFSET_X, PersistentDataType.INTEGER, 0);
+        int offsetY = pdc.getOrDefault(KEY_OFFSET_Y, PersistentDataType.INTEGER, 0);
+        int offsetZ = pdc.getOrDefault(KEY_OFFSET_Z, PersistentDataType.INTEGER, 0);
 
         BlockPos pos = new BlockPos(hopper.getWorld().getUID(), hopper.getX(), hopper.getY(), hopper.getZ());
         Entry entry = new Entry(pos, hopper.getWorld().getName(), owner, enabled, mode, filters,
-                voidOverflow, ignorePlayerDrop, shulkerPackMode, radius, height);
+                voidOverflow, ignorePlayerDrop, shulkerPackMode, radius, offsetX, offsetY, offsetZ);
         if (hopper.getBlockData() instanceof org.bukkit.block.data.type.Hopper hopperData) {
             entry.facing = hopperData.getFacing();
         }
@@ -285,25 +307,27 @@ public final class SuperHopperData {
             pdc.set(KEY_PACK_BUFFER, PersistentDataType.STRING, encodePackBuffer(entry.packBuffer));
         }
         pdc.set(KEY_RADIUS, PersistentDataType.INTEGER, entry.radius);
-        pdc.set(KEY_HEIGHT, PersistentDataType.INTEGER, entry.height);
+        pdc.set(KEY_OFFSET_X, PersistentDataType.INTEGER, entry.offsetX);
+        pdc.set(KEY_OFFSET_Y, PersistentDataType.INTEGER, entry.offsetY);
+        pdc.set(KEY_OFFSET_Z, PersistentDataType.INTEGER, entry.offsetZ);
+        pdc.remove(KEY_HEIGHT);
         hopper.update(false, false);
         entry.bufferDirty = false;
     }
 
-    public static int nextOption(int current, int[] options) {
-        for (int i = 0; i < options.length; i++) {
-            if (options[i] == current) {
-                return options[(i + 1) % options.length];
-            }
-        }
-        return options[0];
+    public static int nextRadius(int current) {
+        return SuperHopperManager.nextOption(current, RADIUS_OPTIONS);
     }
 
-    private static int clampOption(int value, int[] options, int fallback) {
-        for (int opt : options) {
+    public static int clampRadius(int value) {
+        for (int opt : RADIUS_OPTIONS) {
             if (opt == value) return value;
         }
-        return fallback;
+        return DEFAULT_RADIUS;
+    }
+
+    public static int clampOffset(int value) {
+        return Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, value));
     }
 
     private static String encodeMaterials(EnumSet<Material> materials) {
