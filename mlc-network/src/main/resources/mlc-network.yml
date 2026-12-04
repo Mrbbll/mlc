@@ -36,7 +36,7 @@ chunk-data:
 
 portal-mob-ai:
   enabled: true
-  # 通过下界传送门时关闭敌对生物 AI；已命名、已驯服或带乘客的生物除外。
+  # 通过下界传送门时关闭敌对生物自主 AI（保留物理、水流与实体挤压移动）；已命名、已驯服或带乘客的生物除外。
   excluded-types: []
 
 spawner-mob-ai:

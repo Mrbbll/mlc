@@ -39,6 +39,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Enemy;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Tameable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -276,7 +277,12 @@ public final class NetworkModule implements Listener, AutoCloseable {
                 || !(entity instanceof Enemy enemy) || entity.customName() != null
                 || entity instanceof Tameable tameable && tameable.isTamed()
                 || !entity.getPassengers().isEmpty() || config.excluded().contains(entity.getType())) return;
-        enemy.setAI(false);
+        if (entity instanceof Mob mob) {
+            mob.setTarget(null);
+            mob.setAware(false);
+        } else {
+            enemy.setAI(false);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
