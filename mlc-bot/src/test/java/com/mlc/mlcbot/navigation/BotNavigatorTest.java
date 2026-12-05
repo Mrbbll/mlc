@@ -49,6 +49,27 @@ class BotNavigatorTest {
         assertTrue(nav.direction(at, target, 12).lengthSquared() > 0, "did not plan a replacement route");
     }
 
+    @Test void routeEntersTheWaypointBlockWhileCombatCanStopOneBlockAway() {
+        Grid grid = new Grid();
+        Location at = new Location(null, 0.5, 64, 0.5);
+        Location waypoint = new Location(null, 1.5, 64, 0.5);
+
+        assertEquals(0, new BotNavigator(grid).direction(at, waypoint, 0).lengthSquared());
+        BotNavigator route = new BotNavigator(grid, true);
+        for (int tick = 0; tick < 20 && !BotNavigator.hasReached(at, waypoint); tick++) {
+            at.add(route.direction(at, waypoint, tick).multiply(0.2));
+        }
+        assertTrue(BotNavigator.hasReached(at, waypoint));
+        assertEquals(waypoint.getBlockX(), at.getBlockX());
+    }
+
+    @Test void routeMovesToTheCenterWhenStartingInsideTheWaypointBlock() {
+        Location at = new Location(null, 0.01, 64, 0.01);
+        Location waypoint = new Location(null, 0.5, 64, 0.5);
+        assertFalse(BotNavigator.hasReached(at, waypoint));
+        assertTrue(new BotNavigator(new Grid(), true).direction(at, waypoint, 0).getX() > 0);
+    }
+
     @Test void boundsWorkForUnreachableTargetAndNeverLeavesSearchRange() {
         Grid grid = new Grid();
         BotNavigator nav = new BotNavigator(grid);

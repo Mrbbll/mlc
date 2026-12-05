@@ -462,4 +462,16 @@ public final class Datamanager {
     public static boolean markActivitySettled(String activityId, int playerCount, Instant now) throws SQLException {
         return storage().markActivitySettled(activityId, playerCount, now);
     }
+    /** 查询玩家在指定活动中所有已通关的挑战记录（按完成时间倒序）。 */
+    public static List<TotalAssaultStorage.ClearedChallengeSummary> playerClearedChallenges(UUID player, String activityId) throws SQLException {
+        return storage().playerClearedChallenges(player, activityId);
+    }
+    /** 清除玩家在指定活动中的单条已通关记录并重算最佳成绩与解锁进度。 */
+    public static TotalAssaultStorage.ClearRecordResult deleteClearedChallenge(UUID player, String activityId, String challengeId) throws SQLException {
+        return storage().deleteClearedChallenge(player, activityId, challengeId);
+    }
+    /** 清除玩家在指定活动中的全部已通关记录。 */
+    public static TotalAssaultStorage.ClearRecordResult deleteAllClearedChallenges(UUID player, String activityId) throws SQLException {
+        return storage().deleteAllClearedChallenges(player, activityId);
+    }
 }

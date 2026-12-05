@@ -50,18 +50,7 @@ public final class CombatBrain {
             trait.setCpvpEnabled(true);
             cpvp.c(session.handle.getBukkitEntity(), trait);
         } else if (session.type == BotType.NORMAL) {
-            trait.setPvpEnabled(true);
-            int level = session.strength.ordinal();
-            trait.setPvpStrafe(level >= 1);
-            trait.setPvpWTap(level >= 1);
-            trait.setPvpSTap(level >= 2);
-            trait.setPvpCrits(level >= 1);
-            trait.setPvpCritChance(Math.min(3, level));
-            trait.setPvpCritSpeed(level >= 2 ? 2 : 1);
-            trait.setPvpShieldBreaker(level >= 2);
-            trait.setPvpRetreat(level >= 1);
-            trait.setPvpAggression(level == 0 ? 0 : level >= 2 ? 2 : 1);
-            trait.setPvpReachMode(1);
+            PracticeProfiles.applyMelee(trait, session.strength);
         }
         session.totems = new TotemSupply(session.handle.getBukkitEntity().getInventory());
     }

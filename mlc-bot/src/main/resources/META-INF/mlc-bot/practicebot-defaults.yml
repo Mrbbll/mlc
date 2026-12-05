@@ -45,10 +45,10 @@ cpvp:
       non-urgent-pearl-restraint-chance-percent: 18
     HARD:
       aggression-weight: 1.5
-      place-delay-min-ms: 15
-      place-delay-max-ms: 35
-      break-delay-min-ms: 13
-      break-delay-max-ms: 45
+      place-delay-min-ms: 60
+      place-delay-max-ms: 90
+      break-delay-min-ms: 55
+      break-delay-max-ms: 75
       sword-delay-ms: 500
       reaction-hesitation-chance-percent: 4
       reaction-hesitation-min-ms: 20

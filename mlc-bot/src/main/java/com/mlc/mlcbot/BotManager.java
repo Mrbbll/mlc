@@ -2,13 +2,17 @@ package com.mlc.mlcbot;
 
 import com.mlc.mlcbot.navigation.BotNavigator;
 import com.mlc.mlcbot.nms.BotPlayer;
+import com.mlc.mlcbot.nms.BotSkin;
 import com.mlc.mlcbot.practice.PracticeBotPlugin;
 import com.mlc.mlcbot.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.SequencedMap;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
@@ -21,6 +25,7 @@ import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
@@ -37,104 +42,258 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
-public final class BotManager implements Listener, AutoCloseable {
+public final class BotManager implements BotService, Listener, AutoCloseable {
     private static final int MAX_BOTS = 32;
     private final JavaPlugin plugin;
-    private final PracticeBotPlugin combat;
-    private final Map<UUID, BotSession> sessions = new HashMap<>();
-    private final Map<UUID, BotSession> entities = new HashMap<>();
+    private PracticeBotPlugin combat;
+    private final Map<UUID, ManagedBot> entities = new HashMap<>();
+    private final SequencedMap<Long, ManagedBot> commandBots = new LinkedHashMap<>();
     private final BukkitTask task;
     private long tick;
+    private long nextCommandId;
+    private boolean closed;
+
+    private enum Kind { AFK, NPC, PVP }
+
+    private record ManagedBot(long commandId, UUID owner, BotPlayer handle, Kind kind, BotSession combat, BotRoute route) {
+        boolean isIdle() { return kind == Kind.AFK; }
+    }
+
+    record CommandBot(long id, String mode, Location location) { }
 
     public BotManager(JavaPlugin plugin) {
         this.plugin = plugin;
-        combat = new PracticeBotPlugin(plugin);
-        Bukkit.getPluginManager().registerEvents(this, plugin);
         task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
+        Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
     public void spawn(Player owner, BotType type, BotStrength strength) {
-        if (owner.isDead() || owner.getGameMode() == GameMode.SPECTATOR || owner.getGameMode() == GameMode.CREATIVE) {
-            throw new IllegalArgumentException("请在生存或冒险模式下生成机器人。");
-        }
-        if (!sessions.containsKey(owner.getUniqueId())
-                && sessions.values().stream().filter(session -> session.owner != null).count() >= MAX_BOTS) {
-            throw new IllegalArgumentException("服务器指令机器人数量已达到上限 (32)。");
+        spawnOwnedPvp(owner, type, strength);
+    }
+
+    long spawnOwnedPvp(Player owner, BotType type, BotStrength strength) {
+        return spawnAt(owner.getUniqueId(), findPracticeSpawn(owner), type, strength, null).commandId();
+    }
+
+    long spawnIdle(Player owner) {
+        return spawnAt(owner.getUniqueId(), findPracticeSpawn(owner), null, null, null,
+                Kind.AFK, idleName(owner.getName()), BotSkin.from(owner.getPlayerProfile())).commandId();
+    }
+
+    static String idleName(String owner) {
+        return owner.substring(0, Math.min(owner.length(), 12)) + "_bot";
+    }
+
+    long spawnRoute(Player owner, List<Location> waypoints, boolean loop) {
+        Location at = findPracticeSpawn(owner);
+        return spawnAt(owner.getUniqueId(), at, null, null, new BotRoute(at.getWorld(), waypoints, loop)).commandId();
+    }
+
+    Location findPracticeSpawn(Player owner) {
+        requireOpen();
+        if (owner.isDead()) {
+            throw new IllegalArgumentException("请复活后再生成机器人。");
         }
         Location at = findSpawn(owner);
         if (at == null) throw new IllegalArgumentException("附近没有安全的生成位置，请移动到空旷地面。");
-        spawnAt(owner.getUniqueId(), at, type, strength);
+        return at;
     }
 
-    /** Wilderness bots have their own session and never replace a player's practice bot. */
+    /** Spawns a combat bot for a wilderness camp. */
     public void spawnWild(Location at) {
         ThreadLocalRandom random = ThreadLocalRandom.current();
         BotType[] types = BotType.values();
         BotStrength[] strengths = BotStrength.values();
         BotType type = types[random.nextInt(types.length)];
         BotStrength strength = strengths[random.nextInt(strengths.length)];
-        spawnAt(null, at, type, strength);
+        spawnPvp(at, type, strength);
         plugin.getLogger().info("废弃营地生成机器人: " + at.getWorld().getName() + " "
                 + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ()
                 + " 模式=" + type + " 难度=" + strength);
     }
 
-    private void spawnAt(UUID owner, Location at, BotType type, BotStrength strength) {
-        BotPlayer handle = new BotPlayer(plugin, at, "Bot_" + UUID.randomUUID().toString().substring(0, 8));
-        BotSession session = new BotSession(owner, type, strength, handle);
+    @Override
+    public Player spawnIdle(Location at) {
+        return spawnAt(null, at, null, null, null).handle().getBukkitEntity();
+    }
+
+    @Override
+    public Player spawnPvp(Location at, BotType type, BotStrength strength) {
+        return spawnAt(null, at, Objects.requireNonNull(type), Objects.requireNonNull(strength), null).handle().getBukkitEntity();
+    }
+
+    @Override
+    public Player spawnRoute(Location at, List<Location> waypoints, boolean loop) {
+        if (at.getWorld() == null) throw new IllegalArgumentException("生成位置必须指定世界。");
+        return spawnAt(null, at, null, null, new BotRoute(at.getWorld(), waypoints, loop)).handle().getBukkitEntity();
+    }
+
+    private ManagedBot spawnAt(UUID owner, Location at, BotType type, BotStrength strength, BotRoute route) {
+        Kind kind = type != null ? Kind.PVP : route != null ? Kind.NPC : Kind.AFK;
+        return spawnAt(owner, at, type, strength, route, kind,
+                "Bot_" + UUID.randomUUID().toString().substring(0, 8), BotSkin.DEFAULT);
+    }
+
+    Player spawnNpc(String name, Location at, BotSkin skin, List<Location> route, boolean loop) {
+        BotRoute movement = route.isEmpty() ? null : new BotRoute(at.getWorld(), route, loop);
+        return spawnAt(null, at, null, null, movement, Kind.NPC, name, skin).handle().getBukkitEntity();
+    }
+
+    boolean hasBot(UUID id) {
+        return entities.containsKey(id);
+    }
+
+    void setNpcRoute(UUID id, List<Location> points, boolean loop) {
+        ManagedBot bot = entities.get(id);
+        if (bot == null || bot.kind() != Kind.NPC || bot.owner() != null) return;
+        BotRoute route = points.isEmpty() ? null : new BotRoute(bot.handle().getBukkitEntity().getWorld(), points, loop);
+        bot.handle().steer(new Vector(), false);
+        entities.put(id, new ManagedBot(bot.commandId(), null, bot.handle(), Kind.NPC, null, route));
+    }
+
+    private ManagedBot spawnAt(UUID owner, Location at, BotType type, BotStrength strength, BotRoute route,
+                               Kind kind, String name, BotSkin skin) {
+        requireOpen();
+        if (owner != null && commandBots.size() >= MAX_BOTS) {
+            throw new IllegalArgumentException("服务器指令机器人数量已达到上限 (32)。");
+        }
+        at.checkFinite();
+        if (at.getWorld() == null || !isSafeSpawn(at)) {
+            throw new IllegalArgumentException("机器人需要生成在已加载且安全的空地上。");
+        }
+        BotPlayer handle = new BotPlayer(plugin, at, name, skin, kind == Kind.AFK);
+        BotSession session = type == null ? null : new BotSession(owner, type, strength, handle);
+        ManagedBot bot = new ManagedBot(owner == null ? 0 : ++nextCommandId, owner, handle, kind, session, route);
         try {
             BotIdentity.mark(handle.getBukkitEntity());
             handle.getBukkitEntity().setGameMode(GameMode.SURVIVAL);
-            DefaultKits.equip(handle.getBukkitEntity(), type);
-            session.brain.initialize(combat, session);
+            if (kind == Kind.NPC && owner == null) handle.getBukkitEntity().setInvulnerable(true);
+            if (session != null) {
+                if (combat == null) combat = new PracticeBotPlugin(plugin);
+                DefaultKits.equip(handle.getBukkitEntity(), type);
+                session.brain.initialize(combat, session);
+            }
             // Clients must know the profile before the world tracker sends the PLAYER spawn packet.
             for (Player viewer : Bukkit.getOnlinePlayers()) sendProfile(viewer, handle);
             handle.level().addNewPlayer(handle);
             if (!handle.getBukkitEntity().isValid()) throw new IllegalStateException("假人实体生成失败。");
+            handle.startPlayerChunkLoading();
+            requireOpen();
+            if (owner != null && commandBots.size() >= MAX_BOTS) {
+                throw new IllegalArgumentException("服务器指令机器人数量已达到上限 (32)。");
+            }
         } catch (RuntimeException | LinkageError failure) {
-            session.brain.close();
-            handle.destroy();
-            removeProfile(handle);
+            try {
+                destroy(bot);
+            } catch (RuntimeException | LinkageError cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
             throw failure;
         }
-        if (owner != null) remove(owner);
-        sessions.put(session.key(), session);
-        entities.put(handle.getUUID(), session);
+        entities.put(handle.getUUID(), bot);
+        if (owner != null) commandBots.put(bot.commandId(), bot);
+        return bot;
     }
 
+    /** Removes the most recently spawned command bot that still belongs to this owner. */
     public boolean remove(UUID owner) {
-        BotSession session = sessions.remove(owner);
-        if (session == null) return false;
-        entities.remove(session.handle.getUUID());
-        try {
-            session.brain.close();
-        } finally {
-            session.handle.destroy();
-            removeProfile(session.handle);
+        for (ManagedBot bot : commandBots.reversed().values()) {
+            if (owner.equals(bot.owner())) return removeBot(bot.handle().getUUID());
         }
+        return false;
+    }
+
+    boolean remove(UUID owner, long id) {
+        ManagedBot bot = commandBots.get(id);
+        return bot != null && owner.equals(bot.owner()) && removeBot(bot.handle().getUUID());
+    }
+
+    int removeAll(UUID owner) {
+        return removeOwned(owner, true);
+    }
+
+    private int removeOwned(UUID owner, boolean includeIdle) {
+        int removed = 0;
+        for (ManagedBot bot : new ArrayList<>(commandBots.values())) {
+            if (owner.equals(bot.owner()) && (includeIdle || !bot.isIdle()) && removeBot(bot.handle().getUUID())) {
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    List<CommandBot> list(UUID owner) {
+        return commandBots.values().stream()
+                .filter(bot -> owner.equals(bot.owner()))
+                .map(bot -> new CommandBot(bot.commandId(), bot.isIdle() ? "afk"
+                        : bot.kind() == Kind.NPC ? "npc" : "pvp/" + bot.combat().type.name(),
+                        bot.handle().getBukkitEntity().getLocation()))
+                .toList();
+    }
+
+    @Override
+    public boolean removeBot(UUID entityId) {
+        requireServerThread();
+        ManagedBot bot = entities.remove(entityId);
+        if (bot == null) return false;
+        if (bot.owner() != null) commandBots.remove(bot.commandId(), bot);
+        destroy(bot);
         return true;
+    }
+
+    private static void destroy(ManagedBot bot) {
+        try {
+            if (bot.combat() != null) bot.combat().brain.close();
+        } finally {
+            try {
+                bot.handle().destroy();
+            } finally {
+                removeProfile(bot.handle());
+            }
+        }
+    }
+
+    private void requireOpen() {
+        requireServerThread();
+        if (closed) throw new IllegalStateException("机器人服务已关闭。");
+    }
+
+    private static void requireServerThread() {
+        if (!Bukkit.isPrimaryThread()) throw new IllegalStateException("机器人服务必须在服务器主线程调用。");
     }
 
     private void tick() {
         ++tick;
-        for (BotSession session : new ArrayList<>(sessions.values())) {
-            Player owner = session.owner == null ? null : Bukkit.getPlayer(session.owner);
-            Player bot = session.handle.getBukkitEntity();
-            if (session.brain.isStopped() || (session.owner != null && (owner == null || !owner.isOnline()))
-                    || bot.isDead() || !bot.isValid()
-                    || !bot.getWorld().isChunkLoaded(bot.getLocation().getBlockX() >> 4, bot.getLocation().getBlockZ() >> 4)) {
-                remove(session.key());
-                continue;
-            }
+        for (ManagedBot managed : new ArrayList<>(entities.values())) {
+            Player bot = managed.handle().getBukkitEntity();
+            if (entities.get(bot.getUniqueId()) != managed) continue;
             try {
-                session.totems.refill(bot.getInventory());
-                Player target = BotTargets.nearest(bot, Bukkit.getOnlinePlayers());
-                session.brain.selectTarget(target);
-                if (target != null) session.brain.tick(session, target, tick);
+                tickBot(managed, bot);
             } catch (RuntimeException | LinkageError error) {
-                plugin.getLogger().log(Level.SEVERE, "mlc-bot 战斗更新失败，已清理机器人", error);
-                remove(session.key());
+                plugin.getLogger().log(Level.SEVERE, "mlc-bot 更新失败，正在移除机器人", error);
+                removeBot(bot.getUniqueId());
             }
+        }
+    }
+
+    private void tickBot(ManagedBot managed, Player bot) {
+        BotSession session = managed.combat();
+        Location at = bot.getLocation();
+        if (bot.isDead() || !bot.isValid()
+                || (!managed.isIdle() && !at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4))
+                || (session != null && session.brain.isStopped())) {
+            removeBot(bot.getUniqueId());
+            return;
+        }
+        if (session != null) {
+            session.totems.refill(bot.getInventory());
+            Player target = BotTargets.nearest(bot, Bukkit.getOnlinePlayers());
+            session.brain.selectTarget(target);
+            if (target != null) session.brain.tick(session, target, tick);
+        } else if (managed.route() != null) {
+            managed.route().tick(managed.handle(), tick);
+        } else if (managed.isIdle()) {
+            managed.handle().startPlayerChunkLoading();
         }
     }
 
@@ -177,28 +336,28 @@ public final class BotManager implements Listener, AutoCloseable {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
-        for (BotSession session : sessions.values()) sendProfile(event.getPlayer(), session.handle);
+        for (ManagedBot bot : entities.values()) sendProfile(event.getPlayer(), bot.handle());
     }
 
-    @EventHandler public void onQuit(PlayerQuitEvent event) { remove(event.getPlayer().getUniqueId()); }
+    @EventHandler public void onQuit(PlayerQuitEvent event) { removeOwned(event.getPlayer().getUniqueId(), false); }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onDeath(PlayerDeathEvent event) {
-        BotSession session = entities.get(event.getEntity().getUniqueId());
-        if (session == null) return;
+        UUID id = event.getEntity().getUniqueId();
+        if (!entities.containsKey(id)) return;
         event.getDrops().clear();
         event.setDroppedExp(0);
         event.setKeepInventory(true);
         event.deathMessage(null);
+        // CraftEngine's loot listener expects a logged-in user for player deaths.
+        if (Bukkit.getPluginManager().isPluginEnabled("CraftEngine")) event.setCancelled(true);
         // Defer native entity removal until its death handling has returned.
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (sessions.get(session.key()) == session) remove(session.key());
-        });
+        Bukkit.getScheduler().runTask(plugin, () -> removeBot(id));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void checkTotemSupply(EntityResurrectEvent event) {
-        BotSession session = entities.get(event.getEntity().getUniqueId());
+        BotSession session = combatSession(event.getEntity().getUniqueId());
         if (session != null && (session.totems.remaining() == 0 || event.getHand() == null)) {
             event.setCancelled(true);
         }
@@ -206,13 +365,13 @@ public final class BotManager implements Listener, AutoCloseable {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void consumeTotemSupply(EntityResurrectEvent event) {
-        BotSession session = entities.get(event.getEntity().getUniqueId());
+        BotSession session = combatSession(event.getEntity().getUniqueId());
         if (session != null) session.totems.consume();
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent event) {
-        BotSession session = entities.get(event.getEntity().getUniqueId());
+        BotSession session = combatSession(event.getEntity().getUniqueId());
         if (session != null && event.getFinalDamage() > 0) {
             session.brain.hit(event.getFinalDamage(), event.getDamager() instanceof Player);
         }
@@ -225,8 +384,13 @@ public final class BotManager implements Listener, AutoCloseable {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onKnockback(EntityKnockbackEvent event) {
-        BotSession session = entities.get(event.getEntity().getUniqueId());
+        BotSession session = combatSession(event.getEntity().getUniqueId());
         if (session != null && event.getKnockback().lengthSquared() > 0.0001) session.brain.knockedBack();
+    }
+
+    private BotSession combatSession(UUID id) {
+        ManagedBot bot = entities.get(id);
+        return bot == null ? null : bot.combat();
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -239,23 +403,37 @@ public final class BotManager implements Listener, AutoCloseable {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onChunkUnload(ChunkUnloadEvent event) {
-        for (BotSession session : new ArrayList<>(sessions.values())) {
-            Location at = session.handle.getBukkitEntity().getLocation();
+        for (ManagedBot bot : new ArrayList<>(entities.values())) {
+            if (bot.isIdle()) continue;
+            Location at = bot.handle().getBukkitEntity().getLocation();
             if (at.getWorld().equals(event.getWorld()) && (at.getBlockX() >> 4) == event.getChunk().getX()
-                    && (at.getBlockZ() >> 4) == event.getChunk().getZ()) remove(session.key());
+                    && (at.getBlockZ() >> 4) == event.getChunk().getZ()) removeBot(bot.handle().getUUID());
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onWorldUnload(WorldUnloadEvent event) {
-        for (BotSession session : new ArrayList<>(sessions.values())) {
-            if (session.handle.getBukkitEntity().getWorld().equals(event.getWorld())) remove(session.key());
+        for (ManagedBot bot : new ArrayList<>(entities.values())) {
+            if (bot.handle().getBukkitEntity().getWorld().equals(event.getWorld())) removeBot(bot.handle().getUUID());
         }
     }
 
+    boolean isClosed() {
+        return closed;
+    }
+
     @Override public void close() {
+        if (closed) return;
+        closed = true;
         task.cancel();
-        for (UUID owner : new ArrayList<>(sessions.keySet())) remove(owner);
-        PracticeBotPlugin.shutdown();
+        HandlerList.unregisterAll(this);
+        for (UUID id : new ArrayList<>(entities.keySet())) {
+            try {
+                removeBot(id);
+            } catch (RuntimeException | LinkageError error) {
+                plugin.getLogger().log(Level.SEVERE, "mlc-bot 关闭时未能清理机器人 " + id, error);
+            }
+        }
+        if (combat != null) PracticeBotPlugin.shutdown();
     }
 }

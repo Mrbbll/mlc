@@ -2,6 +2,7 @@ package com.mlc.mlcbot.combat;
 
 import com.mlc.mlcbot.BotStrength;
 import com.mlc.mlcbot.BotType;
+import com.mlc.mlcbot.practice.BotTrait;
 import com.mlc.mlcbot.practice.x.CpvpSettings;
 import com.mlc.mlcbot.practice.x.PearlTrajectoryPredictor;
 import com.mlc.mlcbot.practice.x.ExplosionDamageEvaluator;
@@ -45,6 +46,34 @@ class OriginalCombatTest {
         assertTrue(full.aQ());
         assertEquals(BotStrength.EXPERT, BotStrength.parse("pro"));
         assertEquals(BotStrength.NORMAL, BotStrength.parse("medium"));
+    }
+
+    @Test void eachMeleeTierHasItsOwnCriticalAttackBehaviour() {
+        BotTrait trait = new BotTrait();
+        PracticeProfiles.applyMelee(trait, BotStrength.EASY);
+        assertFalse(trait.isPvpCrits());
+
+        PracticeProfiles.applyMelee(trait, BotStrength.NORMAL);
+        assertTrue(trait.isPvpCrits());
+        assertEquals(0.25, trait.getCritChancePercent());
+        assertEquals(350, trait.getCritJumpDelay());
+
+        PracticeProfiles.applyMelee(trait, BotStrength.HARD);
+        assertTrue(trait.isPvpShieldBreaker());
+        assertEquals(0.75, trait.getCritChancePercent());
+        assertEquals(120, trait.getCritJumpDelay());
+
+        PracticeProfiles.applyMelee(trait, BotStrength.EXPERT);
+        assertEquals(1, trait.getCritChancePercent());
+        assertEquals(0, trait.getCritJumpDelay());
+        assertEquals(1, trait.getPvpReachMode());
+    }
+
+    @Test void hardAndExpertCrystalDelaysSpanDifferentNumbersOfTicks() {
+        CpvpSettings hard = PracticeProfiles.cpvp(BotType.CPVP, BotStrength.HARD);
+        CpvpSettings expert = PracticeProfiles.cpvp(BotType.CPVP, BotStrength.EXPERT);
+        assertTrue(hard.aW() > 50 && hard.aZ() > 50);
+        assertTrue(expert.aX() <= 50 && expert.aY() <= 50);
     }
 
     @Test void rejectsLethalAndBadExplosionTrades() {

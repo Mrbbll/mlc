@@ -2,7 +2,7 @@ package com.mlc.mlcbot;
 
 import java.util.Locale;
 
-/** Maps the public strength names to PracticeBot's original difficulty presets. */
+/** Difficulty levels exposed by the command and the bot service. */
 public enum BotStrength {
     EASY, NORMAL, HARD, EXPERT;
 

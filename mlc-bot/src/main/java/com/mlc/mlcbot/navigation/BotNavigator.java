@@ -26,10 +26,18 @@ public final class BotNavigator {
     private Cell destination;
     private long nextRepath;
     private final Terrain terrain;
+    private final int goalToleranceSquared;
 
-    public BotNavigator() { terrain = null; }
+    public BotNavigator() { this(null, false); }
 
-    BotNavigator(Terrain terrain) { this.terrain = terrain; }
+    public BotNavigator(boolean exactDestination) { this(null, exactDestination); }
+
+    BotNavigator(Terrain terrain) { this(terrain, false); }
+
+    BotNavigator(Terrain terrain, boolean exactDestination) {
+        this.terrain = terrain;
+        goalToleranceSquared = exactDestination ? 0 : 1;
+    }
 
     interface Terrain {
         boolean canStand(int x, int y, int z);
@@ -52,8 +60,13 @@ public final class BotNavigator {
         if (tick >= nextRepath && (destination == null || destination.distanceSquared(goal) > 4
                 || search == null && path.isEmpty())) {
             destination = goal;
-            search = new Search(source, start, goal);
+            search = new Search(source, start, goal, goalToleranceSquared);
             path.clear();
+            // A route may start in the destination block but still need to walk to its center.
+            if (goalToleranceSquared == 0 && start.equals(goal) && source.canStand(goal.x, goal.y, goal.z)) {
+                path.add(goal);
+                search = null;
+            }
             nextRepath = tick + 10;
         }
         if (search != null) {
@@ -69,7 +82,7 @@ public final class BotNavigator {
                 return new Vector();
             }
             double dx = waypoint.x + 0.5 - at.getX(), dz = waypoint.z + 0.5 - at.getZ();
-            if (dx * dx + dz * dz < 0.2 && Math.abs(waypoint.y - at.getY()) < 0.6) {
+            if (hasReached(at, waypoint.x + 0.5, waypoint.y, waypoint.z + 0.5)) {
                 path.remove();
                 continue;
             }
@@ -91,6 +104,15 @@ public final class BotNavigator {
 
     public static boolean canStand(Location at) {
         return standable(at.getWorld(), Cell.at(at));
+    }
+
+    public static boolean hasReached(Location at, Location waypoint) {
+        return hasReached(at, waypoint.getX(), waypoint.getY(), waypoint.getZ());
+    }
+
+    private static boolean hasReached(Location at, double x, double y, double z) {
+        double dx = x - at.getX(), dz = z - at.getZ();
+        return dx * dx + dz * dz < 0.2 && Math.abs(y - at.getY()) < 0.6;
     }
 
     private static boolean standable(World world, Cell cell) {
@@ -125,16 +147,18 @@ public final class BotNavigator {
     private static final class Search {
         final Terrain terrain;
         final Cell start, goal;
+        final int goalToleranceSquared;
         final PriorityQueue<Entry> open = new PriorityQueue<>(Comparator.comparingDouble(Entry::estimate));
         final Map<Cell, Double> costs = new HashMap<>();
         final Map<Cell, Cell> parents = new HashMap<>();
         final Set<Cell> closed = new HashSet<>();
         Cell best;
 
-        Search(Terrain terrain, Cell start, Cell goal) {
+        Search(Terrain terrain, Cell start, Cell goal, int goalToleranceSquared) {
             this.terrain = terrain;
             this.start = start;
             this.goal = goal;
+            this.goalToleranceSquared = goalToleranceSquared;
             best = start;
             costs.put(start, 0.0);
             open.add(new Entry(start, 0, start.heuristic(goal)));
@@ -147,7 +171,7 @@ public final class BotNavigator {
                 Cell cell = current.cell;
                 if (!closed.add(cell)) continue;
                 if (cell.heuristic(goal) < best.heuristic(goal)) best = cell;
-                if (cell.distanceSquared(goal) <= 1) { best = cell; return true; }
+                if (cell.distanceSquared(goal) <= goalToleranceSquared) { best = cell; return true; }
                 for (int[] offset : DIRECTIONS) {
                     for (int dy : new int[]{0, 1, -1, -2, -3}) {
                         Cell next = new Cell(cell.x + offset[0], cell.y + dy, cell.z + offset[1]);

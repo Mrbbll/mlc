@@ -61,6 +61,7 @@ public final class WildCampSpawner implements Listener {
     }
 
     void scanNearby(Location at) {
+        if (manager.isClosed()) return;
         World world = at.getWorld();
         int centerX = at.getBlockX() >> 4, centerZ = at.getBlockZ() >> 4;
         for (int x = centerX - 2; x <= centerX + 2; x++) {
@@ -71,6 +72,7 @@ public final class WildCampSpawner implements Listener {
     }
 
     void populate(Chunk chunk) {
+        if (manager.isClosed()) return;
         for (GeneratedStructure structure : chunk.getStructures()) {
             NamespacedKey key = RegistryAccess.registryAccess().getRegistry(RegistryKey.STRUCTURE)
                     .getKey(structure.getStructure());

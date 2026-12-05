@@ -202,53 +202,27 @@ public class MeleeCombatController {
             }
 
             if (!var3.pendingDelayedAttack) {
-               boolean var12 = this.a(var1, var3, var4);
+               boolean weaponReady = this.a(var1, var3, var4);
                if (!var3.isPvpCrits()) {
                   var3.clearCritFallback();
                   var3.attemptingCrit = false;
-                  if (var12) {
+                  if (weaponReady) {
                      this.b(var1, var2, var3, var4, false);
                   }
-               } else {
-                  double var13 = var1.getVelocity().getY();
-                  boolean var15 = var13 < -0.08;
+               } else if (weaponReady) {
                   if (var10) {
-                     long var16 = var4 - var3.lastLandingTime;
-                     boolean var18 = var3.getPvpCritSpeed() == 2;
-                     long var19 = var18 ? 0L : var3.getCritJumpDelay();
-                     double var21 = var3.getCritChancePercent();
-                     if (var21 > 1.0) {
-                        var21 /= 100.0;
-                     }
-
-                     var21 = Math.max(0.0, Math.min(1.0, var21));
-                     boolean var23 = Math.random() < var21;
-                     if (var23 && var16 >= var19) {
-                        Vector var24 = var1.getVelocity();
-                        var24.setY(0.42);
-                        var1.setVelocity(var24);
+                     if (this.shouldStartCriticalJump(var1, var2, var3, var4)) {
+                        var1.setVelocity(var1.getVelocity().setY(0.42));
                         var3.attemptingCrit = true;
                         var3.critJumpTime = var4;
                         var3.critPhase = 0;
                      } else {
-                        if (!var23) {
-                           if (!var12) {
-                              return;
-                           }
-
-                           this.b(var1, var2, var3, var4, false);
-                        }
+                        this.b(var1, var2, var3, var4, false);
                      }
-                  } else if (!(var13 > 0.0)) {
-                     if (var15) {
-                        if (!var12) {
-                           return;
-                        }
-
-                        this.b(var1, var2, var3, var4, true);
-                        var3.attemptingCrit = false;
-                        var3.critPhase = 0;
-                     }
+                  } else if (var1.getVelocity().getY() < -0.08) {
+                     this.b(var1, var2, var3, var4, true);
+                     var3.attemptingCrit = false;
+                     var3.critPhase = 0;
                   }
                }
             }
@@ -634,7 +608,7 @@ public class MeleeCombatController {
       }
    }
 
-   private boolean c(Player var1, Player var2, BotTrait var3, long var4) {
+   private boolean shouldStartCriticalJump(Player var1, Player var2, BotTrait var3, long var4) {
       if (!MeleeMovementController.a(var1)) {
          return false;
       } else if (Math.abs(var1.getVelocity().getY()) > 0.03) {

@@ -524,7 +524,8 @@ public class CpvpSettings {
    static {
       Y.put("EASY", new CpvpDifficultyPreset(0.7, 1.5, 220L, 320L, 130L, 190L, 800L, 35, 180L, 380L, 18, 160L, 360L, 45));
       Y.put("MEDIUM", new CpvpDifficultyPreset(1.3, 1.0, 120L, 190L, 80L, 135L, 600L, 14, 70L, 160L, 7, 90L, 210L, 18));
-      Y.put("HARD", new CpvpDifficultyPreset(1.5, 0.8, 15L, 35L, 13L, 45L, 500L, 4, 20L, 55L, 2, 40L, 90L, 5));
+      // Keep HARD above a 50 ms tick so its crystal cadence differs from PRO at 20 TPS.
+      Y.put("HARD", new CpvpDifficultyPreset(1.5, 0.8, 60L, 90L, 55L, 75L, 500L, 4, 20L, 55L, 2, 40L, 90L, 5));
       Y.put("PRO", new CpvpDifficultyPreset(2.0, 0.5, 3L, 14L, 2L, 18L, 500L, 0, 0L, 0L, 0, 0L, 0L, 0));
    }
 }

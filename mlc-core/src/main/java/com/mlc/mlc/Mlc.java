@@ -138,6 +138,8 @@ public final class Mlc extends JavaPlugin {
         }
 
 
+        com.mlc.mlcbot.MlcBot.initWithCommands(this);
+
         // Initialize domain (领地) system
         com.mlc.mlcdomain.Mlcdomain.init(this);
 
@@ -179,6 +181,7 @@ public final class Mlc extends JavaPlugin {
         } catch (SQLException e) {
             getLogger().log(java.util.logging.Level.SEVERE, "关闭总力战数据库失败", e);
         }
+        com.mlc.mlcbot.MlcBot.shutdown();
         Task.shutdown();
         if (web != null) {
             web.close();

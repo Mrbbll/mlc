@@ -34,6 +34,10 @@ public final class TotalAssaultStorage {
     public record ShopPurchaseResult(ShopPurchaseStatus status, long balanceAfter, int purchasedCount) {}
     public enum SweepStatus { SUCCESS, ACTIVITY_INACTIVE, HAS_ACTIVE_CHALLENGE, NOT_CLEARED, NO_TICKETS }
     public record SweepResult(SweepStatus status, int remainingTickets) {}
+    public record ClearedChallengeSummary(String challengeId, String difficulty, int difficultyOrder,
+                                          long battleMillis, long endedAt, boolean isBest) {}
+    public record ClearRecordResult(int removedCount, boolean bestUpdated, Optional<Score> newBestScore,
+                                    int newHighestClearedOrder, List<String> worldsToClean) {}
 
     /** 返回已登记的活动，包括尚无通关成绩的活动。 */
     synchronized List<ActivitySummary> activities() throws SQLException {
@@ -742,6 +746,164 @@ public final class TotalAssaultStorage {
     synchronized boolean markActivitySettled(String activityId, int playerCount, Instant now) throws SQLException {
         return update("INSERT INTO ta_activity_settlement(activity_id,settled_at_ms,player_count) VALUES(?,?,?) "
                 + "ON CONFLICT(activity_id) DO NOTHING", activityId, now.toEpochMilli(), Math.max(0, playerCount)) == 1;
+    }
+
+    /** 查询指定玩家在指定活动中所有已通关（SUCCESS）的挑战记录，按完成时间倒序排列。 */
+    synchronized List<ClearedChallengeSummary> playerClearedChallenges(UUID player, String activityId) throws SQLException {
+        String bestChallengeId = bestScore(player, activityId).map(Score::challengeId).orElse(null);
+        List<ClearedChallengeSummary> result = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT id, difficulty_id, difficulty_order, saved_battle_ms, ended_at_ms "
+                        + "FROM ta_challenge WHERE activity_id=? AND player_uuid=? AND status='SUCCESS' "
+                        + "ORDER BY ended_at_ms DESC, id DESC")) {
+            ps.setString(1, activityId);
+            ps.setString(2, player.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String id = rs.getString(1);
+                    result.add(new ClearedChallengeSummary(
+                            id, rs.getString(2), rs.getInt(3), rs.getLong(4), rs.getLong(5),
+                            id.equals(bestChallengeId)));
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /** 清除指定玩家单条已通关记录，并自动从剩余合法记录重算最佳成绩与解锁进度。 */
+    synchronized ClearRecordResult deleteClearedChallenge(UUID player, String activityId, String challengeId) throws SQLException {
+        return transaction(() -> {
+            Optional<Score> previousBest = bestScore(player, activityId);
+            String worldToClean = null;
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT world_name, world_state FROM ta_challenge WHERE id=? AND activity_id=? AND player_uuid=? AND status='SUCCESS'")) {
+                ps.setString(1, challengeId);
+                ps.setString(2, activityId);
+                ps.setString(3, player.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return new ClearRecordResult(0, false, previousBest, highestClearedDifficulty(player, activityId), List.of());
+                    }
+                    if (!"DELETED".equals(rs.getString(2))) {
+                        worldToClean = rs.getString(1);
+                    }
+                }
+            }
+            deleteClearedChallengeRows(challengeId);
+            recomputePlayerRecords(player, activityId);
+            Optional<Score> newBest = bestScore(player, activityId);
+            int newHighest = highestClearedDifficulty(player, activityId);
+            boolean bestUpdated = !Objects.equals(previousBest, newBest);
+            return new ClearRecordResult(1, bestUpdated, newBest, newHighest,
+                    worldToClean == null ? List.of() : List.of(worldToClean));
+        });
+    }
+
+    /** 清除指定玩家在当前活动中的全部已通关记录，移除排行并重置该期解锁进度。 */
+    synchronized ClearRecordResult deleteAllClearedChallenges(UUID player, String activityId) throws SQLException {
+        return transaction(() -> {
+            Optional<Score> previousBest = bestScore(player, activityId);
+            List<String> challengeIds = new ArrayList<>();
+            List<String> worldsToClean = new ArrayList<>();
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT id, world_name, world_state FROM ta_challenge WHERE activity_id=? AND player_uuid=? AND status='SUCCESS'")) {
+                ps.setString(1, activityId);
+                ps.setString(2, player.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        challengeIds.add(rs.getString(1));
+                        if (!"DELETED".equals(rs.getString(3))) {
+                            worldsToClean.add(rs.getString(2));
+                        }
+                    }
+                }
+            }
+            if (challengeIds.isEmpty()) {
+                return new ClearRecordResult(0, false, previousBest, highestClearedDifficulty(player, activityId), List.of());
+            }
+            for (String challengeId : challengeIds) {
+                deleteClearedChallengeRows(challengeId);
+            }
+            recomputePlayerRecords(player, activityId);
+            Optional<Score> newBest = bestScore(player, activityId);
+            int newHighest = highestClearedDifficulty(player, activityId);
+            boolean bestUpdated = !Objects.equals(previousBest, newBest);
+            return new ClearRecordResult(challengeIds.size(), bestUpdated, newBest, newHighest, List.copyOf(worldsToClean));
+        });
+    }
+
+    private void deleteClearedChallengeRows(String challengeId) throws SQLException {
+        update("DELETE FROM ta_best_score WHERE challenge_id=?", challengeId);
+        // 待发放的通关奖励直接取消；已发放记录解除外键关联但保留 reward_key，防止重复领取首通奖励。
+        update("DELETE FROM ta_reward_delivery WHERE challenge_id=? AND status='PENDING'", challengeId);
+        update("UPDATE ta_reward_delivery SET challenge_id=NULL WHERE challenge_id=? AND status='DELIVERED'", challengeId);
+        update("DELETE FROM ta_boss_state WHERE challenge_id=?", challengeId);
+        if (tableExists("ta_saint_progress")) {
+            update("DELETE FROM ta_saint_progress WHERE challenge_id=?", challengeId);
+        }
+        update("DELETE FROM ta_attempt WHERE challenge_id=?", challengeId);
+        require(update("DELETE FROM ta_challenge WHERE id=?", challengeId) == 1, "Cleared challenge disappeared");
+    }
+
+    private void recomputePlayerRecords(UUID player, String activityId) throws SQLException {
+        String uuid = player.toString();
+        String bestChallengeId = null;
+        int bestOrder = -1;
+        long bestBattleMs = 0L;
+        long bestEndedAt = 0L;
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT id, difficulty_order, saved_battle_ms, ended_at_ms FROM ta_challenge "
+                        + "WHERE activity_id=? AND player_uuid=? AND status='SUCCESS' "
+                        + "ORDER BY difficulty_order DESC, saved_battle_ms ASC, ended_at_ms DESC, id DESC LIMIT 1")) {
+            ps.setString(1, activityId);
+            ps.setString(2, uuid);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    bestChallengeId = rs.getString(1);
+                    bestOrder = rs.getInt(2);
+                    bestBattleMs = rs.getLong(3);
+                    bestEndedAt = rs.getLong(4);
+                }
+            }
+        }
+        if (bestChallengeId != null) {
+            update("INSERT INTO ta_best_score VALUES(?,?,?,?,?,?) "
+                    + "ON CONFLICT(activity_id,player_uuid) DO UPDATE SET "
+                    + "challenge_id=excluded.challenge_id,difficulty_order=excluded.difficulty_order,"
+                    + "battle_ms=excluded.battle_ms,achieved_at_ms=excluded.achieved_at_ms",
+                    activityId, uuid, bestChallengeId, bestOrder, bestBattleMs, bestEndedAt);
+        } else {
+            update("DELETE FROM ta_best_score WHERE activity_id=? AND player_uuid=?", activityId, uuid);
+        }
+
+        Integer maxOrder = null;
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT MAX(difficulty_order) FROM ta_challenge WHERE activity_id=? AND player_uuid=? AND status='SUCCESS'")) {
+            ps.setString(1, activityId);
+            ps.setString(2, uuid);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getObject(1) != null) {
+                    maxOrder = rs.getInt(1);
+                }
+            }
+        }
+        if (maxOrder != null) {
+            update("INSERT INTO ta_progress VALUES(?,?,?) "
+                    + "ON CONFLICT(activity_id,player_uuid) DO UPDATE SET highest_cleared_order=excluded.highest_cleared_order",
+                    activityId, uuid, maxOrder);
+        } else {
+            update("DELETE FROM ta_progress WHERE activity_id=? AND player_uuid=?", activityId, uuid);
+        }
+    }
+
+    private boolean tableExists(String tableName) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")) {
+            ps.setString(1, tableName);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
     synchronized void close() throws SQLException { connection.close(); }

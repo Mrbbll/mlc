@@ -125,3 +125,4 @@ CREATE TABLE ta_reward_delivery (
 );
 
 PRAGMA user_version = 1;
++

@@ -1,8 +1,6 @@
 // HumanController/EntityHumanNPC lifecycle adapted from Citizens2 v26_3_R1 (OSL-3.0).
 package com.mlc.mlcbot.nms;
 
-import com.mojang.authlib.GameProfile;
-import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -24,12 +22,14 @@ public final class BotPlayer extends ServerPlayer {
     private float walkStrafe;
     private boolean jumpRequested;
     private final JavaPlugin plugin;
+    private final boolean simulatesPlayer;
     private ItemStack lastWeapon = ItemStack.EMPTY;
 
-    public BotPlayer(JavaPlugin plugin, Location at, String name) {
+    public BotPlayer(JavaPlugin plugin, Location at, String name, BotSkin skin, boolean simulatesPlayer) {
         super(MinecraftServer.getServer(), ((CraftWorld) at.getWorld()).getHandle(),
-                new GameProfile(UUID.randomUUID(), name), ClientInformation.createDefault());
+                skin.profile(name), botClientInformation());
         this.plugin = plugin;
+        this.simulatesPlayer = simulatesPlayer;
         EmptyConnection network = new EmptyConnection();
         connection = new EmptyPacketListener(MinecraftServer.getServer(), network, this,
                 CommonListenerCookie.createInitial(getGameProfile(), false));
@@ -40,7 +40,15 @@ public final class BotPlayer extends ServerPlayer {
         setYHeadRot(at.getYaw());
         getBukkitEntity().setSleepingIgnored(true);
         getBukkitEntity().setPersistent(false);
-        moonrise$setRealPlayer(false);
+        moonrise$setRealPlayer(simulatesPlayer);
+    }
+
+    private static ClientInformation botClientInformation() {
+        ClientInformation defaults = ClientInformation.createDefault();
+        int allSkinLayers = 0x7f;
+        return new ClientInformation(defaults.language(), defaults.viewDistance(), defaults.chatVisibility(),
+                defaults.chatColors(), allSkinLayers, defaults.mainHand(), defaults.textFilteringEnabled(),
+                defaults.allowsListing(), defaults.particleStatus());
     }
 
     /** Input is a world-space direction; yaw still faces the opponent. */
@@ -98,7 +106,18 @@ public final class BotPlayer extends ServerPlayer {
     public void destroy() {
         steer(new Vector(), false);
         ServerLevel world = level();
-        world.removePlayerImmediately(this, RemovalReason.DISCARDED);
-        world.getChunkSource().removeEntity(this);
+        try {
+            if (simulatesPlayer) world.moonrise$getPlayerChunkLoader().removePlayer(this);
+        } finally {
+            world.removePlayerImmediately(this, RemovalReason.DISCARDED);
+            world.getChunkSource().removeEntity(this);
+        }
+    }
+
+    public void startPlayerChunkLoading() {
+        // Embedded bots do not go through the normal network login.
+        if (simulatesPlayer && moonrise$getChunkLoader() == null) {
+            level().moonrise$getPlayerChunkLoader().addPlayer(this);
+        }
     }
 }
