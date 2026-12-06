@@ -82,4 +82,16 @@ class BotNavigatorTest {
         }
         assertTrue(grid.examined <= 2048 * 20 + 25, "search exceeded total node limit");
     }
+
+    @Test void packetRouteCanBePlannedInSharedBudgetSlices() {
+        Grid grid = new Grid();
+        grid.blocked.add("2:0");
+        var goal = new BotNavigator.Cell(5, 64, 0);
+        var search = new BotNavigator.RouteSearch(grid, new BotNavigator.Cell(0, 64, 0), goal);
+        assertNull(search.advance(1));
+        var path = search.advance(96);
+        assertNotNull(path);
+        assertEquals(goal, path.getLast());
+        assertFalse(path.contains(new BotNavigator.Cell(2, 64, 0)));
+    }
 }

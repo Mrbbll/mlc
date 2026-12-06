@@ -17,7 +17,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitTask;
 
 final class PersistentNpcs implements AutoCloseable {
     private static final int MAX_WAYPOINTS = 32;
@@ -25,9 +24,8 @@ final class PersistentNpcs implements AutoCloseable {
     private final BotManager manager;
     private final NpcStore store;
     private final Map<String, Npc> definitions;
-    private final Map<String, UUID> spawned = new HashMap<>();
     private final Map<String, Object> skinRequests = new HashMap<>();
-    private final BukkitTask restoreTask;
+    private final PacketNpcs visuals;
     private volatile boolean closed;
 
     PersistentNpcs(JavaPlugin plugin, BotManager manager) {
@@ -35,7 +33,8 @@ final class PersistentNpcs implements AutoCloseable {
         this.manager = manager;
         store = new NpcStore(plugin.getDataFolder().toPath().resolve("npc"));
         definitions = store.load(plugin.getLogger());
-        restoreTask = Bukkit.getScheduler().runTaskTimer(plugin, this::restoreLoadedNpcs, 1, 20);
+        visuals = new PacketNpcs(plugin);
+        definitions.forEach(visuals::apply);
     }
 
     void spawn(Player player, String name) {
@@ -53,7 +52,8 @@ final class PersistentNpcs implements AutoCloseable {
                 save(key, npc);
             }
         }
-        boolean ready = restore(key, npc);
+        Location at = npc.spawnLocation();
+        boolean ready = at != null && at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4);
         player.sendMessage(ready ? "NPC " + npc.name() + " 已就位。" : "NPC " + npc.name() + " 已启用，出生点可用时出现。");
     }
 
@@ -86,18 +86,18 @@ final class PersistentNpcs implements AutoCloseable {
                     case "loop" -> Motion.LOOP;
                     default -> throw new IllegalArgumentException("用法: /mlcbot npc <名称> start [once|loop]");
                 };
-                saveRoute(key, npc.withRoute(npc.waypoints(), motion));
+                save(key, npc.withRoute(npc.waypoints(), motion));
+                if (npc.motion() == motion) visuals.restart(key);
                 player.sendMessage("已设置 NPC " + npc.name() + (motion == Motion.LOOP ? " 循环行走。" : " 行走一次。"));
             }
             case "stop" -> {
                 if (args.length != 3) throw new IllegalArgumentException(usage());
-                saveRoute(key, npc.withRoute(npc.waypoints(), Motion.STOPPED));
+                save(key, npc.withRoute(npc.waypoints(), Motion.STOPPED));
                 player.sendMessage("已停止 NPC " + npc.name() + " 行走。");
             }
             case "despawn" -> {
                 if (args.length != 3) throw new IllegalArgumentException(usage());
                 save(key, npc.withEnabled(false));
-                despawn(key);
                 player.sendMessage("已隐藏 NPC " + npc.name() + "，配置已保存。");
             }
             case "delete" -> {
@@ -148,7 +148,7 @@ final class PersistentNpcs implements AutoCloseable {
             }
             default -> throw new IllegalArgumentException("用法: /mlcbot npc <名称> waypoint <add|list|undo|clear>");
         }
-        saveRoute(key, npc.withRoute(points, points.isEmpty() ? Motion.STOPPED : npc.motion()));
+        save(key, npc.withRoute(points, points.isEmpty() ? Motion.STOPPED : npc.motion()));
         player.sendMessage(message);
     }
 
@@ -189,16 +189,7 @@ final class PersistentNpcs implements AutoCloseable {
     private void applySkin(Player operator, String key, BotSkin skin) {
         Npc npc = definitions.get(key).withSkin(skin);
         save(key, npc);
-        despawn(key);
-        restore(key, npc);
         operator.sendMessage("已保存 NPC " + npc.name() + " 的皮肤。");
-    }
-
-    private void saveRoute(String key, Npc npc) {
-        save(key, npc);
-        UUID id = spawned.get(key);
-        Location at = npc.spawnLocation();
-        if (id != null && at != null) manager.setNpcRoute(id, npc.route(at.getWorld()), npc.motion() == Motion.LOOP);
     }
 
     private void save(String key, Npc npc) {
@@ -209,32 +200,7 @@ final class PersistentNpcs implements AutoCloseable {
             throw new IllegalArgumentException("无法保存 NPC，请查看服务器日志。");
         }
         definitions.put(key, npc);
-    }
-
-    private void restoreLoadedNpcs() {
-        for (var entry : List.copyOf(definitions.entrySet())) {
-            try {
-                restore(entry.getKey(), entry.getValue());
-            } catch (RuntimeException | LinkageError failure) {
-                plugin.getLogger().log(Level.WARNING, "无法生成 NPC " + entry.getValue().name(), failure);
-            }
-        }
-    }
-
-    private boolean restore(String key, Npc npc) {
-        if (!npc.enabled()) return false;
-        UUID id = spawned.get(key);
-        if (id != null && manager.hasBot(id)) return true;
-        Location at = npc.spawnLocation();
-        if (at == null || !BotManager.isSafeSpawn(at)) return false;
-        Player entity = manager.spawnNpc(npc.name(), at, npc.skin(), npc.route(at.getWorld()), npc.motion() == Motion.LOOP);
-        spawned.put(key, entity.getUniqueId());
-        return true;
-    }
-
-    private void despawn(String key) {
-        UUID id = spawned.remove(key);
-        if (id != null) manager.removeBot(id);
+        visuals.apply(key, npc);
     }
 
     private void delete(String key, Npc npc) {
@@ -246,7 +212,7 @@ final class PersistentNpcs implements AutoCloseable {
         }
         definitions.remove(key);
         skinRequests.remove(key);
-        despawn(key);
+        visuals.remove(key);
     }
 
     private static void requireOwner(Player player, Npc npc) {
@@ -260,7 +226,7 @@ final class PersistentNpcs implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        restoreTask.cancel();
+        visuals.close();
         skinRequests.clear();
     }
 }

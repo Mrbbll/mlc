@@ -6,6 +6,7 @@ import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
@@ -21,6 +22,7 @@ public final class BotNavigator {
     private static final int MAX_VISITED = 2048;
     private static final int RANGE = 24;
     private static final int[][] DIRECTIONS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    private static final int[] VERTICAL_STEPS = {0, 1, -1, -2, -3};
     private final ArrayDeque<Cell> path = new ArrayDeque<>();
     private Search search;
     private Cell destination;
@@ -70,7 +72,7 @@ public final class BotNavigator {
             nextRepath = tick + 10;
         }
         if (search != null) {
-            if (search.tick()) {
+            if (search.tick(BUDGET_PER_TICK)) {
                 path.addAll(search.result());
                 search = null;
             }
@@ -106,6 +108,35 @@ public final class BotNavigator {
         return standable(at.getWorld(), Cell.at(at));
     }
 
+    public static boolean canTraverse(World world, Cell from, Cell to) {
+        return standable(world, to) && hasClearance(worldTerrain(world), from, to);
+    }
+
+    public static RouteSearch planRoute(World world, Cell start, Cell destination) {
+        Terrain source = worldTerrain(world);
+        Map<Cell, Boolean> stands = new HashMap<>();
+        Terrain cached = new Terrain() {
+            public boolean canStand(int x, int y, int z) {
+                return stands.computeIfAbsent(new Cell(x, y, z), cell -> standable(world, cell));
+            }
+            public boolean passable(int x, int y, int z) { return source.passable(x, y, z); }
+        };
+        return new RouteSearch(cached, start, destination);
+    }
+
+    public static final class RouteSearch {
+        private final Search search;
+
+        RouteSearch(Terrain terrain, Cell start, Cell destination) {
+            search = new Search(terrain, start, destination, 0);
+        }
+
+        /** Null while work remains, or the best reachable path once the search is done. */
+        public List<Cell> advance(int budget) {
+            return search.tick(budget) ? List.copyOf(search.result()) : null;
+        }
+    }
+
     public static boolean hasReached(Location at, Location waypoint) {
         return hasReached(at, waypoint.getX(), waypoint.getY(), waypoint.getZ());
     }
@@ -133,8 +164,8 @@ public final class BotNavigator {
         };
     }
 
-    private record Cell(int x, int y, int z) {
-        static Cell at(Location at) { return new Cell(at.getBlockX(), at.getBlockY(), at.getBlockZ()); }
+    public record Cell(int x, int y, int z) {
+        public static Cell at(Location at) { return new Cell(at.getBlockX(), at.getBlockY(), at.getBlockZ()); }
         int distanceSquared(Cell other) {
             int dx = x - other.x, dy = y - other.y, dz = z - other.z;
             return dx * dx + dy * dy + dz * dz;
@@ -143,6 +174,14 @@ public final class BotNavigator {
     }
 
     private record Entry(Cell cell, double cost, double estimate) { }
+
+    private static boolean hasClearance(Terrain terrain, Cell from, Cell to) {
+        if (to.y > from.y && !terrain.passable(from.x, from.y + 2, from.z)) return false;
+        for (int y = to.y + 2; y <= from.y + 1; y++) {
+            if (!terrain.passable(to.x, y, to.z)) return false;
+        }
+        return true;
+    }
 
     private static final class Search {
         final Terrain terrain;
@@ -164,8 +203,8 @@ public final class BotNavigator {
             open.add(new Entry(start, 0, start.heuristic(goal)));
         }
 
-        boolean tick() {
-            for (int step = 0; step < BUDGET_PER_TICK; step++) {
+        boolean tick(int budget) {
+            for (int step = 0; step < budget; step++) {
                 if (open.isEmpty() || closed.size() >= MAX_VISITED) return true;
                 Entry current = open.remove();
                 Cell cell = current.cell;
@@ -173,17 +212,11 @@ public final class BotNavigator {
                 if (cell.heuristic(goal) < best.heuristic(goal)) best = cell;
                 if (cell.distanceSquared(goal) <= goalToleranceSquared) { best = cell; return true; }
                 for (int[] offset : DIRECTIONS) {
-                    for (int dy : new int[]{0, 1, -1, -2, -3}) {
+                    for (int dy : VERTICAL_STEPS) {
                         Cell next = new Cell(cell.x + offset[0], cell.y + dy, cell.z + offset[1]);
                         if (Math.abs(next.x - start.x) > RANGE || Math.abs(next.z - start.z) > RANGE
                                 || !terrain.canStand(next.x, next.y, next.z)) continue;
-                        // Ascending requires room above our head; descending must have a clear vertical column.
-                        if (dy > 0 && !terrain.passable(cell.x, cell.y + 2, cell.z)) continue;
-                        boolean clear = true;
-                        for (int y = next.y + 2; y <= cell.y + 1; y++) {
-                            if (!terrain.passable(next.x, y, next.z)) { clear = false; break; }
-                        }
-                        if (!clear) continue;
+                        if (!hasClearance(terrain, cell, next)) continue;
                         double cost = current.cost + 1 + Math.abs(dy) * 0.5;
                         if (cost < costs.getOrDefault(next, Double.POSITIVE_INFINITY)) {
                             costs.put(next, cost);

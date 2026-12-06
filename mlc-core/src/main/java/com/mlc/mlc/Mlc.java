@@ -140,6 +140,8 @@ public final class Mlc extends JavaPlugin {
 
         com.mlc.mlcbot.MlcBot.initWithCommands(this);
 
+        com.mlc.mlc.mlcmain.dialogmenu.DialogMenuCommand.init(this);
+
         // Initialize domain (领地) system
         com.mlc.mlcdomain.Mlcdomain.init(this);
 

@@ -71,10 +71,6 @@ final class NpcStore {
             return new Npc(name, owner, spawn, waypoints, skin, motion, active);
         }
 
-        List<Location> route(World world) {
-            return motion == Motion.STOPPED ? List.of() : waypoints.stream().map(point -> point.in(world)).toList();
-        }
-
         Location spawnLocation() {
             World world = Bukkit.getWorld(spawn.world());
             return world == null ? null : spawn.in(world);

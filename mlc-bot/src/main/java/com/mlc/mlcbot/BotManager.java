@@ -134,23 +134,6 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
                 "Bot_" + UUID.randomUUID().toString().substring(0, 8), BotSkin.DEFAULT);
     }
 
-    Player spawnNpc(String name, Location at, BotSkin skin, List<Location> route, boolean loop) {
-        BotRoute movement = route.isEmpty() ? null : new BotRoute(at.getWorld(), route, loop);
-        return spawnAt(null, at, null, null, movement, Kind.NPC, name, skin).handle().getBukkitEntity();
-    }
-
-    boolean hasBot(UUID id) {
-        return entities.containsKey(id);
-    }
-
-    void setNpcRoute(UUID id, List<Location> points, boolean loop) {
-        ManagedBot bot = entities.get(id);
-        if (bot == null || bot.kind() != Kind.NPC || bot.owner() != null) return;
-        BotRoute route = points.isEmpty() ? null : new BotRoute(bot.handle().getBukkitEntity().getWorld(), points, loop);
-        bot.handle().steer(new Vector(), false);
-        entities.put(id, new ManagedBot(bot.commandId(), null, bot.handle(), Kind.NPC, null, route));
-    }
-
     private ManagedBot spawnAt(UUID owner, Location at, BotType type, BotStrength strength, BotRoute route,
                                Kind kind, String name, BotSkin skin) {
         requireOpen();
@@ -167,7 +150,6 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
         try {
             BotIdentity.mark(handle.getBukkitEntity());
             handle.getBukkitEntity().setGameMode(GameMode.SURVIVAL);
-            if (kind == Kind.NPC && owner == null) handle.getBukkitEntity().setInvulnerable(true);
             if (session != null) {
                 if (combat == null) combat = new PracticeBotPlugin(plugin);
                 DefaultKits.equip(handle.getBukkitEntity(), type);

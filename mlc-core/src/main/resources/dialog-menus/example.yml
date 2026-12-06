@@ -1,0 +1,17 @@
+# /dialogmenu example。修改后重新打开即可生效；每个 yml 文件是一个菜单。
+# 文本支持 MiniMessage，也可使用资源包中已有的 <font:命名空间:字体> 字体。
+title: '<light_purple>MLC 功能导航'
+body:
+  - '<gray>选择要打开的功能。'
+  - '<dark_gray>这个菜单可在 plugins/mlc/dialog-menus 中修改。'
+columns: 2
+width: 300
+# permission: 'example.permission'
+buttons:
+  menu:
+    label: '<green>服务器菜单'
+    tooltip: '<gray>打开功能菜单'
+    command: 'menu'
+  assault:
+    label: '<aqua>总力战'
+    command: 'ta'
