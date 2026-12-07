@@ -6,7 +6,6 @@ import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -15,7 +14,6 @@ import org.jetbrains.annotations.NotNull;
 import java.io.File;
 import java.io.IOException;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import static com.mlc.mlc.Mlc.playerfiledir;
@@ -42,16 +40,6 @@ public class sethome implements CommandExecutor {
                 };
 
                 FileConfiguration playerfileconfig = YamlConfiguration.loadConfiguration(playerfile);
-
-                ConfigurationSection home = playerfileconfig.getConfigurationSection("homes");
-                Set<String> homes = null;
-                if (home != null) {
-                    homes = home.getKeys(false);
-                }
-                if( homes !=null && homes.size()>=2){
-                    player.sendMessage(Component.text("超过最大家数量",TextColor.color(0xFF4213)));
-                    return false;
-                }
 
                 Location location = player.getLocation();
                 Map<String,Object> serialized = location.serialize();
