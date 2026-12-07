@@ -35,8 +35,12 @@ class NpcStoreTest {
     }
 
     @Test void namesFitPlayerProfilesAndCannotEscapeTheirDirectory() {
-        assertEquals("Alex_bot", BotManager.idleName("Alex"));
-        assertEquals("abcdefghijkl_bot", BotManager.idleName("abcdefghijklmnop"));
+        assertEquals("Alex_bot_1", BotManager.uniqueName("Alex", "_bot", name -> false));
+        assertEquals("abcdefghij_bot_1", BotManager.uniqueName("abcdefghijklmnop", "_bot", name -> false));
+        assertEquals("Alex_bot_3", BotManager.uniqueName("Alex", "_bot",
+                name -> name.equals("Alex_bot_1") || name.equals("Alex_bot_2")));
+        assertEquals("abcdefghij_bot_2", BotManager.uniqueName("abcdefghijklmnop", "_bot",
+                name -> name.equals("abcdefghij_bot_1")));
         assertThrows(IllegalArgumentException.class, () -> NpcStore.key("../npc"));
     }
 

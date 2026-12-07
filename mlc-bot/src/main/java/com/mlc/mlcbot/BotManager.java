@@ -8,13 +8,16 @@ import com.mlc.mlcbot.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.SequencedMap;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
@@ -43,9 +46,10 @@ import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
 public final class BotManager implements BotService, Listener, AutoCloseable {
-    private static final int MAX_BOTS = 32;
+    static final int PLAYER_LIMIT = 3;
     private final JavaPlugin plugin;
     private PracticeBotPlugin combat;
+    private final Set<String> spawningNames = new HashSet<>();
     private final Map<UUID, ManagedBot> entities = new HashMap<>();
     private final SequencedMap<Long, ManagedBot> commandBots = new LinkedHashMap<>();
     private final BukkitTask task;
@@ -75,13 +79,31 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
         return spawnAt(owner.getUniqueId(), findPracticeSpawn(owner), type, strength, null).commandId();
     }
 
-    long spawnIdle(Player owner) {
-        return spawnAt(owner.getUniqueId(), findPracticeSpawn(owner), null, null, null,
-                Kind.AFK, idleName(owner.getName()), BotSkin.from(owner.getPlayerProfile())).commandId();
+    record SpawnedIdle(long id, String name) { }
+
+    SpawnedIdle spawnIdle(Player owner) {
+        if (owner.isDead()) throw new IllegalArgumentException("请复活后再生成假人。");
+        ManagedBot bot = spawnAt(owner.getUniqueId(), owner.getLocation(), null, null, null,
+                Kind.AFK, owner.getName(), BotSkin.from(owner.getPlayerProfile()));
+        return new SpawnedIdle(bot.commandId(), bot.handle().getGameProfile().name());
     }
 
-    static String idleName(String owner) {
-        return owner.substring(0, Math.min(owner.length(), 12)) + "_bot";
+    static String uniqueName(String stem, String ending, Predicate<String> taken) {
+        for (int number = 1; ; number++) {
+            String suffix = number == 1 && ending.isEmpty() ? "" : ending + "_" + number;
+            String candidate = withSuffix(stem, suffix);
+            if (!taken.test(candidate)) return candidate;
+        }
+    }
+
+    private static String withSuffix(String stem, String suffix) {
+        return stem.substring(0, Math.min(stem.length(), 16 - suffix.length())) + suffix;
+    }
+
+    private boolean nameTaken(String name) {
+        return spawningNames.stream().anyMatch(name::equalsIgnoreCase)
+                || entities.values().stream().anyMatch(bot -> name.equalsIgnoreCase(bot.handle().getGameProfile().name()))
+                || Bukkit.getPlayerExact(name) != null;
     }
 
     long spawnRoute(Player owner, List<Location> waypoints, boolean loop) {
@@ -137,16 +159,23 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
     private ManagedBot spawnAt(UUID owner, Location at, BotType type, BotStrength strength, BotRoute route,
                                Kind kind, String name, BotSkin skin) {
         requireOpen();
-        if (owner != null && commandBots.size() >= MAX_BOTS) {
-            throw new IllegalArgumentException("服务器指令机器人数量已达到上限 (32)。");
+        if (owner != null) {
+            Player creator = Bukkit.getPlayer(owner);
+            if (creator != null && !creator.hasPermission("mlc.op")
+                    && commandBots.values().stream().filter(bot -> owner.equals(bot.owner())).count() >= PLAYER_LIMIT) {
+                throw new IllegalArgumentException("每位玩家最多拥有 3 个假人。");
+            }
         }
         at.checkFinite();
-        if (at.getWorld() == null || !isSafeSpawn(at)) {
+        boolean ownedIdle = owner != null && kind == Kind.AFK;
+        if (at.getWorld() == null || !(ownedIdle ? isSafeIdleSpawn(at) : isSafeSpawn(at))) {
             throw new IllegalArgumentException("机器人需要生成在已加载且安全的空地上。");
         }
-        BotPlayer handle = new BotPlayer(plugin, at, name, skin, kind == Kind.AFK);
+        String uniqueName = uniqueName(name, ownedIdle ? "_bot" : "", this::nameTaken);
+        BotPlayer handle = new BotPlayer(plugin, at, uniqueName, skin, kind == Kind.AFK);
         BotSession session = type == null ? null : new BotSession(owner, type, strength, handle);
         ManagedBot bot = new ManagedBot(owner == null ? 0 : ++nextCommandId, owner, handle, kind, session, route);
+        spawningNames.add(uniqueName);
         try {
             BotIdentity.mark(handle.getBukkitEntity());
             handle.getBukkitEntity().setGameMode(GameMode.SURVIVAL);
@@ -161,9 +190,6 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
             if (!handle.getBukkitEntity().isValid()) throw new IllegalStateException("假人实体生成失败。");
             handle.startPlayerChunkLoading();
             requireOpen();
-            if (owner != null && commandBots.size() >= MAX_BOTS) {
-                throw new IllegalArgumentException("服务器指令机器人数量已达到上限 (32)。");
-            }
         } catch (RuntimeException | LinkageError failure) {
             try {
                 destroy(bot);
@@ -171,6 +197,8 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
                 failure.addSuppressed(cleanupFailure);
             }
             throw failure;
+        } finally {
+            spawningNames.remove(uniqueName);
         }
         entities.put(handle.getUUID(), bot);
         if (owner != null) commandBots.put(bot.commandId(), bot);
@@ -211,6 +239,25 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
                         : bot.kind() == Kind.NPC ? "npc" : "pvp/" + bot.combat().type.name(),
                         bot.handle().getBukkitEntity().getLocation()))
                 .toList();
+    }
+
+    record MenuBot(UUID id, UUID owner, String name, String mode, Location location) { }
+
+    List<MenuBot> menuBots(UUID owner, boolean all) {
+        requireOpen();
+        return entities.values().stream()
+                .filter(bot -> all || owner.equals(bot.owner()))
+                .map(bot -> new MenuBot(bot.handle().getUUID(), bot.owner(), bot.handle().getGameProfile().name(),
+                        bot.kind().name(), bot.handle().getBukkitEntity().getLocation()))
+                .sorted(java.util.Comparator.comparing(MenuBot::name).thenComparing(MenuBot::id))
+                .toList();
+    }
+
+    boolean removeFromMenu(Player actor, UUID id) {
+        requireOpen();
+        ManagedBot bot = entities.get(id);
+        return bot != null && (actor.hasPermission("mlc.op") || actor.getUniqueId().equals(bot.owner()))
+                && removeBot(id);
     }
 
     @Override
@@ -296,6 +343,10 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
             }
         }
         return null;
+    }
+
+    private static boolean isSafeIdleSpawn(Location at) {
+        return BotNavigator.canStand(at) && at.getWorld().getWorldBorder().isInside(at);
     }
 
     static boolean isSafeSpawn(Location at) {

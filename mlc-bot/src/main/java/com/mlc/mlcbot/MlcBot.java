@@ -2,6 +2,8 @@ package com.mlc.mlcbot;
 
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.util.Optional;
+import java.util.function.Consumer;
+import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -10,6 +12,7 @@ public final class MlcBot {
     private static WildCampSpawner campSpawner;
     private static BotCommand command;
     private static PersistentNpcs npcs;
+    private static BotMenu menu;
     private MlcBot() { }
 
     public static void init(JavaPlugin plugin) {
@@ -41,6 +44,8 @@ public final class MlcBot {
             return;
         }
         manager = new BotManager(plugin);
+        menu = new BotMenu(plugin, manager);
+        plugin.getServer().getPluginManager().registerEvents(menu, plugin);
     }
 
     /** Empty before startup, after shutdown, or on unsupported server versions. */
@@ -48,7 +53,13 @@ public final class MlcBot {
         return Optional.ofNullable(manager);
     }
 
+    public static void openMenu(Player player, Consumer<Player> back) {
+        if (menu == null) player.sendMessage("假人服务暂不可用。");
+        else menu.open(player, false, 0, back);
+    }
+
     public static void shutdown() {
+        if (menu != null) { HandlerList.unregisterAll(menu); menu.close(); menu = null; }
         if (npcs != null) {
             npcs.close();
             npcs = null;

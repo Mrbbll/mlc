@@ -113,8 +113,8 @@ public final class BotCommand implements BasicCommand, Listener {
 
     private void spawn(Player player, String[] args) {
         if (args.length == 1 || args.length == 2 && (args[1].equalsIgnoreCase("afk") || args[1].equalsIgnoreCase("idle"))) {
-            long id = manager.spawnIdle(player);
-            player.sendMessage("已生成挂机机器人 #" + id + " " + BotManager.idleName(player.getName()) + "。");
+            BotManager.SpawnedIdle bot = manager.spawnIdle(player);
+            player.sendMessage("已生成挂机机器人 #" + bot.id() + " " + bot.name() + "。");
             return;
         }
         if (args[1].equalsIgnoreCase("npc")) {

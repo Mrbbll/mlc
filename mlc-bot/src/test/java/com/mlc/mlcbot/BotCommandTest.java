@@ -28,6 +28,7 @@ class BotCommandTest {
     @Test
     void dispatchesIdlePvpAndRemoveThroughTheOwnedBotSlot() {
         Player player = player();
+        when(manager.spawnIdle(player)).thenReturn(new BotManager.SpawnedIdle(1, "Alex_bot_2"));
         execute(player, "spawn");
         execute(player, "spawn", "pvp", "normal", "easy");
         execute(player, "spawn", "npc", "Robin");
@@ -36,6 +37,7 @@ class BotCommandTest {
         execute(player, "remove", "all");
 
         verify(manager).spawnIdle(player);
+        verify(player).sendMessage("已生成挂机机器人 #1 Alex_bot_2。");
         verify(manager).spawnOwnedPvp(player, BotType.NORMAL, BotStrength.EASY);
         verify(npcs).spawn(player, "Robin");
         verify(manager).remove(player.getUniqueId());

@@ -54,6 +54,7 @@ public class Mlcmenu {
     public static final int SLOT_CHAT_FORMAT = 34;
     public static final int SLOT_TOTAL_ASSAULT = 37;
     public static final int SLOT_FISH_MARKET = 39;
+    public static final int SLOT_BOT = 41;
 
     // 超链接URL
     public static final String WEBSITE_URL = "https://mrbbll.github.io/mlcweb/#/";
@@ -187,6 +188,10 @@ public class Mlcmenu {
                 null,
                 "<!i><#aaaaaa>挑战 Boss 并查看成绩",
                 "<!i><#ffff55>» 点击打开总力战"));
+
+        menuinv.setItem(SLOT_BOT, createMenuItem(Material.PLAYER_HEAD, "<!i><#b8ffde>假人管理", null,
+                "<!i><#aab8b0>在脚下生成挂机假人，查看或移除已有假人。",
+                "<!i><#ffd166>» 点击打开"));
 
         menuinv.setItem(SLOT_FISH_MARKET, createMenuItem(
                 Material.TROPICAL_FISH,

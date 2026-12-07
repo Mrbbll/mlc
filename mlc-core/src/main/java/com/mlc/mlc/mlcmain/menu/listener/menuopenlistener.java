@@ -142,6 +142,13 @@ public class menuopenlistener implements Listener {
                 });
                 break;
 
+            case Mlcmenu.SLOT_BOT:
+                Bukkit.getScheduler().runTask(instance, () -> {
+                    if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv))
+                        com.mlc.mlcbot.MlcBot.openMenu(player, Mlcmenu::open);
+                });
+                break;
+
             case Mlcmenu.SLOT_FISH_MARKET:
                 Bukkit.getScheduler().runTask(instance, () -> {
                     if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) {

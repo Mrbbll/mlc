@@ -3,7 +3,7 @@ package com.mlc.mlc.mlcmain.enchantments.enchantupgrade;
 /** 附魔升级的概率与修复时间规则。 */
 public final class UpgradeRules {
     // 每次升级消耗的经验等级；成功和失败均消耗。
-    public static final int UPGRADE_EXPERIENCE_LEVELS = 50;
+    public static final int UPGRADE_EXPERIENCE_LEVELS = 30;
     public static final int UPGRADE_RUNES_PER_ATTEMPT = 1;
     public static final int PROTECTION_RUNES_ON_FAILURE = 1;
     public static final int REPAIR_RUNES_PER_ITEM = 1;
