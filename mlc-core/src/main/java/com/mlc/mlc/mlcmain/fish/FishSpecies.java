@@ -15,10 +15,12 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -117,11 +119,21 @@ public record FishSpecies(
         ANY("通用水域"),
         RIVER("河流溪涧"),
         OCEAN("广袤海洋"),
+        DEEP_OCEAN("幽邃深海"),
         WARM_OCEAN("暖水珊瑚海"),
+        COAST("海滨浅滩"),
         SWAMP("幽暗沼泽"),
         JUNGLE("热带雨林"),
         COLD("冰原寒流"),
-        CAVE("地底洞穴");
+        CAVE("地底洞穴"),
+        PLAINS("草原静湖"),
+        FOREST("林间湖泊"),
+        DARK_FOREST("幽影密林"),
+        CHERRY("樱花芳林"),
+        HIGHLAND("高山云瀑"),
+        ARID("沙海绿洲"),
+        MUSHROOM("菌丝秘境"),
+        END("末地虚空池");
 
         private final String displayName;
 
@@ -220,24 +232,41 @@ public record FishSpecies(
 
             List<FishSpecies> parsedList = new ArrayList<>();
             Map<String, FishSpecies> parsedMap = new HashMap<>();
+            Set<String> configuredIds = new HashSet<>();
 
             for (String rawId : speciesSection.getKeys(false)) {
                 ConfigurationSection entry = speciesSection.getConfigurationSection(rawId);
                 if (entry == null) {
                     throw new IllegalArgumentException("鱼种 " + rawId + " 必须是配置节点");
                 }
-                if (!entry.getBoolean("enabled", true)) {
-                    continue;
-                }
                 String id = rawId.trim().toLowerCase(Locale.ROOT);
                 if (id.isEmpty()) {
                     throw new IllegalArgumentException("鱼种 id 不能为空");
                 }
-                FishSpecies species = parseSpecies(id, entry, FishType.byId(id));
-                if (parsedMap.put(id, species) != null) {
+                if (!configuredIds.add(id)) {
                     throw new IllegalArgumentException("鱼种 id 重复: " + id);
                 }
+                if (!entry.getBoolean("enabled", true)) {
+                    continue;
+                }
+                FishSpecies species = parseSpecies(id, entry, FishType.byId(id));
+                parsedMap.put(id, species);
                 parsedList.add(species);
+            }
+
+            int appendedBuiltins = 0;
+            for (FishType type : FishType.values()) {
+                if (configuredIds.contains(type.id())) {
+                    continue;
+                }
+                FishSpecies builtin = type.toDefaultSpecies();
+                parsedMap.put(builtin.id(), builtin);
+                parsedList.add(builtin);
+                appendedBuiltins++;
+            }
+            if (appendedBuiltins > 0) {
+                Mlc.instance.getLogger().info("已自动补充 " + appendedBuiltins
+                        + " 种新增内置鱼类到当前鱼种池（如需在 fish/fish.yml 中单独调整它们，可备份并删除旧 fish/fish.yml 后重启/重载生成完整配置）。");
             }
 
             if (parsedList.isEmpty()) {
@@ -361,35 +390,73 @@ public record FishSpecies(
 
     public static Habitat detectHabitat(Location hookLoc) {
         if (hookLoc == null || hookLoc.getWorld() == null) return Habitat.ANY;
+        World world = hookLoc.getWorld();
         String biomeKey = hookLoc.getBlock().getBiome().getKey().getKey().toLowerCase(Locale.ROOT);
-        if (biomeKey.contains("cave") || biomeKey.contains("deep_dark")) {
+        boolean undergroundCave = hookLoc.getBlockY() <= 45
+                && !hookLoc.getBlock().getType().isAir()
+                && !biomeKey.contains("ocean")
+                && world.getHighestBlockYAt(hookLoc) > hookLoc.getBlockY() + 8;
+        return detectHabitat(world.getEnvironment(), biomeKey, undergroundCave);
+    }
+
+    static Habitat detectHabitat(World.Environment environment, String rawBiomeKey, boolean undergroundCave) {
+        if (environment == World.Environment.THE_END) {
+            return Habitat.END;
+        }
+        if (environment == World.Environment.NETHER) {
+            return Habitat.ANY;
+        }
+        String biomeKey = rawBiomeKey == null ? "" : rawBiomeKey.toLowerCase(Locale.ROOT);
+        if (biomeKey.contains("cave") || biomeKey.contains("deep_dark") || undergroundCave) {
             return Habitat.CAVE;
         }
-        if (hookLoc.getBlockY() <= 45 && !hookLoc.getBlock().getType().isAir()
-                && hookLoc.getWorld().getHighestBlockYAt(hookLoc) > hookLoc.getBlockY() + 8
-                && !biomeKey.contains("ocean")) {
-            return Habitat.CAVE;
+        if (biomeKey.contains("mushroom")) {
+            return Habitat.MUSHROOM;
+        }
+        if (biomeKey.contains("cherry")) {
+            return Habitat.CHERRY;
+        }
+        if (biomeKey.contains("deep_") && biomeKey.contains("ocean")) {
+            return Habitat.DEEP_OCEAN;
         }
         if (biomeKey.contains("warm_ocean") || biomeKey.contains("lukewarm_ocean")) {
             return Habitat.WARM_OCEAN;
         }
-        if (biomeKey.contains("frozen_ocean") || biomeKey.contains("cold_ocean")
-                || biomeKey.contains("snowy") || biomeKey.contains("frozen")
-                || biomeKey.contains("ice") || biomeKey.contains("taiga")
-                || biomeKey.contains("grove") || biomeKey.contains("peaks")) {
+        if (biomeKey.contains("swamp") || biomeKey.contains("mangrove")) {
+            return Habitat.SWAMP;
+        }
+        if (biomeKey.contains("frozen") || biomeKey.contains("cold_ocean")
+                || biomeKey.contains("snowy") || biomeKey.contains("ice")
+                || biomeKey.contains("taiga") || biomeKey.contains("grove")
+                || biomeKey.contains("jagged_peaks")) {
             return Habitat.COLD;
         }
         if (biomeKey.contains("ocean")) {
             return Habitat.OCEAN;
         }
-        if (biomeKey.contains("swamp") || biomeKey.contains("mangrove")) {
-            return Habitat.SWAMP;
-        }
         if (biomeKey.contains("jungle") || biomeKey.contains("bamboo")) {
             return Habitat.JUNGLE;
         }
-        if (biomeKey.contains("river") || biomeKey.contains("beach")) {
+        if (biomeKey.contains("beach") || biomeKey.contains("stony_shore")) {
+            return Habitat.COAST;
+        }
+        if (biomeKey.contains("river")) {
             return Habitat.RIVER;
+        }
+        if (biomeKey.contains("dark_forest") || biomeKey.contains("pale_garden")) {
+            return Habitat.DARK_FOREST;
+        }
+        if (biomeKey.contains("desert") || biomeKey.contains("badlands") || biomeKey.contains("savanna")) {
+            return Habitat.ARID;
+        }
+        if (biomeKey.contains("meadow") || biomeKey.contains("windswept") || biomeKey.contains("stony_peaks")) {
+            return Habitat.HIGHLAND;
+        }
+        if (biomeKey.contains("forest")) {
+            return Habitat.FOREST;
+        }
+        if (biomeKey.contains("plains")) {
+            return Habitat.PLAINS;
         }
         return Habitat.ANY;
     }

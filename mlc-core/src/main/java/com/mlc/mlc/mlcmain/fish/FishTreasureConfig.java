@@ -76,10 +76,10 @@ public final class FishTreasureConfig {
 
     private static List<MilestoneReward> defaultMilestones() {
         return List.of(
-                new MilestoneReward("tier_5", 5, 100.0, 1, "初入渔门"),
-                new MilestoneReward("tier_12", 12, 300.0, 2, "湖海游钓"),
-                new MilestoneReward("tier_20", 20, 800.0, 3, "垂钓宗师"),
-                new MilestoneReward("tier_all", 26, 2000.0, 5, "万鱼图鉴全收集")
+                new MilestoneReward("tier_15", 15, 150.0, 1, "初入渔门"),
+                new MilestoneReward("tier_45", 45, 450.0, 2, "湖海游钓"),
+                new MilestoneReward("tier_85", 85, 1000.0, 4, "垂钓宗师"),
+                new MilestoneReward("tier_all", 126, 3000.0, 6, "万鱼图鉴全收集")
         );
     }
 

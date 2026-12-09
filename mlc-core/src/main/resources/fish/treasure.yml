@@ -19,26 +19,26 @@ baits:
 
 # 钓鱼图鉴阶梯奖励（最多展示前 4 档）
 milestones:
-  tier_5:
-    required: 5
+  tier_15:
+    required: 15
     title: 初入渔门
-    money: 100.0
+    money: 150.0
     chests: 1
-  tier_12:
-    required: 12
+  tier_45:
+    required: 45
     title: 湖海游钓
-    money: 300.0
+    money: 450.0
     chests: 2
-  tier_20:
-    required: 20
+  tier_85:
+    required: 85
     title: 垂钓宗师
-    money: 800.0
-    chests: 3
+    money: 1000.0
+    chests: 4
   tier_all:
-    required: 26
+    required: 126
     title: 万鱼图鉴全收集
-    money: 2000.0
-    chests: 5
+    money: 3000.0
+    chests: 6
 
 # 钓鱼宝箱（沉船宝箱）掉落与奖池配置
 treasure:
@@ -78,7 +78,7 @@ treasure:
     diamonds:
       type: material
       id: DIAMOND
-      weight: 16
+      weight: 10
       amount-min: 1
       amount-max: 3
       name: 深海钻石
@@ -86,7 +86,7 @@ treasure:
     exp_bottles:
       type: material
       id: EXPERIENCE_BOTTLE
-      weight: 18
+      weight: 20
       amount-min: 4
       amount-max: 10
       name: 附魔之瓶
@@ -94,7 +94,7 @@ treasure:
     nautilus_shell:
       type: material
       id: NAUTILUS_SHELL
-      weight: 12
+      weight: 40
       amount-min: 1
       amount-max: 2
       name: 鹦鹉螺壳
@@ -118,7 +118,7 @@ treasure:
     enchanted_golden_apple:
       type: material
       id: ENCHANTED_GOLDEN_APPLE
-      weight: 2
+      weight: 1
       amount-min: 1
       amount-max: 1
       name: 附魔金苹果
@@ -134,7 +134,7 @@ treasure:
     upgrade_rune:
       type: mlcitem
       id: 16
-      weight: 7
+      weight: 1
       amount-min: 1
       amount-max: 1
       name: 魔咒强化符文
@@ -142,7 +142,7 @@ treasure:
     protection_rune:
       type: mlcitem
       id: 17
-      weight: 5
+      weight: 1
       amount-min: 1
       amount-max: 1
       name: 魔咒保护符文
@@ -150,7 +150,7 @@ treasure:
     repair_rune:
       type: mlcitem
       id: 19
-      weight: 6
+      weight: 1
       amount-min: 1
       amount-max: 1
       name: 魔咒修复符文
@@ -158,7 +158,7 @@ treasure:
     stability_rune:
       type: mlcitem
       id: 20
-      weight: 5
+      weight: 1
       amount-min: 1
       amount-max: 1
       name: 魔咒稳定符文
@@ -166,7 +166,7 @@ treasure:
     core_red:
       type: mlcitem
       id: 21
-      weight: 3
+      weight: 1
       amount-min: 1
       amount-max: 1
       name: 赤红核心
@@ -174,7 +174,7 @@ treasure:
     core_yellow:
       type: mlcitem
       id: 22
-      weight: 3
+      weight: 1
       amount-min: 1
       amount-max: 1
       name: 耀金核心
@@ -182,7 +182,7 @@ treasure:
     core_blue:
       type: mlcitem
       id: 23
-      weight: 3
+      weight: 1
       amount-min: 1
       amount-max: 1
       name: 蔚蓝核心
@@ -190,7 +190,7 @@ treasure:
     core_purple:
       type: mlcitem
       id: 24
-      weight: 3
+      weight: 1
       amount-min: 1
       amount-max: 1
       name: 霓紫核心

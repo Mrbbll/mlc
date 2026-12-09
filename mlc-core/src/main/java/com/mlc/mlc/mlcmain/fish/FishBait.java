@@ -21,13 +21,13 @@ import static com.mlc.mlc.Mlc.miniMessage;
  */
 public enum FishBait {
 
-    SWIFT("swift", "疾速鱼饵", Material.SUGAR, "<#6ee7ff>", 12.0,
+    SWIFT("swift", "疾速鱼饵", Material.SUGAR, "<#6ee7ff>", 15.0,
             "咬钩时间缩短约 40%，拉鱼指针减速 10%"),
     RARE("rare", "珍稀鱼饵", Material.PRISMARINE_CRYSTALS, "<#c77dff>", 35.0,
             "大幅提升稀有~传说鱼概率，体长额外 +10%"),
-    WEATHER("weather", "异象鱼饵", Material.GLOW_INK_SAC, "<#4cc9f0>", 40.0,
+    WEATHER("weather", "异象鱼饵", Material.GLOW_INK_SAC, "<#4cc9f0>", 30.0,
             "无视昼夜与雨雷限制，体长额外 +5%"),
-    TREASURE("treasure", "寻宝鱼饵", Material.AMETHYST_SHARD, "<#ffd166>", 45.0,
+    TREASURE("treasure", "寻宝鱼饵", Material.AMETHYST_SHARD, "<#ffd166>", 35.0,
             "大幅提升沉船宝箱掉率，略微提升稀有度");
 
     public static final NamespacedKey KEY_FISH_BAIT = new NamespacedKey(Mlc.instance, "fish_bait");
