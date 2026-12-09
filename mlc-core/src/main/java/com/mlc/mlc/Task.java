@@ -37,6 +37,9 @@ import com.mlc.mlc.mlcmain.mail.command.MailCommand;
 import com.mlc.mlc.mlcmain.mail.listener.Maillistener;
 import com.mlc.mlc.mlcmain.menu.Mlcmenu;
 import com.mlc.mlc.mlcmain.menu.RecipeMenu;
+import com.mlc.mlc.mlcmain.cosmetics.CosmeticCommand;
+import com.mlc.mlc.mlcmain.cosmetics.CosmeticMenu;
+import com.mlc.mlc.mlcmain.cosmetics.CosmeticService;
 import com.mlc.mlc.mlcmain.menu.WalletMenu;
 import com.mlc.mlc.mlcmain.menu.chatformatmenu;
 import com.mlc.mlc.mlcmain.menu.buildershop;
@@ -113,6 +116,7 @@ public class Task {
             itemMagnetManager.shutdown();
             itemMagnetManager = null;
         }
+        CosmeticService.shutdown();
     }
 
     public static void task() throws URISyntaxException, NoSuchAlgorithmException, IOException {
@@ -163,6 +167,8 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(new BuybackShop(), instance);
         Bukkit.getPluginManager().registerEvents(new RecipeMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new WalletMenu(), instance);
+        CosmeticService.init();
+        Bukkit.getPluginManager().registerEvents(new CosmeticMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new chatformatmenu(), instance);
         Bukkit.getPluginManager().registerEvents(new Tpalistener(), instance);
         Bukkit.getPluginManager().registerEvents(new VeinMine(), instance);
@@ -205,6 +211,8 @@ public class Task {
             commands.register("recipe", "打开配方查询器", new ExecutorCommand("recipe", "打开配方查询器", new recipe()));
             commands.register("shop", "打开建筑商店", new ExecutorCommand("shop", "打开建筑商店", new shop()));
             commands.register("menu", "打开MLC功能菜单", new ExecutorCommand("menu", "打开MLC功能菜单", new menu()));
+            commands.register("cosmetic", "打开时装中心（背饰/光环/脚步）",
+                    new ExecutorCommand("cosmetic", "打开时装中心", "/cosmetic", null, new CosmeticCommand()));
             commands.register("home","回到家",new ExecutorCommand("home","回到家",new home()));
             commands.register("sethome","设置家",new ExecutorCommand("sethome","设置家",new sethome()));
         });

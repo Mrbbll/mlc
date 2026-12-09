@@ -39,30 +39,32 @@ public class Mlcmenu {
     }
 
     // 菜单物品槽位
-    public static final int SLOT_HEAD = 4;
-    public static final int SLOT_RTP = 10;
-    public static final int SLOT_TPA = 12;
-    public static final int SLOT_MONEY = 14;
-    public static final int SLOT_MAIL = 16;
-    public static final int SLOT_WEBSITE = 21;
-    public static final int SLOT_ITEMSHOW = 19;
-    public static final int SLOT_LOBBY = 25;
-    public static final int SLOT_SHOP = 28;
-    public static final int SLOT_BUYBACK = 23;
+    public static final int SLOT_HEAD = 0;
+    public static final int SLOT_LOBBY = 4;
+    public static final int SLOT_WEBSITE = 8;
+    public static final int SLOT_TPA = 11;
+    public static final int SLOT_RTP = 12;
+    public static final int SLOT_MONEY = 20;
+    public static final int SLOT_SHOP = 21;
+    public static final int SLOT_BUYBACK = 22;
+    public static final int SLOT_BOT = 29;
     public static final int SLOT_RECIPE = 30;
-    public static final int SLOT_ITEMS = 32;
-    public static final int SLOT_CHAT_FORMAT = 34;
-    public static final int SLOT_TOTAL_ASSAULT = 37;
+    public static final int SLOT_CHAT_FORMAT = 31;
+    public static final int SLOT_ITEMSHOW = 32;
+    public static final int SLOT_TOTAL_ASSAULT = 38;
     public static final int SLOT_FISH_MARKET = 39;
-    public static final int SLOT_BOT = 41;
+    public static final int SLOT_COSMETICS = 40;
+    public static final int SLOT_MAIL = 45;
+    public static final int SLOT_ITEMS = 53;
 
     // 超链接URL
     public static final String WEBSITE_URL = "https://mrbbll.github.io/mlcweb/#/";
+    private static final String MENU_TITLE = "<!shadow><font:mlc:menu><white>\uE000\uE001</white></font>";
 
     public static void open(Player player) {
         MenuHolder holder = new MenuHolder();
         Inventory inventory = Bukkit.createInventory(holder, menuinv.getSize(),
-                miniMessage.deserialize("<#b8ffde>快捷菜单</#b8ffde>"));
+                miniMessage.deserialize(MENU_TITLE));
         holder.inventory = inventory;
         for (int slot = 0; slot < menuinv.getSize(); slot++) {
             ItemStack item = menuinv.getItem(slot);
@@ -81,22 +83,11 @@ public class Mlcmenu {
 
     public static void initmenuinv() {
         menuinv = Bukkit.createInventory(null, 9 * 6,
-                miniMessage.deserialize("<#b8ffde>快捷菜单</#b8ffde>"));
+                miniMessage.deserialize(MENU_TITLE));
 
         // 清空所有槽位
         for (int i = 0; i < 9 * 6; i++) {
             menuinv.setItem(i, ItemStack.of(Material.AIR));
-        }
-
-        // 玻璃边框装饰
-        ItemStack border = createMenuItem(Material.BLACK_STAINED_GLASS_PANE, " ",null);
-        for (int i = 0; i < 9; i++) {
-            menuinv.setItem(i, border);           // 第一行
-            menuinv.setItem(45 + i, border);      // 最后一行
-        }
-        for (int i = 1; i < 5; i++) {
-            menuinv.setItem(i * 9, border);       // 左列
-            menuinv.setItem(i * 9 + 8, border);   // 右列
         }
 
 
@@ -199,6 +190,13 @@ public class Mlcmenu {
                 null,
                 "<!i><#aaaaaa>出售鱼获、查看钓鱼图鉴与全服纪录、购买鱼饵",
                 "<!i><#ffff55>» 点击打开渔市中心"));
+
+        menuinv.setItem(SLOT_COSMETICS, createMenuItem(
+                Material.ARMOR_STAND,
+                "<!i><#ff9ef5>时装中心",
+                null,
+                "<!i><#aaaaaa>穿戴与定制背饰、光环和脚步特效",
+                "<!i><#ffff55>» 点击打开时装中心"));
     }
 
     /**

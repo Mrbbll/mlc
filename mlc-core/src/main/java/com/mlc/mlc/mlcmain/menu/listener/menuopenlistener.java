@@ -8,6 +8,7 @@ import com.mlc.mlc.mlcmain.menu.BuybackShop;
 import com.mlc.mlc.mlcmain.mlcitem.itemgui.Gui;
 import com.mlc.mlc.mlcmain.menu.Tpagui;
 import com.mlc.mlc.mlcmain.menu.RecipeMenu;
+import com.mlc.mlc.mlcmain.cosmetics.CosmeticMenu;
 import com.mlc.mlc.mlcmain.menu.WalletMenu;
 import com.mlc.mlc.mlcmain.menu.chatformatmenu;
 import org.bukkit.Bukkit;
@@ -153,6 +154,14 @@ public class menuopenlistener implements Listener {
                 Bukkit.getScheduler().runTask(instance, () -> {
                     if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) {
                         FishMarketMenu.open(player);
+                    }
+                });
+                break;
+
+            case Mlcmenu.SLOT_COSMETICS:
+                Bukkit.getScheduler().runTask(instance, () -> {
+                    if (player.isOnline() && player.getOpenInventory().getTopInventory().equals(inv)) {
+                        CosmeticMenu.open(player);
                     }
                 });
                 break;
