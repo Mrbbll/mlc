@@ -26,6 +26,23 @@ final class AiCrafting {
     private AiCrafting() { }
 
     static String craft(VirtualPlayerAdapter adapter, String requested, boolean craftingTable) {
+        String outcome = craftExact(adapter, requested, craftingTable);
+        if (("NO_CRAFT_RECIPE_OR_MATERIAL".equals(outcome) || "CRAFT_UNKNOWN_ITEM".equals(outcome))
+                && ("PLANKS".equals(requested) || requested.endsWith("_PLANKS"))) {
+            for (ItemStack item : adapter.player().getInventory().getStorageContents()) {
+                if (item == null || item.getType().isAir()) continue;
+                String name = item.getType().name();
+                if (!name.endsWith("_LOG") && !name.endsWith("_WOOD")) continue;
+                String candidate = name.replaceFirst("^STRIPPED_", "").replaceFirst("_(LOG|WOOD)$", "") + "_PLANKS";
+                if (candidate.equals(requested)) continue;
+                String retry = craftExact(adapter, candidate, craftingTable);
+                if (retry.startsWith("CRAFTED_")) return retry;
+            }
+        }
+        return outcome;
+    }
+
+    private static String craftExact(VirtualPlayerAdapter adapter, String requested, boolean craftingTable) {
         Player bot = adapter.player();
         Material resultType = Material.matchMaterial(requested);
         if (resultType == null || resultType.isAir() || !resultType.isItem()) return "CRAFT_UNKNOWN_ITEM";

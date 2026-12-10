@@ -25,6 +25,7 @@ import java.util.Objects;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
@@ -58,6 +59,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
     private long tick;
     private long nextCommandId;
     private boolean closed;
+    private Consumer<UUID> aiRemovalListener;
 
     private enum Kind { AFK, AI, NPC, PVP }
 
@@ -87,9 +89,13 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
         return new SpawnedIdle(bot.commandId(), bot.handle().getGameProfile().name());
     }
 
-    public Player spawnAi(Player owner, String name) {
-        if (!name.matches("[A-Za-z0-9_]{1,16}")) throw new IllegalArgumentException("名称须为 1–16 位英文字母、数字或下划线。");
-        return spawnAt(owner.getUniqueId(), findPracticeSpawn(owner), null, null, null,
+    @Override public Player spawnAi(Location at, String name) {
+        if (at == null || at.getWorld() == null) throw new IllegalArgumentException("生成位置必须指定世界。");
+        if (name == null || !name.matches("[A-Za-z0-9_]{1,16}")) {
+            throw new IllegalArgumentException("名称须为 1–16 位英文字母、数字或下划线。");
+        }
+        if (nameTaken(name)) throw new IllegalArgumentException("名称 " + name + " 已被占用。");
+        return spawnAt(null, at, null, null, null,
                 Kind.AI, name, BotSkin.DEFAULT).handle().getBukkitEntity();
     }
 
@@ -98,17 +104,22 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
         return bot == null || bot.kind() != Kind.AI ? null : bot.handle();
     }
 
-    @Override public boolean mayControlAi(UUID id, Player requester) {
+    @Override public void setAiRemovalListener(Consumer<UUID> listener) {
+        this.aiRemovalListener = listener;
+    }
+
+    @Override public void setAiChunkLoading(UUID id, boolean enabled) {
         ManagedBot bot = entities.get(id);
-        return bot != null && bot.kind() == Kind.AI && requester != null
-                && (requester.hasPermission("mlc.op") || requester.getUniqueId().equals(bot.owner()));
+        if (bot != null && bot.kind() == Kind.AI) {
+            bot.handle().setChunkLoadingPaused(!enabled);
+        }
     }
 
     @Override public boolean startCombat(UUID id, UUID targetId) {
         requireOpen();
         ManagedBot bot = entities.get(id);
         return bot != null && bot.kind() == Kind.AI
-                && pvp.startAiCombat(bot.owner(), bot.handle(), Bukkit.getPlayer(targetId));
+                && pvp.startAiCombat(null, bot.handle(), Bukkit.getPlayer(targetId));
     }
 
     @Override public boolean tickCombat(UUID id, long tick) {
@@ -292,7 +303,10 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
 
     private void destroy(ManagedBot bot) {
         try {
-            if (bot.kind() == Kind.AI) pvp.stopAiCombat(bot.handle().getUUID());
+            if (bot.kind() == Kind.AI) {
+                pvp.stopAiCombat(bot.handle().getUUID());
+                if (aiRemovalListener != null) aiRemovalListener.accept(bot.handle().getUUID());
+            }
             if (bot.combat() != null) pvp.closeSession(bot.combat());
         } finally {
             try {

@@ -1,6 +1,7 @@
 package com.mlc.mlcbot.data;
 
 import java.io.IOException;
+import java.util.Map;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -8,4 +9,5 @@ import org.bukkit.configuration.file.YamlConfiguration;
 public interface AiConfigRepository {
     YamlConfiguration loadInitial();
     YamlConfiguration reload() throws IOException, InvalidConfigurationException;
+    default Map<String, AiProfileConfig> loadProfiles() { return Map.of(); }
 }

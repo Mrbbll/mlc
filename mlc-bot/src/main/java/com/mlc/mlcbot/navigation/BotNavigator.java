@@ -51,7 +51,7 @@ public final class BotNavigator {
             public boolean canStand(int x, int y, int z) { return standable(world, new Cell(x, y, z)); }
             public boolean passable(int x, int y, int z) {
                 return y >= world.getMinHeight() && y < world.getMaxHeight()
-                        && world.isChunkLoaded(x >> 4, z >> 4) && world.getBlockAt(x, y, z).isPassable();
+                        && world.isChunkLoaded(x >> 4, z >> 4) && isPassableOrDoor(world.getBlockAt(x, y, z));
             }
         };
     }
@@ -151,9 +151,35 @@ public final class BotNavigator {
                 || !world.isChunkLoaded(cell.x >> 4, cell.z >> 4)) return false;
         Block feet = world.getBlockAt(cell.x, cell.y, cell.z);
         Block head = feet.getRelative(0, 1, 0), floor = feet.getRelative(0, -1, 0);
-        return feet.isPassable() && head.isPassable() && floor.getType().isSolid()
-                && !hazard(feet.getType()) && !hazard(head.getType()) && !hazard(floor.getType())
-                && !floor.getCollisionShape().getBoundingBoxes().isEmpty();
+        if (hazard(feet.getType()) || hazard(head.getType()) || hazard(floor.getType())) return false;
+        boolean swimSurface = feet.getType() == Material.WATER && isPassableOrDoor(head);
+        if (swimSurface) return true;
+        boolean solidFloor = floor.getType().isSolid() && !floor.getCollisionShape().getBoundingBoxes().isEmpty();
+        boolean lowFoothold = isLowWalkableBlock(feet) && isPassableOrDoor(head.getRelative(0, 1, 0));
+        return (isPassableOrDoor(feet) || lowFoothold) && isPassableOrDoor(head) && (solidFloor || lowFoothold);
+    }
+
+    /** Returns true when a block is passable, a hand-openable door/fence gate, or a walkable bottom slab. */
+    static boolean isPassableOrDoor(Block block) {
+        if (block.isPassable()) return true;
+        if (isOpenableDoorOrGate(block)) return true;
+        return isLowWalkableBlock(block);
+    }
+
+    public static boolean isOpenableDoorOrGate(Block block) {
+        Material type = block.getType();
+        if (type == Material.IRON_DOOR || type == Material.IRON_TRAPDOOR) return false;
+        var data = block.getBlockData();
+        return data instanceof org.bukkit.block.data.type.Door || data instanceof org.bukkit.block.data.type.Gate;
+    }
+
+    private static boolean isLowWalkableBlock(Block block) {
+        var data = block.getBlockData();
+        if (data instanceof org.bukkit.block.data.type.Slab slab
+                && slab.getType() == org.bukkit.block.data.type.Slab.Type.BOTTOM) {
+            return true;
+        }
+        return org.bukkit.Tag.WOOL_CARPETS.isTagged(block.getType());
     }
 
     private static boolean hazard(Material type) {

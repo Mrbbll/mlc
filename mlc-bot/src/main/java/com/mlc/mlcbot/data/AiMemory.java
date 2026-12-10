@@ -21,6 +21,7 @@ public final class AiMemory implements AiMemoryRepository {
                 s.execute("CREATE INDEX IF NOT EXISTS interaction_events_owner ON interaction_events(bot,player,recorded_at)");
                 s.execute("CREATE TABLE IF NOT EXISTS landmarks (bot TEXT NOT NULL, label TEXT NOT NULL, world TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, PRIMARY KEY(bot,label))");
                 s.execute("CREATE TABLE IF NOT EXISTS memory_migrations (legacy TEXT PRIMARY KEY, bot TEXT NOT NULL UNIQUE)");
+                s.execute("CREATE TABLE IF NOT EXISTS memory_summaries (bot TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, summary TEXT NOT NULL)");
             }
         }
         return connection;
@@ -54,7 +55,7 @@ public final class AiMemory implements AiMemoryRepository {
         }
     }
     public boolean rememberLandmark(String bot, Landmark point) throws SQLException {
-        try (PreparedStatement s = db().prepareStatement("INSERT INTO landmarks(bot,label,world,x,y,z) SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM landmarks WHERE bot=?) < 10 OR EXISTS (SELECT 1 FROM landmarks WHERE bot=? AND label=?) ON CONFLICT(bot,label) DO UPDATE SET world=excluded.world,x=excluded.x,y=excluded.y,z=excluded.z")) {
+        try (PreparedStatement s = db().prepareStatement("INSERT INTO landmarks(bot,label,world,x,y,z) SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM landmarks WHERE bot=?) < 50 OR EXISTS (SELECT 1 FROM landmarks WHERE bot=? AND label=?) ON CONFLICT(bot,label) DO UPDATE SET world=excluded.world,x=excluded.x,y=excluded.y,z=excluded.z")) {
             s.setString(1,bot); s.setString(2,point.label()); s.setString(3,point.world()); s.setInt(4,point.x()); s.setInt(5,point.y()); s.setInt(6,point.z()); s.setString(7,bot); s.setString(8,bot); s.setString(9,point.label()); return s.executeUpdate() > 0;
         }
     }
@@ -77,15 +78,32 @@ public final class AiMemory implements AiMemoryRepository {
         }
         return List.copyOf(result);
     }
+    @Override public List<InteractionRecord> recentInteractions(String bot, int limit) throws SQLException {
+        int clamped = Math.max(1, Math.min(50, limit));
+        List<InteractionRecord> result = new ArrayList<>();
+        String sql = "SELECT e.player, COALESCE(s.name, e.player), e.recorded_at, e.content "
+                + "FROM interaction_events e LEFT JOIN social s ON s.bot = e.bot AND s.player = e.player "
+                + "WHERE e.bot = ? ORDER BY e.recorded_at DESC, e.rowid DESC LIMIT ?";
+        try (PreparedStatement s = db().prepareStatement(sql)) {
+            s.setString(1, bot);
+            s.setInt(2, clamped);
+            try (ResultSet r = s.executeQuery()) {
+                while (r.next()) {
+                    result.add(new InteractionRecord(r.getString(1), r.getString(2), r.getLong(3), r.getString(4)));
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
     public List<Landmark> landmarks(String bot) throws SQLException {
         List<Landmark> result = new ArrayList<>();
-        try (PreparedStatement s=db().prepareStatement("SELECT label,world,x,y,z FROM landmarks WHERE bot=? LIMIT 10")) {
+        try (PreparedStatement s=db().prepareStatement("SELECT label,world,x,y,z FROM landmarks WHERE bot=? LIMIT 50")) {
             s.setString(1,bot); try(ResultSet r=s.executeQuery()) { while(r.next()) result.add(new Landmark(r.getString(1),r.getString(2),r.getInt(3),r.getInt(4),r.getInt(5))); }
         }
         return List.copyOf(result);
     }
     public void rememberSpawn(String bot, Landmark point) throws SQLException {
-        try (PreparedStatement s=db().prepareStatement("INSERT OR IGNORE INTO landmarks(bot,label,world,x,y,z) VALUES(?,?,?,?,?,?)")) {
+        try (PreparedStatement s=db().prepareStatement("INSERT INTO landmarks(bot,label,world,x,y,z) VALUES(?,?,?,?,?,?) ON CONFLICT(bot,label) DO UPDATE SET world=excluded.world,x=excluded.x,y=excluded.y,z=excluded.z")) {
             s.setString(1,bot); s.setString(2,point.label()); s.setString(3,point.world()); s.setInt(4,point.x()); s.setInt(5,point.y()); s.setInt(6,point.z()); s.executeUpdate();
         }
     }
@@ -147,6 +165,89 @@ public final class AiMemory implements AiMemoryRepository {
         try (PreparedStatement events = db().prepareStatement("DELETE FROM interaction_events WHERE recorded_at < ?")) {
             events.setLong(1, beforeMillis);
             return events.executeUpdate();
+        }
+    }
+    @Override public String summary(String bot) throws SQLException {
+        try (PreparedStatement s = db().prepareStatement("SELECT summary FROM memory_summaries WHERE bot=?")) {
+            s.setString(1, bot);
+            try (ResultSet r = s.executeQuery()) {
+                return r.next() ? r.getString(1) : "";
+            }
+        }
+    }
+    @Override public int compactInteractions(String bot, int keepRecent, String appendedSummary) throws SQLException {
+        int keep = Math.max(4, keepRecent);
+        Connection conn = db();
+        conn.setAutoCommit(false);
+        try {
+            long cutoffTime = -1;
+            long cutoffRow = -1;
+            try (PreparedStatement q = conn.prepareStatement(
+                    "SELECT recorded_at, rowid FROM interaction_events WHERE bot=? ORDER BY recorded_at DESC, rowid DESC LIMIT 1 OFFSET ?")) {
+                q.setString(1, bot);
+                q.setInt(2, keep);
+                try (ResultSet r = q.executeQuery()) {
+                    if (r.next()) {
+                        cutoffTime = r.getLong(1);
+                        cutoffRow = r.getLong(2);
+                    }
+                }
+            }
+            if (cutoffTime < 0) {
+                conn.commit();
+                return 0;
+            }
+            String existing = summary(bot);
+            StringBuilder merged = new StringBuilder();
+            if (!existing.isBlank()) merged.append(existing);
+            try (PreparedStatement old = conn.prepareStatement(
+                    "SELECT content FROM interaction_events WHERE bot=? AND (recorded_at < ? OR (recorded_at = ? AND rowid <= ?)) ORDER BY recorded_at ASC, rowid ASC LIMIT 12")) {
+                old.setString(1, bot);
+                old.setLong(2, cutoffTime);
+                old.setLong(3, cutoffTime);
+                old.setLong(4, cutoffRow);
+                try (ResultSet r = old.executeQuery()) {
+                    while (r.next()) {
+                        String line = summarize(r.getString(1));
+                        if (!line.isEmpty()) {
+                            if (!merged.isEmpty()) merged.append(" | ");
+                            merged.append(line);
+                        }
+                    }
+                }
+            }
+            if (appendedSummary != null && !appendedSummary.isBlank()) {
+                if (!merged.isEmpty()) merged.append(" | ");
+                merged.append(appendedSummary.trim());
+            }
+            String compact = merged.toString();
+            if (compact.length() > 480) {
+                compact = "…" + compact.substring(compact.length() - 479);
+            }
+            try (PreparedStatement upsert = conn.prepareStatement(
+                    "INSERT INTO memory_summaries(bot, updated_at, summary) VALUES(?,?,?) "
+                            + "ON CONFLICT(bot) DO UPDATE SET updated_at=excluded.updated_at, summary=excluded.summary")) {
+                upsert.setString(1, bot);
+                upsert.setLong(2, System.currentTimeMillis());
+                upsert.setString(3, compact);
+                upsert.executeUpdate();
+            }
+            int deleted;
+            try (PreparedStatement del = conn.prepareStatement(
+                    "DELETE FROM interaction_events WHERE bot=? AND (recorded_at < ? OR (recorded_at = ? AND rowid <= ?))")) {
+                del.setString(1, bot);
+                del.setLong(2, cutoffTime);
+                del.setLong(3, cutoffTime);
+                del.setLong(4, cutoffRow);
+                deleted = del.executeUpdate();
+            }
+            conn.commit();
+            return deleted;
+        } catch (SQLException | RuntimeException failure) {
+            conn.rollback();
+            throw failure;
+        } finally {
+            conn.setAutoCommit(true);
         }
     }
     @Override public void close() throws SQLException { if (connection != null) connection.close(); }

@@ -2,10 +2,15 @@ module:
   enabled: true
   max-concurrent-ai-players: 5
 llm:
-  endpoint: "https://api.example.com/v1/chat/completions"
+  # Supports either a base URL (e.g. https://agi.tongji.edu.cn/v1) or full .../chat/completions URL.
+  endpoint: "https://api.example.com/v1"
   model: "gpt-4o-mini"
+  # Optional direct key (supports /aibot reload). Falls back to api-key-env when blank.
+  api-key: ""
   api-key-env: "MLC_AI_API_KEY"
-  timeout-ms: 8000
+  allow-insecure-http: false
+  tool-choice: "required"
+  timeout-ms: 20000
   rate-limit-per-minute: 10
   max-concurrent-requests: 4
 persona:
@@ -20,10 +25,9 @@ event-engine:
   idle-heartbeat-range-sec: [45, 90]
 
 lifecycle:
-  owner-quit: KEEP
   nearby-player-radius: 32
   sleep-after-seconds: 300
-  # Zero disables automatic removal. Sleep only pauses AI decisions; the entity still loads chunks.
+  # Zero disables automatic removal. Sleep pauses AI decisions and releases chunk loading.
   remove-after-seconds: 0
 
 privacy:
@@ -34,3 +38,15 @@ privacy:
   # When false, horizontal position and landmark coordinates are omitted from model requests.
   send-coordinates: false
   send-social-memory: true
+
+behavior:
+  auto-eat: true
+  collect-drops: true
+  self-defense: true
+  stay: false
+
+multi-agent:
+  enabled: true
+  chat-radius: 16.0
+  cooldown-ms: 6000
+  max-consecutive-turns: 3

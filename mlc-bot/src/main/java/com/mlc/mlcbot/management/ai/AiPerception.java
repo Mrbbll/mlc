@@ -22,9 +22,9 @@ import org.bukkit.util.Vector;
 
 /** Main-thread snapshot. Only immutable primitives and strings leave the server thread. */
 final class AiPerception {
-    record Seen(String id, String name, String kind, double distance, String direction, String held, boolean hostile) { }
+    record Seen(String id, String name, String kind, double distance, String direction, String held, boolean hostile, boolean admin) { }
     record BlockSeen(String material, int x, int y, int z, double distance, String direction, boolean visible) { }
-    record Snapshot(String name, double health, double maxHealth, int hunger, String heldItem, List<String> inventory,
+    record Snapshot(String name, double health, double maxHealth, int hunger, String heldItem, String offHandItem, List<String> inventory,
                     String biome, String time, boolean storm, String task, List<Seen> entities, List<BlockSeen> blocks,
                     String world, int x, int height, int z, int emptySlots, List<String> equipment, List<String> tools,
                     int air, boolean onFire, boolean dropAhead) { }
@@ -33,7 +33,7 @@ final class AiPerception {
         return capture(bot, task, configuredRadius, true);
     }
     static Snapshot capture(Player bot, String task, double configuredRadius, boolean includeBlocks) {
-        double radius = Math.min(24, Math.max(1, configuredRadius));
+        double radius = Math.min(64, Math.max(4, configuredRadius));
         Location eye = bot.getEyeLocation();
         List<Seen> seen = new ArrayList<>();
         List<Entity> candidates = new ArrayList<>(bot.getNearbyEntities(radius, radius, radius));
@@ -45,13 +45,14 @@ final class AiPerception {
             Location target = entity instanceof LivingEntity living ? living.getEyeLocation() : entity.getLocation().add(0, .15, 0);
             Vector delta = target.toVector().subtract(eye.toVector());
             double distance = delta.length();
-            if (distance > radius || distance < 0.01 || eye.getDirection().dot(delta.clone().normalize()) < 0.15
-                    || !visible(eye, target)) continue;
+            if (distance > radius || distance < 0.01) continue;
+            if (distance > 6 && !visible(eye, target)) continue;
             String name = entity instanceof Player player ? player.getName()
                     : entity instanceof Item item ? "ITEM:" + item.getItemStack().getType().name() : entity.getType().name();
             String held = entity instanceof Player player ? player.getInventory().getItemInMainHand().getType().name() : "";
+            boolean admin = entity instanceof Player player && (player.isOp() || player.hasPermission("mlc.op"));
             seen.add(new Seen(entity.getUniqueId().toString(), name, entity.getType().name(),
-                    Math.round(distance * 10.0) / 10.0, direction(eye, delta), held, entity instanceof Monster));
+                    Math.round(distance * 10.0) / 10.0, direction(eye, delta), held, entity instanceof Monster, admin));
             if (seen.size() >= 20) break;
         }
         List<BlockSeen> blocks = new ArrayList<>();
@@ -70,13 +71,13 @@ final class AiPerception {
                     direction(eye, hit.getHitPosition().clone().subtract(eye.toVector())), true);
             if (blocks.stream().noneMatch(b -> b.x() == item.x() && b.y() == item.y() && b.z() == item.z())) blocks.add(item);
         }
-        // A small omnidirectional scan complements the distant view rays without loading chunks.
+        // An omnidirectional scan complements the distant view rays without loading chunks.
         if (includeBlocks) {
             Location origin = bot.getLocation();
             List<Block> nearby = new ArrayList<>();
             int cx = origin.getBlockX(), cy = origin.getBlockY(), cz = origin.getBlockZ();
-            for (int dx = -4; dx <= 4; dx++) for (int dy = -4; dy <= 4; dy++) for (int dz = -4; dz <= 4; dz++) {
-                if (dx * dx + dy * dy + dz * dz > 16) continue;
+            for (int dx = -8; dx <= 8; dx++) for (int dy = -4; dy <= 6; dy++) for (int dz = -8; dz <= 8; dz++) {
+                if (dx * dx + dy * dy + dz * dz > 64) continue;
                 int x = cx + dx, y = cy + dy, z = cz + dz;
                 if (y < origin.getWorld().getMinHeight() || y >= origin.getWorld().getMaxHeight()
                         || !origin.getWorld().isChunkLoaded(x >> 4, z >> 4)) continue;
@@ -88,12 +89,12 @@ final class AiPerception {
                     .thenComparingDouble(block -> block.getLocation().add(.5, .5, .5).distanceSquared(eye)));
             int added = 0;
             for (Block block : nearby) {
-                if (added >= 32) break;
+                if (added >= 40) break;
                 if (blocks.stream().anyMatch(b -> b.x() == block.getX() && b.y() == block.getY() && b.z() == block.getZ())) continue;
                 Location center = block.getLocation().add(.5, .5, .5);
                 Vector delta = center.toVector().subtract(eye.toVector());
                 blocks.add(new BlockSeen(block.getType().name(), block.getX(), block.getY(), block.getZ(),
-                        Math.round(delta.length() * 10.0) / 10.0, direction(eye, delta), visibleBlock(eye, block)));
+                        Math.round(delta.length() * 10.0) / 10.0, direction(eye, delta), visibleBlockAnyFace(eye, block)));
                 added++;
             }
         }
@@ -119,7 +120,8 @@ final class AiPerception {
         long time = bot.getWorld().getTime();
         String timeOfDay = time < 1000 || time >= 23000 ? "SUNRISE" : time < 11000 ? "DAY" : time < 13000 ? "SUNSET" : "NIGHT";
         var maxHealth = bot.getAttribute(Attribute.MAX_HEALTH);
-        return new Snapshot(bot.getName(), bot.getHealth(), maxHealth == null ? 20 : maxHealth.getValue(), bot.getFoodLevel(), heldDescription(bot.getInventory().getItemInMainHand()),
+        return new Snapshot(bot.getName(), bot.getHealth(), maxHealth == null ? 20 : maxHealth.getValue(), bot.getFoodLevel(),
+                heldDescription(bot.getInventory().getItemInMainHand()), heldDescription(bot.getInventory().getItemInOffHand()),
                 List.copyOf(inventory), bot.getLocation().getBlock().getBiome().toString(),
                 timeOfDay, bot.getWorld().hasStorm(), task, List.copyOf(seen), List.copyOf(blocks),
                 bot.getWorld().getName(), bot.getLocation().getBlockX(), bot.getLocation().getBlockY(),
@@ -143,8 +145,14 @@ final class AiPerception {
     private static boolean notable(Material type) {
         String name = type.name();
         return name.endsWith("_LOG") || name.endsWith("_ORE") || name.endsWith("_BED")
+                || name.endsWith("_SHULKER_BOX")
                 || type == Material.STONE || type == Material.CRAFTING_TABLE || type == Material.CHEST
-                || type == Material.TRAPPED_CHEST || type == Material.LAVA || type == Material.FIRE
+                || type == Material.TRAPPED_CHEST || type == Material.BARREL
+                || type == Material.FURNACE || type == Material.BLAST_FURNACE || type == Material.SMOKER
+                || type == Material.SAND || type == Material.CLAY || type == Material.GRAVEL
+                || type == Material.WATER || type == Material.WHEAT
+                || type == Material.CARROTS || type == Material.POTATOES || type == Material.BEETROOTS
+                || type == Material.LAVA || type == Material.FIRE
                 || type == Material.SOUL_FIRE;
     }
     private static String heldDescription(ItemStack item) {
@@ -165,8 +173,24 @@ final class AiPerception {
     }
     static boolean visibleBlock(Location eye, Block block) {
         Location center = block.getLocation().add(.5, .5, .5);
-        if (!eye.getWorld().equals(center.getWorld())) return false;
-        Vector delta = center.toVector().subtract(eye.toVector());
+        return visiblePointOnBlock(eye, block, center);
+    }
+    static boolean visibleBlockAnyFace(Location eye, Block block) {
+        Location base = block.getLocation();
+        if (visiblePointOnBlock(eye, block, base.clone().add(.5, .5, .5))) return true;
+        double[][] offsets = {
+                {.5, .95, .5}, {.5, .05, .5},
+                {.95, .5, .5}, {.05, .5, .5},
+                {.5, .5, .95}, {.5, .5, .05}
+        };
+        for (double[] offset : offsets) {
+            if (visiblePointOnBlock(eye, block, base.clone().add(offset[0], offset[1], offset[2]))) return true;
+        }
+        return false;
+    }
+    private static boolean visiblePointOnBlock(Location eye, Block block, Location target) {
+        if (!eye.getWorld().equals(target.getWorld())) return false;
+        Vector delta = target.toVector().subtract(eye.toVector());
         double distance = delta.length();
         if (distance < .01) return true;
         Vector direction = delta.normalize();

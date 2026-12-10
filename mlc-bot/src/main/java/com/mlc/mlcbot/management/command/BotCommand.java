@@ -3,8 +3,6 @@ package com.mlc.mlcbot.management.command;
 import com.mlc.mlcbot.management.bot.BotControl;
 
 import com.mlc.mlcbot.management.npc.NpcCommands;
-
-import com.mlc.mlcbot.management.ai.AiCommands;
 import com.mlc.mlcbot.BotType;
 import com.mlc.mlcbot.BotStrength;
 
@@ -35,18 +33,12 @@ public final class BotCommand implements BasicCommand, Listener {
     private final JavaPlugin plugin;
     private final BotControl manager;
     private final NpcCommands npcs;
-    private final AiCommands aiPlayers;
     private final WaypointManager waypoints = new WaypointManager();
 
     public BotCommand(JavaPlugin plugin, BotControl manager, NpcCommands npcs) {
-        this(plugin, manager, npcs, null);
-    }
-
-    public BotCommand(JavaPlugin plugin, BotControl manager, NpcCommands npcs, AiCommands aiPlayers) {
         this.plugin = plugin;
         this.manager = manager;
         this.npcs = npcs;
-        this.aiPlayers = aiPlayers;
     }
 
     public LiteralCommandNode<CommandSourceStack> tree() {
@@ -63,7 +55,7 @@ public final class BotCommand implements BasicCommand, Listener {
                 .then(Commands.argument("旧版参数", StringArgumentType.greedyString()).executes(this::dispatch));
         var root = Commands.literal("mlcbot").requires(source -> source.getSender().hasPermission(permission()))
                 .executes(this::dispatch).then(spawn);
-        for (String name : List.of("ai", "npc", "waypoint", "list", "remove")) root.then(managementBranch(name));
+        for (String name : List.of("npc", "waypoint", "list", "remove")) root.then(managementBranch(name));
         return root.build();
     }
 
@@ -106,16 +98,7 @@ public final class BotCommand implements BasicCommand, Listener {
         try {
             switch (args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT)) {
                 case "spawn" -> spawn(player, args);
-                case "ai" -> {
-                    if (args.length < 2) throw new IllegalArgumentException("用法: /mlcbot ai <reload|status|migrate>");
-                    if (!player.hasPermission("mlc.op")) throw new IllegalArgumentException("管理 AI 玩家需要 mlc.op 权限。");
-                    if (aiPlayers == null) throw new IllegalArgumentException("AI 玩家服务不可用。");
-                    if (args.length == 2 && args[1].equalsIgnoreCase("status")) aiPlayers.showStatus(player);
-                    else if (args.length == 2 && args[1].equalsIgnoreCase("reload")) { aiPlayers.reload(player); player.sendMessage("正在读取 AI 玩家配置……"); }
-                    else if (args.length == 4 && args[1].equalsIgnoreCase("migrate")) aiPlayers.migrateMemory(player, args[2], args[3]);
-                    else if (args.length == 4 && args[1].equalsIgnoreCase("forget")) aiPlayers.forgetSocialMemory(player, args[2], args[3]);
-                    else throw new IllegalArgumentException("用法: /mlcbot ai <reload|status>、migrate <当前AI名称> <旧名称> 或 forget <当前AI名称> <玩家UUID>");
-                }
+                case "ai" -> throw new IllegalArgumentException("AI 玩家已独立为 /aibot 指令。");
                 case "npc" -> npcs.manage(player, args);
                 case "waypoint" -> waypoints.waypoint(player, args);
                 case "list" -> list(player, args);
@@ -137,11 +120,7 @@ public final class BotCommand implements BasicCommand, Listener {
             return;
         }
         if (args[1].equalsIgnoreCase("ai")) {
-            if (args.length != 3) throw new IllegalArgumentException("用法: /mlcbot spawn ai <名称>");
-            if (aiPlayers == null) throw new IllegalArgumentException("AI 玩家服务不可用。");
-            Player bot = aiPlayers.spawn(player, args[2]);
-            player.sendMessage("已生成 AI 玩家 " + bot.getName() + "，可使用 /mlcbot list 和 remove 管理。");
-            return;
+            throw new IllegalArgumentException("创建和管理 AI 玩家已独立为 /aibot 指令（如 /aibot spawn <名称>）。");
         }
         if (args[1].equalsIgnoreCase("npc")) {
             if (args.length != 3) throw new IllegalArgumentException("用法: /mlcbot spawn npc <名称>");
@@ -215,7 +194,6 @@ public final class BotCommand implements BasicCommand, Listener {
     }
 
     private static void showUsage(Player player) {
-        player.sendMessage("AI 玩家: /mlcbot spawn ai <名称>；配置与状态: /mlcbot ai <reload|status>");
         player.sendMessage("挂机: /mlcbot spawn [afk]");
         player.sendMessage("NPC: /mlcbot spawn npc <名称>。" + NpcCommands.USAGE);
         player.sendMessage("PvP: /mlcbot spawn pvp <normal|cpvp|anchor|mace|advanced|dummy> <easy|normal|hard|expert>");
@@ -235,13 +213,12 @@ public final class BotCommand implements BasicCommand, Listener {
     public Collection<String> suggest(CommandSourceStack source, String[] args) {
         if (!source.getSender().hasPermission("mlc.bot")) return List.of();
         List<String> options;
-        if (args.length <= 1) options = List.of("spawn", "ai", "npc", "list", "remove");
-        else if (args[0].equalsIgnoreCase("ai") && args.length == 2 && source.getSender().hasPermission("mlc.op")) options = List.of("reload", "status", "migrate", "forget");
+        if (args.length <= 1) options = List.of("spawn", "npc", "list", "remove");
         else if (args[0].equalsIgnoreCase("remove") && args.length == 2) options = List.of("all");
         else if (args[0].equalsIgnoreCase("npc")) options = suggestNpc(args);
         else if (args[0].equalsIgnoreCase("waypoint") && args.length == 2) options = List.of("add", "list", "undo", "clear");
         else if (!args[0].equalsIgnoreCase("spawn")) options = List.of();
-        else if (args.length == 2) options = List.of("afk", "ai", "npc", "pvp");
+        else if (args.length == 2) options = List.of("afk", "npc", "pvp");
         else if (args.length == 3 && args[1].equalsIgnoreCase("pvp")) options = List.of("normal", "cpvp", "anchor", "mace", "advanced", "dummy");
         else if (args.length == 4 && args[1].equalsIgnoreCase("pvp")) options = List.of("easy", "normal", "hard", "expert");
         else if (args.length == 3 && args[1].equalsIgnoreCase("route")) options = List.of("once", "loop");

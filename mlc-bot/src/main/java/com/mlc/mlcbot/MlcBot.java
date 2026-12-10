@@ -3,6 +3,7 @@ package com.mlc.mlcbot;
 import com.mlc.mlcbot.management.bot.BotManager;
 import com.mlc.mlcbot.management.pvp.WildCampSpawner;
 
+import com.mlc.mlcbot.management.command.AiBotCommand;
 import com.mlc.mlcbot.management.command.BotCommand;
 import com.mlc.mlcbot.management.command.BotMenu;
 
@@ -25,6 +26,7 @@ public final class MlcBot {
     private static BotManager manager;
     private static WildCampSpawner campSpawner;
     private static BotCommand command;
+    private static AiBotCommand aiCommand;
     private static PersistentNpcs npcs;
     private static BotMenu menu;
     private static AiPlayers aiPlayers;
@@ -44,11 +46,14 @@ public final class MlcBot {
         if (manager == null || command != null) return;
         aiPlayers = new AiPlayers(plugin, manager, new AiMemory(plugin.getDataFolder().toPath()), new YamlAiConfigRepository(plugin));
         npcs = new PersistentNpcs(plugin, manager::findPracticeSpawn, new NpcStore(plugin.getDataFolder().toPath().resolve("npc")));
-        BotCommand registered = new BotCommand(plugin, manager, npcs, aiPlayers);
+        BotCommand registered = new BotCommand(plugin, manager, npcs);
+        AiBotCommand registeredAi = new AiBotCommand(plugin, aiPlayers);
         command = registered;
+        aiCommand = registeredAi;
         plugin.getServer().getPluginManager().registerEvents(registered, plugin);
         plugin.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
             if (command == registered) event.registrar().register(registered.tree(), "管理挂机、NPC 和 PvP 机器人");
+            if (aiCommand == registeredAi) event.registrar().register(registeredAi.tree(), "创建和管理 AI 玩家");
         });
     }
 
@@ -91,6 +96,7 @@ public final class MlcBot {
             command.clearWaypoints();
             command = null;
         }
+        aiCommand = null;
         if (campSpawner != null) {
             HandlerList.unregisterAll(campSpawner);
             campSpawner = null;

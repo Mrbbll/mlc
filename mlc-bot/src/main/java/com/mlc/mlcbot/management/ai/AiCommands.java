@@ -1,12 +1,24 @@
 package com.mlc.mlcbot.management.ai;
 
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.bukkit.Location;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
-/** AI operations exposed to the command router. */
+/** AI operations exposed to the standalone /aibot command router. */
 public interface AiCommands {
-    Player spawn(Player owner, String name);
-    void showStatus(Player requester);
-    void reload(Player requester);
-    void migrateMemory(Player requester, String currentName, String legacyName);
-    void forgetSocialMemory(Player requester, String currentName, String playerId);
+    record AiSummary(UUID id, String name, String mode, String task, Location location) { }
+
+    Player spawnNear(Player near, String name);
+    Player spawnAt(Location at, String name);
+    boolean removeByName(String name);
+    int removeAll();
+    List<AiSummary> list();
+    Optional<Location> location(String name);
+    void showStatus(CommandSender requester);
+    void reload(CommandSender requester);
+    void migrateMemory(CommandSender requester, String currentName, String legacyName);
+    void forgetSocialMemory(CommandSender requester, String currentName, String playerId);
 }

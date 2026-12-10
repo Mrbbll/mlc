@@ -3,6 +3,7 @@ package com.mlc.mlcbot.management.ai;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.List;
 import java.util.Locale;
 
 /** Serializes an immutable main-thread snapshot without revealing internal block coordinates. */
@@ -10,12 +11,20 @@ final class AiPromptAssembler {
     private AiPromptAssembler() { }
 
     static String snapshot(AiPerception.Snapshot snapshot, boolean includeCoordinates) {
+        return snapshot(snapshot, includeCoordinates, null);
+    }
+
+    static String snapshot(AiPerception.Snapshot snapshot, boolean includeCoordinates, JsonObject activePlan) {
         JsonObject root = new JsonObject();
+        if (activePlan != null && !activePlan.isEmpty()) {
+            root.add("active_plan", activePlan);
+        }
         JsonObject self = new JsonObject();
         self.addProperty("name", snapshot.name());
         self.addProperty("hp", String.format(Locale.ROOT, "%.1f/%.1f", snapshot.health(), snapshot.maxHealth()));
         self.addProperty("hunger", snapshot.hunger() + "/20");
         self.addProperty("held_item", snapshot.heldItem());
+        self.addProperty("off_hand_item", snapshot.offHandItem());
         self.addProperty("world", snapshot.world());
         self.addProperty("height_y", snapshot.height());
         if (includeCoordinates) {
@@ -45,17 +54,27 @@ final class AiPromptAssembler {
             entry.addProperty("distance_m", entity.distance());
             entry.addProperty("direction", entity.direction());
             if (!entity.held().isEmpty()) entry.addProperty("held", entity.held());
-            if (entity.kind().equals("PLAYER")) players.add(entry);
-            else if (entity.hostile()) threats.add(entry);
+            if (entity.kind().equals("PLAYER")) {
+                entry.addProperty("is_admin", entity.admin());
+                players.add(entry);
+            } else if (entity.hostile()) threats.add(entry);
             else other.add(entry);
         }
         JsonArray blocks = new JsonArray();
-        for (AiPerception.BlockSeen block : snapshot.blocks()) {
+        List<AiPerception.BlockSeen> blockList = snapshot.blocks();
+        for (int i = 0; i < blockList.size(); i++) {
+            AiPerception.BlockSeen block = blockList.get(i);
             JsonObject entry = new JsonObject();
+            entry.addProperty("id", "b" + i);
             entry.addProperty("type", block.material());
             entry.addProperty("visible", block.visible());
             entry.addProperty("distance_m", block.distance());
             entry.addProperty("direction", block.direction());
+            if (includeCoordinates) {
+                entry.addProperty("x", block.x());
+                entry.addProperty("y", block.y());
+                entry.addProperty("z", block.z());
+            }
             blocks.add(entry);
         }
         surroundings.add("visible_players", players);

@@ -286,10 +286,10 @@ mlc-auction/src/main/resources/
 
 `mlc-bot` 已在 `settings.gradle.kts` 中注册，并在 `mlc-core/build.gradle.kts` 中打包进主插件 JAR，`paper-plugin.yml` 中也保留了 `mlc.bot` 权限。
 
-但 `mlc-core` 的 `Mlc.onEnable()` 和 `Mlc.onDisable()` **当前未调用** `MlcBot.init(this)` 与 `MlcBot.shutdown()`，因此运行时默认不会启用 `/mlcbot` 命令和野外废弃营地机器人刷怪逻辑。
+`mlc-core` 的 `Mlc.onEnable()` 和 `Mlc.onDisable()` 当前已调用 `MlcBot.initWithCommands(this)` 与 `MlcBot.shutdown()`，因此运行时已启用 `/mlcbot` 命令（含假人、NPC、PvP 练习机器人与 AI 玩家），仅未调用 `MlcBot.init(this)` 来启用野外废弃营地自动刷怪（`WildCampSpawner`）。
 
-- 如需重新启用：在 `Mlc.onEnable()` 调用 `com.mlc.mlcbot.MlcBot.init(this)`，并在 `Mlc.onDisable()` 调用 `com.mlc.mlcbot.MlcBot.shutdown()`。
-- 如需彻底移除：删除 `mlc-core/build.gradle.kts` 中的 `implementation(project(":mlc-bot"))` 以及 `settings.gradle.kts` 中的 `include(":mlc-bot")`。
+- 如需同时启用野外废弃营地刷怪：将 `Mlc.onEnable()` 中的 `MlcBot.initWithCommands(this)` 改为 `MlcBot.init(this)`。
+- 如需彻底移除：删除 `Mlc.onEnable()`/`onDisable()` 调用、`mlc-core/build.gradle.kts` 中的 `implementation(project(":mlc-bot"))` 以及 `settings.gradle.kts` 中的 `include(":mlc-bot")`。
 
 ## 8. 构建与测试命令
 

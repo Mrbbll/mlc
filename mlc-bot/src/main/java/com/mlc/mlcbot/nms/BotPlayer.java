@@ -27,6 +27,7 @@ public final class BotPlayer extends ServerPlayer {
     private final JavaPlugin plugin;
     private final boolean simulatesPlayer;
     private final boolean survivalAi;
+    private boolean chunkLoadingPaused;
     private ItemStack lastWeapon = ItemStack.EMPTY;
 
     public BotPlayer(JavaPlugin plugin, Location at, String name, BotSkin skin, boolean simulatesPlayer) {
@@ -145,9 +146,21 @@ public final class BotPlayer extends ServerPlayer {
         }
     }
 
+    public void setChunkLoadingPaused(boolean paused) {
+        if (!simulatesPlayer || this.chunkLoadingPaused == paused) return;
+        this.chunkLoadingPaused = paused;
+        if (paused) {
+            if (moonrise$getChunkLoader() != null) {
+                level().moonrise$getPlayerChunkLoader().removePlayer(this);
+            }
+        } else {
+            startPlayerChunkLoading();
+        }
+    }
+
     public void startPlayerChunkLoading() {
         // Embedded bots do not go through the normal network login.
-        if (simulatesPlayer && moonrise$getChunkLoader() == null) {
+        if (simulatesPlayer && !chunkLoadingPaused && moonrise$getChunkLoader() == null) {
             level().moonrise$getPlayerChunkLoader().addPlayer(this);
         }
     }
