@@ -19,6 +19,8 @@ public final class BotSession {
     public final CombatBrain brain = new CombatBrain();
     public UUID target;
     public TotemSupply totems;
+    /** Survival AI consumes real inventory and does not restore temporary arena terrain. */
+    public boolean finiteSupplies;
 
     public BotSession(UUID owner, BotType type, BotStrength strength, BotPlayer handle) {
         this.owner = owner;

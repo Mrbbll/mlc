@@ -7,6 +7,7 @@ llm:
   api-key-env: "MLC_AI_API_KEY"
   timeout-ms: 8000
   rate-limit-per-minute: 10
+  max-concurrent-requests: 4
 persona:
   style: "性格随和的生存玩家，说话简短口语化。"
   typing-speed-ms-per-char: 110
@@ -17,3 +18,19 @@ event-engine:
   chat-debounce-ms: 1200
   combat-coalesce-ms: 2000
   idle-heartbeat-range-sec: [45, 90]
+
+lifecycle:
+  owner-quit: KEEP
+  nearby-player-radius: 32
+  sleep-after-seconds: 300
+  # Zero disables automatic removal. Sleep only pauses AI decisions; the entity still loads chunks.
+  remove-after-seconds: 0
+
+privacy:
+  # Chat is still sent to the configured model to answer; this only controls local event storage.
+  store-chat-in-memory: false
+  # Zero keeps stored interaction events until explicitly removed.
+  event-retention-days: 0
+  # When false, horizontal position and landmark coordinates are omitted from model requests.
+  send-coordinates: false
+  send-social-memory: true

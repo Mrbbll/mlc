@@ -891,7 +891,8 @@ public final class CrystalActionExecutor {
                   Vector var35 = var31;
                   com.mlc.mlcbot.combat.CombatRuntime.runTaskLater(this.gK.plugin(), () -> {
                      if (var2.isValid() && !var2.isDead()) {
-                        EnderPearl var5x = (EnderPearl)var2.launchProjectile(EnderPearl.class, var35);
+                        EnderPearl var5x = com.mlc.mlcbot.combat.CombatRuntime.launchPearl(var2, var35);
+                        if (var5x == null) { this.gJ.e(var5); return; }
                         var2.swingMainHand();
                         this.gJ.a(var5, var4, System.currentTimeMillis(), var5x);
                      } else {

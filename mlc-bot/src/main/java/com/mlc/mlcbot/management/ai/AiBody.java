@@ -5,12 +5,17 @@ import com.mlc.mlcbot.aiplayer.api.VirtualPlayerAdapter;
 import java.util.UUID;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockCanBuildEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -28,53 +33,85 @@ import org.bukkit.util.BoundingBox;
 final class AiBody {
     enum Task { IDLE, MOVE, CHOP_WOOD, MINE_STONE, BUILD_SHELTER, PLACE_TABLE, CRAFT, FIGHT, FLEE, SHIELD, EAT, SURFACE }
     private final VirtualPlayerAdapter handle;
+    private final AiBotEntities combat;
     private final BotNavigator navigator = new BotNavigator();
     private Task task = Task.IDLE;
+    private UUID taskId;
+    private UUID taskRequester;
+    record TaskResult(UUID id, String task, UUID requester, String target, String resourceKey, String status, String outcome) { }
+    private final Deque<TaskResult> taskResults = new ArrayDeque<>();
+    private boolean advancing;
     private Location destination;
     private UUID target, moveTarget;
-    private long started, lastAttack, lastProgress, taskTimeLimit = 900;
+    private long started, lastAttack, lastProgress, lastTargetSeen, taskTimeLimit = 900;
     private Location previous;
     private int blockX, blockY, blockZ;
     private String expectedBlock;
     private Location gaze;
     private final Deque<Location> building = new ArrayDeque<>();
+    private final Map<Location, BlockData> shelterPlaced = new HashMap<>();
+    private Location shelterOrigin;
     private long lastPlacement;
     private String craftTarget;
     private Location craftTable, lastPlacedTable;
     private float breakProgress;
-    private boolean selectedTool, hunting, eatingStarted;
+    private boolean selectedTool, hunting, eatingStarted, pvpActive, emergency;
     private int foodSlot, foodLevelBefore;
     private ItemStack foodBefore;
     private String gesture;
     private long gestureStarted, currentTick, typingUntil;
     private UUID typingFocus;
-    AiBody(VirtualPlayerAdapter handle) { this.handle = handle; }
+    AiBody(VirtualPlayerAdapter handle, AiBotEntities combat) { this.handle = handle; this.combat = combat; }
     String task() { return task.name(); }
+    String taskDescription() { return taskId == null ? task.name() : task.name() + " id=" + taskId; }
     boolean idle() { return task == Task.IDLE && currentTick >= typingUntil; }
     boolean inCombat() { return task == Task.FIGHT || task == Task.FLEE || task == Task.SHIELD; }
     boolean surfacing() { return task == Task.SURFACE; }
-    void stop() { hunting = false; gesture = null; gaze = null; typingUntil = 0; typingFocus = null; if ((task == Task.SHIELD || task == Task.EAT) && handle.player().hasActiveItem()) handle.player().clearActiveItem(); handle.player().setSprinting(false); building.clear(); task = Task.IDLE; destination = null; target = null; moveTarget = null; navigator.stop(); handle.steer(new Vector(), false); }
+    boolean emergency() { return emergency; }
+    void stop() { stop("INTERRUPTED"); }
+    void cancel() { stop("CANCELLED"); }
+    private void stop(String outcome) {
+        if (!advancing && taskId != null) enqueueResult(currentResult(outcome, outcome));
+        if (pvpActive) { pvpActive = false; combat.stopCombat(handle.uniqueId()); }
+        hunting = false; emergency = false; gaze = null;
+        if ((task == Task.SHIELD || task == Task.EAT) && handle.player().hasActiveItem()) handle.player().clearActiveItem();
+        handle.player().setSprinting(false); building.clear(); task = Task.IDLE; taskId = null; taskRequester = null;
+        destination = null; target = null; moveTarget = null; navigator.stop(); handle.steer(new Vector(), false);
+    }
+    private void begin(Task next) { task = next; taskId = UUID.randomUUID(); }
+    UUID taskId() { return taskId; }
+    void taskRequester(UUID requester) { taskRequester = requester; }
     void move(Location at, long tick) { move(at, tick, false); }
     void move(Location at, long tick, boolean sprint) {
-        stop(); task = Task.MOVE; destination = at.clone(); started = lastProgress = tick; previous = handle.player().getLocation();
+        stop(); begin(Task.MOVE); destination = at.clone(); started = lastProgress = tick; previous = handle.player().getLocation();
         taskTimeLimit = Math.min(2400, 900 + (long) (previous.distance(at) * 12));
         handle.player().setSprinting(sprint && handle.player().getFoodLevel() > 6);
     }
     void follow(LivingEntity entity, long tick, boolean sprint) {
-        move(entity.getLocation(), tick, sprint); moveTarget = entity.getUniqueId();
+        move(entity.getLocation(), tick, sprint); moveTarget = entity.getUniqueId(); lastTargetSeen = tick;
+        taskTimeLimit = 2400;
     }
     void gather(AiPerception.BlockSeen block, boolean wood, long tick) {
         Player bot = handle.player(); stop();
-        task = wood ? Task.CHOP_WOOD : Task.MINE_STONE;
+        begin(wood ? Task.CHOP_WOOD : Task.MINE_STONE);
         taskTimeLimit = 900;
         breakProgress = 0; selectedTool = false;
         blockX = block.x(); blockY = block.y(); blockZ = block.z(); expectedBlock = block.material();
         destination = new Location(bot.getWorld(), blockX + .5, blockY, blockZ + .5);
         started = lastProgress = tick; previous = bot.getLocation();
     }
-    void fight(UUID id, boolean flee, long tick) {
-        stop(); task = flee ? Task.FLEE : Task.FIGHT; target = id; started = tick; taskTimeLimit = 900;
-        if (!flee) equipWeapon(handle.player());
+    boolean fight(UUID id, boolean flee, long tick) {
+        if (task == (flee ? Task.FLEE : Task.FIGHT) && id.equals(target)) return true;
+        stop(); begin(flee ? Task.FLEE : Task.FIGHT); target = id; started = lastProgress = tick;
+        emergency = flee;
+        previous = handle.player().getLocation(); taskTimeLimit = 900;
+        if (!flee) {
+            try { pvpActive = combat.startCombat(handle.uniqueId(), id); }
+            catch (RuntimeException | LinkageError failure) { stop(); throw failure; }
+            if (!pvpActive && Bukkit.getEntity(id) instanceof Player) { stop(); return false; }
+            if (!pvpActive) equipWeapon(handle.player());
+        }
+        return true;
     }
     void hunt(UUID id, long tick) { fight(id, false, tick); hunting = true; }
     boolean shield(UUID enemy, long tick) {
@@ -82,23 +119,46 @@ final class AiBody {
         EquipmentSlot hand = bot.getInventory().getItemInOffHand().getType() == Material.SHIELD ? EquipmentSlot.OFF_HAND
                 : bot.getInventory().getItemInMainHand().getType() == Material.SHIELD ? EquipmentSlot.HAND : null;
         if (hand == null) return false;
-        stop(); task = Task.SHIELD; target = enemy; started = tick; taskTimeLimit = 900; bot.startUsingItem(hand); return true;
+        stop(); begin(Task.SHIELD); target = enemy; started = tick; taskTimeLimit = 900; bot.startUsingItem(hand); return true;
     }
-    void craft(String target, Location table, long tick) { stop(); craftTarget = target; craftTable = table == null ? null : table.clone(); task = Task.CRAFT; started = tick; taskTimeLimit = 900; }
+    void craft(String target, Location table, long tick) { stop(); craftTarget = target; craftTable = table == null ? null : table.clone(); begin(Task.CRAFT); started = tick; taskTimeLimit = 900; }
     Location lastPlacedTable() { return lastPlacedTable == null ? null : lastPlacedTable.clone(); }
-    void placeCraftingTable(long tick) { stop(); task = Task.PLACE_TABLE; started = tick; taskTimeLimit = 900; }
-    void buildShelter(long tick) {
+    void placeCraftingTable(long tick) { stop(); begin(Task.PLACE_TABLE); started = tick; taskTimeLimit = 900; }
+    String buildShelter(long tick) {
         Player bot = handle.player();
         Location center = bot.getLocation().getBlock().getLocation();
-        stop(); task = Task.BUILD_SHELTER; started = tick; lastPlacement = tick; taskTimeLimit = 900;
+        List<Location> planned = new ArrayList<>();
         // Build a two-block-high wall with a doorway, then attach the roof to it.
         for (int y = 0; y <= 1; y++) for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
-            if ((Math.abs(x) == 1 || Math.abs(z) == 1) && !(x == 0 && z == 1)) building.add(center.clone().add(x, y, z));
+            if ((Math.abs(x) == 1 || Math.abs(z) == 1) && !(x == 0 && z == 1)) planned.add(center.clone().add(x, y, z));
         }
         for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
-            if (x != 0 || z != 0) building.add(center.clone().add(x, 2, z));
+            if (x != 0 || z != 0) planned.add(center.clone().add(x, 2, z));
         }
-        building.add(center.clone().add(0, 2, 0));
+        planned.add(center.clone().add(0, 2, 0));
+        boolean sameOrigin = shelterOrigin != null && shelterOrigin.equals(center);
+        List<Location> remaining = new ArrayList<>();
+        for (Location at : planned) {
+            if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)
+                    || !at.getWorld().getWorldBorder().isInside(at) || at.distanceSquared(bot.getEyeLocation()) > 25) return "BUILD_TARGET_INVALID";
+            Block block = at.getBlock();
+            BlockData previous = sameOrigin ? shelterPlaced.get(at) : null;
+            if (previous != null && previous.equals(block.getBlockData())) continue;
+            if (!block.getType().isAir()) return "BUILD_BLOCKED";
+            BoundingBox occupied = new BoundingBox(at.getX(), at.getY(), at.getZ(), at.getX() + 1, at.getY() + 1, at.getZ() + 1);
+            if (at.getWorld().getNearbyEntities(occupied).stream().anyMatch(Entity::isValid)) return "BUILD_OCCUPIED";
+            remaining.add(at);
+        }
+        int materials = 0;
+        for (ItemStack item : bot.getInventory().getStorageContents()) {
+            if (item != null && (item.getType() == Material.COBBLESTONE || item.getType() == Material.DIRT
+                    || item.getType().name().endsWith("_PLANKS"))) materials += item.getAmount();
+        }
+        if (materials < remaining.size()) return "NO_BUILDING_MATERIAL";
+        if (!sameOrigin) { shelterPlaced.clear(); shelterOrigin = center.clone(); }
+        stop(); begin(Task.BUILD_SHELTER); started = tick; lastPlacement = tick; taskTimeLimit = 900;
+        building.addAll(remaining);
+        return null;
     }
     void escapeHazard(long tick) {
         Player bot = handle.player(); Location origin = bot.getLocation();
@@ -109,17 +169,18 @@ final class AiBody {
                 for (int y : new int[]{0, 1, -1}) {
                     Location candidate = origin.clone().add(x, y, z);
                     if (candidate.getWorld().isChunkLoaded(candidate.getBlockX() >> 4, candidate.getBlockZ() >> 4)
-                            && candidate.getWorld().getWorldBorder().isInside(candidate) && BotNavigator.canStand(candidate)) { move(candidate, tick); return; }
+                            && candidate.getWorld().getWorldBorder().isInside(candidate) && BotNavigator.canStand(candidate)) { move(candidate, tick); emergency = true; return; }
                 }
             }
         }
     }
     void surface(long tick) {
-        stop(); task = Task.SURFACE; started = tick; taskTimeLimit = 240;
+        stop(); begin(Task.SURFACE); started = tick; taskTimeLimit = 240;
+        emergency = true;
         look(handle.eyeLocation().add(0, 3, 0));
     }
     void eat(long tick) {
-        stop(); task = Task.EAT; started = tick; taskTimeLimit = 100;
+        stop(); begin(Task.EAT); started = tick; taskTimeLimit = 100;
         Player bot = handle.player();
         eatingStarted = beginEating(bot);
         if (eatingStarted) {
@@ -131,20 +192,47 @@ final class AiBody {
     }
     void sendChat(String message) { handle.sendChat(message); }
     void typing(UUID focus, long untilTick) { typingFocus = focus; typingUntil = untilTick; }
-    void gesture(String name, long tick) { stop(); gesture = name; gestureStarted = tick; }
+    void gesture(String name, long tick) { gesture = name; gestureStarted = tick; }
     void look(Location at) { gaze = at == null ? null : at.clone(); }
     /** Returns a P2 completion/failure description when a task ends. */
-    String tick(long tick) {
+    TaskResult tick(long tick) {
+        TaskResult snapshot = currentResult("", "");
+        String outcome;
+        advancing = true;
+        try { outcome = advance(tick); } finally { advancing = false; }
+        if (outcome == null) return taskResults.pollFirst();
+        boolean success = outcome.equals("ARRIVED") || outcome.equals("GATHERED_BLOCK") || outcome.equals("ATE_FOOD")
+                || outcome.equals("BREATHED") || outcome.equals("ESCAPED") || outcome.equals("SHIELD_FINISHED")
+                || outcome.equals("HUNT_FINISHED") || outcome.equals("FOLLOW_FINISHED") || outcome.equals("SHELTER_BUILT")
+                || outcome.equals("CRAFTING_TABLE_PLACED") || outcome.startsWith("CRAFTED_");
+        enqueueResult(new TaskResult(snapshot.id(), snapshot.task(), snapshot.requester(), snapshot.target(), snapshot.resourceKey(),
+                success ? "SUCCEEDED" : "FAILED", outcome));
+        return taskResults.pollFirst();
+    }
+    private TaskResult currentResult(String status, String outcome) {
+        String taskTarget = task == Task.BUILD_SHELTER ? "SHELTER_PLACED=" + shelterPlaced.size()
+                : target != null ? target.toString() : moveTarget != null ? moveTarget.toString()
+                : destination == null ? "" : "LOCATION";
+        String resource = task == Task.CHOP_WOOD || task == Task.MINE_STONE
+                ? resourceKey(handle.player().getWorld().getUID(), blockX, blockY, blockZ) : "";
+        return new TaskResult(taskId, task.name(), taskRequester, taskTarget, resource, status, outcome);
+    }
+    static String resourceKey(UUID world, int x, int y, int z) { return world + ":" + x + ":" + y + ":" + z; }
+    private void enqueueResult(TaskResult result) {
+        if (taskResults.size() >= 32) taskResults.removeFirst();
+        taskResults.addLast(result);
+    }
+    private String advance(long tick) {
         Player bot = handle.player();
         currentTick = tick;
         if (!bot.isValid() || bot.isDead()) return null;
-        if (typingFocus != null && tick < typingUntil) {
+        if (task == Task.IDLE && typingFocus != null && tick < typingUntil) {
             Entity focus = Bukkit.getEntity(typingFocus);
             if (focus instanceof LivingEntity living && focus.isValid() && focus.getWorld().equals(bot.getWorld())
                     && bot.getLocation().distanceSquared(focus.getLocation()) <= 24 * 24
                     && AiPerception.visible(bot.getEyeLocation(), living.getEyeLocation())) gaze = living.getEyeLocation();
             else { gaze = null; typingFocus = null; }
-        } else if (typingFocus != null) { typingFocus = null; gaze = null; }
+        } else if (typingFocus != null && tick >= typingUntil) { typingFocus = null; if (task == Task.IDLE) gaze = null; }
         if (gesture != null) {
             long elapsed = tick - gestureStarted;
             if (elapsed >= 16) gesture = null;
@@ -156,7 +244,10 @@ final class AiBody {
             }
         } else if (gaze != null && gaze.getWorld().equals(bot.getWorld())) rotate(bot, gaze);
         if (task == Task.IDLE) return null;
-        if (tick - started > taskTimeLimit) { stop(); return "TASK_TIMEOUT"; }
+        if (tick - started > taskTimeLimit) {
+            boolean followed = task == Task.MOVE && moveTarget != null;
+            stop(); return followed ? "FOLLOW_FINISHED" : "TASK_TIMEOUT";
+        }
         if (task == Task.SURFACE) {
             Material eyeBlock = bot.getEyeLocation().getBlock().getType();
             boolean submerged = eyeBlock == Material.WATER || eyeBlock == Material.BUBBLE_COLUMN;
@@ -199,7 +290,7 @@ final class AiBody {
             stop(); return "NO_TABLE_PLACEMENT";
         }
         if (task == Task.BUILD_SHELTER) {
-            if (building.isEmpty()) { stop(); return "SHELTER_BUILT"; }
+            if (building.isEmpty()) { shelterPlaced.clear(); shelterOrigin = null; stop(); return "SHELTER_BUILT"; }
             if (tick - lastPlacement < 10) return null;
             lastPlacement = tick;
             Location target = building.removeFirst();
@@ -209,6 +300,7 @@ final class AiBody {
             if (!block.getType().isAir() || !AiPerception.visible(bot.getEyeLocation(), target.clone().add(.5, .5, .5))) { stop(); return "BUILD_BLOCKED"; }
             String result = placeBuildingBlock(bot, block, null);
             if (result != null) { stop(); return result; }
+            shelterPlaced.put(target.clone(), block.getBlockData().clone());
             return null;
         }
         if (task == Task.SHIELD) {
@@ -226,6 +318,10 @@ final class AiBody {
                 String result = defeated ? "HUNT_FINISHED" : hunting ? "HUNT_LOST" : "THREAT_LOST";
                 stop(); return result;
             }
+            if (pvpActive) {
+                if (!combat.tickCombat(handle.uniqueId(), tick)) { stop(); return "COMBAT_FINISHED"; }
+                return null;
+            }
             look(enemy.getEyeLocation());
             if (task == Task.FLEE) {
                 Vector away = bot.getLocation().toVector().subtract(enemy.getLocation().toVector()).setY(0);
@@ -236,16 +332,25 @@ final class AiBody {
                 if (bot.getLocation().distanceSquared(enemy.getLocation()) > 12 * 12) { stop(); return "ESCAPED"; }
             } else if (bot.getLocation().distanceSquared(enemy.getLocation()) <= 9) {
                 handle.steer(new Vector(), false);
+                previous = bot.getLocation(); lastProgress = tick;
                 if (tick - lastAttack >= 14) { handle.attack(enemy); handle.swingMainHand(); lastAttack = tick; }
             } else walk(bot, enemy.getLocation(), tick);
+            if (movementBlocked(bot, tick)) { stop(); return "PATH_BLOCKED"; }
             return null;
         }
         if (task == Task.MOVE && moveTarget != null) {
             Entity entity = Bukkit.getEntity(moveTarget);
             if (!(entity instanceof LivingEntity living) || !entity.isValid() || !entity.getWorld().equals(bot.getWorld())
-                    || bot.getLocation().distanceSquared(entity.getLocation()) > 24 * 24
-                    || !AiPerception.visible(bot.getEyeLocation(), living.getEyeLocation())) { stop(); return "TARGET_LOST"; }
-            destination = entity.getLocation();
+                    || bot.getLocation().distanceSquared(entity.getLocation()) > 24 * 24) { stop(); return "TARGET_LOST"; }
+            if (AiPerception.visible(bot.getEyeLocation(), living.getEyeLocation())) {
+                destination = entity.getLocation();
+                lastTargetSeen = tick;
+            } else if (tick - lastTargetSeen > 60) { stop(); return "TARGET_LOST"; }
+            else if (bot.getLocation().distanceSquared(destination) < 2.25) {
+                handle.steer(new Vector(), false);
+                lastProgress = tick;
+                return null;
+            }
         }
         if (destination == null || !destination.getWorld().equals(bot.getWorld())) { stop(); return "TARGET_INVALID"; }
         if (task == Task.CHOP_WOOD || task == Task.MINE_STONE) {
@@ -255,25 +360,41 @@ final class AiBody {
             if (!block.getType().name().equals(expectedBlock)) { stop(); return "TARGET_CHANGED"; }
             if (bot.getEyeLocation().distanceSquared(center) <= 16 && AiPerception.visibleBlock(bot.getEyeLocation(), block)) {
                 handle.steer(new Vector(), false); look(center);
-                if (!selectedTool) { equipBestTool(bot, block); selectedTool = true; }
+                if (!selectedTool) {
+                    equipBestTool(bot, block); selectedTool = true;
+                    if (!AiInventoryCapacity.canGather(bot, block)) { stop(); return "INVENTORY_FULL_OR_NO_DROPS"; }
+                }
                 float speed = block.getBreakSpeed(bot);
                 if (Float.isFinite(speed) && speed > 0) breakProgress += Math.min(1, speed);
                 if (tick % 6 == 0) bot.swingMainHand();
                 if (breakProgress >= 1) {
+                    if (!AiInventoryCapacity.canGather(bot, block)) { stop(); return "INVENTORY_FULL_OR_NO_DROPS"; }
                     boolean broken = bot.breakBlock(block); stop(); return broken ? "GATHERED_BLOCK" : "BREAK_DENIED";
                 }
                 return null;
             }
             breakProgress = 0;
-        } else if (bot.getLocation().distanceSquared(destination) < 2.25) { stop(); return "ARRIVED"; }
+        } else if (bot.getLocation().distanceSquared(destination) < 2.25) {
+            if (task == Task.MOVE && moveTarget != null) {
+                handle.steer(new Vector(), false);
+                previous = bot.getLocation(); lastProgress = tick;
+                return null;
+            }
+            stop(); return "ARRIVED";
+        }
         walk(bot, destination, tick);
-        if (previous == null || previous.distanceSquared(bot.getLocation()) > .25) { previous = bot.getLocation(); lastProgress = tick; }
-        else if (tick - lastProgress > 100) { stop(); return "PATH_BLOCKED"; }
+        if (movementBlocked(bot, tick)) { stop(); return "PATH_BLOCKED"; }
         return null;
+    }
+    private boolean movementBlocked(Player bot, long tick) {
+        if (previous == null || previous.distanceSquared(bot.getLocation()) > .25) {
+            previous = bot.getLocation(); lastProgress = tick;
+        }
+        return tick - lastProgress > 100;
     }
     private static void equipWeapon(Player bot) {
         int selected = -1, best = 0;
-        for (int slot = 0; slot < 9; slot++) {
+        for (int slot = 0; slot < bot.getInventory().getStorageContents().length; slot++) {
             ItemStack item = bot.getInventory().getItem(slot);
             if (item == null) continue;
             String name = item.getType().name();
@@ -284,7 +405,12 @@ final class AiBody {
             int score = quality * 2 + (name.endsWith("_SWORD") ? 1 : 0);
             if (score > best) { best = score; selected = slot; }
         }
-        if (selected >= 0) bot.getInventory().setHeldItemSlot(selected);
+        if (selected >= 9) {
+            int held = bot.getInventory().getHeldItemSlot();
+            ItemStack previous = bot.getInventory().getItem(held);
+            bot.getInventory().setItem(held, bot.getInventory().getItem(selected));
+            bot.getInventory().setItem(selected, previous);
+        } else if (selected >= 0) bot.getInventory().setHeldItemSlot(selected);
     }
     static boolean hasFood(Player bot) {
         for (ItemStack item : bot.getInventory().getStorageContents()) {
@@ -295,13 +421,18 @@ final class AiBody {
     private static void equipBestTool(Player bot, Block block) {
         int bestSlot = bot.getInventory().getHeldItemSlot();
         float best = block.getDestroySpeed(bot.getInventory().getItemInMainHand(), true);
-        for (int slot = 0; slot < 9; slot++) {
+        for (int slot = 0; slot < bot.getInventory().getStorageContents().length; slot++) {
             ItemStack item = bot.getInventory().getItem(slot);
             if (item == null || item.getType().isAir()) continue;
             float speed = block.getDestroySpeed(item, true);
             if (speed > best) { best = speed; bestSlot = slot; }
         }
-        bot.getInventory().setHeldItemSlot(bestSlot);
+        if (bestSlot >= 9) {
+            int held = bot.getInventory().getHeldItemSlot();
+            ItemStack previous = bot.getInventory().getItem(held);
+            bot.getInventory().setItem(held, bot.getInventory().getItem(bestSlot));
+            bot.getInventory().setItem(bestSlot, previous);
+        } else bot.getInventory().setHeldItemSlot(bestSlot);
     }
     private void walk(Player bot, Location goal, long tick) {
         Location at = bot.getLocation(); Vector direction = navigator.direction(at, goal, tick);

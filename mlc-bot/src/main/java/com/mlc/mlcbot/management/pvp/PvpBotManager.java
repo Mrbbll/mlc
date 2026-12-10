@@ -8,6 +8,8 @@ import com.mlc.mlcbot.nms.BotPlayer;
 import com.mlc.mlcbot.practice.PracticeBotPlugin;
 import io.papermc.paper.event.entity.EntityKnockbackEvent;
 import java.util.UUID;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -29,6 +31,7 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
     private final Function<UUID, BotSession> sessions;
     private final BotService entities;
     private final BooleanSupplier entitiesClosed;
+    private final Map<UUID, BotSession> aiSessions = new HashMap<>();
     private PracticeBotPlugin combat;
 
     public PvpBotManager(JavaPlugin plugin, Function<UUID, BotSession> sessions,
@@ -62,6 +65,45 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
         session.brain.close();
     }
 
+    /** Attach the strongest PvP profile to an existing AI player without equipping a kit. */
+    public boolean startAiCombat(UUID owner, BotPlayer handle, Player target) {
+        Player bot = handle.getBukkitEntity();
+        if (!BotTargets.isEligible(bot, target)) return false;
+        stopAiCombat(handle.getUUID());
+        if (combat == null) combat = new PracticeBotPlugin(plugin);
+        BotSession session = createSession(owner, BotType.ADVANCED, BotStrength.EXPERT, handle);
+        try {
+            session.brain.initialize(combat, session, true);
+            session.brain.selectTarget(target);
+            aiSessions.put(handle.getUUID(), session);
+            return true;
+        } catch (RuntimeException | LinkageError failure) {
+            try { session.brain.close(); } catch (RuntimeException cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
+        }
+    }
+
+    /** Returns false when the session or its explicitly selected target can no longer fight. */
+    public boolean tickAiCombat(UUID id, long tick) {
+        BotSession session = aiSessions.get(id);
+        if (session == null || session.brain.isStopped()) return false;
+        Player bot = session.handle.getBukkitEntity();
+        Player target = session.target == null ? null : Bukkit.getPlayer(session.target);
+        if (!BotTargets.isEligible(bot, target)) return false;
+        session.brain.tick(session, target, tick);
+        return !session.brain.isStopped();
+    }
+
+    public void stopAiCombat(UUID id) {
+        BotSession session = aiSessions.remove(id);
+        if (session != null) session.brain.close();
+    }
+
+    private BotSession session(UUID id) {
+        BotSession ai = aiSessions.get(id);
+        return ai == null ? sessions.apply(id) : ai;
+    }
+
     public void initialize(BotSession session) {
         if (combat == null) combat = new PracticeBotPlugin(plugin);
         DefaultKits.equip(session.handle.getBukkitEntity(), session.type);
@@ -81,7 +123,8 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void checkTotemSupply(EntityResurrectEvent event) {
-        BotSession session = sessions.apply(event.getEntity().getUniqueId());
+        if (aiSessions.containsKey(event.getEntity().getUniqueId())) return;
+        BotSession session = session(event.getEntity().getUniqueId());
         if (session != null && (session.totems.remaining() == 0 || event.getHand() == null)) {
             event.setCancelled(true);
         }
@@ -89,13 +132,14 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void consumeTotemSupply(EntityResurrectEvent event) {
-        BotSession session = sessions.apply(event.getEntity().getUniqueId());
+        if (aiSessions.containsKey(event.getEntity().getUniqueId())) return;
+        BotSession session = session(event.getEntity().getUniqueId());
         if (session != null) session.totems.consume();
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent event) {
-        BotSession session = sessions.apply(event.getEntity().getUniqueId());
+        BotSession session = session(event.getEntity().getUniqueId());
         if (session != null && event.getFinalDamage() > 0) {
             session.brain.hit(event.getFinalDamage(), event.getDamager() instanceof Player);
         }
@@ -108,13 +152,19 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onKnockback(EntityKnockbackEvent event) {
-        BotSession session = sessions.apply(event.getEntity().getUniqueId());
+        BotSession session = session(event.getEntity().getUniqueId());
         if (session != null && event.getKnockback().lengthSquared() > 0.0001) session.brain.knockedBack();
     }
 
     @Override
     public void close() {
         HandlerList.unregisterAll(this);
+        for (UUID id : java.util.List.copyOf(aiSessions.keySet())) {
+            try { stopAiCombat(id); }
+            catch (RuntimeException | LinkageError failure) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING, "无法清理 AI 战斗会话 " + id, failure);
+            }
+        }
         if (combat != null) {
             PracticeBotPlugin.shutdown();
             combat = null;

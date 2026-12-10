@@ -29,13 +29,21 @@ import org.bukkit.inventory.meta.trim.TrimPattern;
 /** 生成 CPVP 装备并管理物品切换、补充和库存缓存。 原源码：x/bs.java。 */
 public final class CpvpInventoryController {
    private final PracticeBotPlugin gU;
+   private final boolean finiteSupplies;
    private final Map<InventoryMaterialCacheKey, Integer> gV = new HashMap<>();
    private final Map<InventoryMaterialCacheKey, Boolean> gW = new HashMap<>();
    private int gX = Integer.MIN_VALUE;
 
    public CpvpInventoryController(PracticeBotPlugin var1) {
-      this.gU = var1;
+      this(var1, false);
    }
+
+   public CpvpInventoryController(PracticeBotPlugin var1, boolean finiteSupplies) {
+      this.gU = var1;
+      this.finiteSupplies = finiteSupplies;
+   }
+
+   public boolean finiteSupplies() { return finiteSupplies; }
 
    public boolean a(Player var1, Material... var2) {
       PlayerInventory var3 = var1.getInventory();
@@ -93,6 +101,22 @@ public final class CpvpInventoryController {
 
    public boolean ai(Player var1) {
       PlayerInventory var2 = var1.getInventory();
+
+      if (finiteSupplies) {
+         for (int slot = 0; slot < var2.getStorageContents().length; slot++) {
+            ItemStack item = var2.getItem(slot);
+            if (item == null || !item.getType().name().endsWith("_SWORD")) continue;
+            if (slot >= 9) {
+               ItemStack previous = var2.getItem(0);
+               var2.setItem(0, item);
+               var2.setItem(slot, previous);
+               slot = 0;
+            }
+            var2.setHeldItemSlot(slot);
+            return true;
+         }
+         return false;
+      }
 
       for (int var3 = 0; var3 < 9; var3++) {
          ItemStack var4 = var2.getItem(var3);
@@ -163,7 +187,7 @@ public final class CpvpInventoryController {
    public boolean a(Player var1, Material var2) {
       if (var1 == null || var2 == null) {
          return false;
-      } else if (this.l(var2)) {
+      } else if (!finiteSupplies && this.l(var2)) {
          this.d(var1, var2);
          return true;
       } else {
@@ -173,7 +197,7 @@ public final class CpvpInventoryController {
 
    public int b(Player var1, Material var2) {
       if (var1 != null && var2 != null) {
-         if (this.l(var2)) {
+         if (!finiteSupplies && this.l(var2)) {
             this.d(var1, var2);
             return this.m(var2);
          } else {
@@ -204,15 +228,29 @@ public final class CpvpInventoryController {
    }
 
    public void aj(Player var1) {
+      if (finiteSupplies) return;
       this.a(var1, Material.RESPAWN_ANCHOR, 4, 64);
       this.a(var1, Material.GLOWSTONE, 8, 64);
    }
 
    public void c(Player var1, Material var2) {
-      if (this.l(var2)) {
+      // Runtime commits these two items atomically with the corresponding world action.
+      if (finiteSupplies && (var2 == Material.OBSIDIAN || var2 == Material.END_CRYSTAL)) return;
+      if (!finiteSupplies && this.l(var2)) {
          this.d(var1, var2);
       } else {
          PlayerInventory var3 = var1.getInventory();
+
+         if (finiteSupplies) {
+            int slot = var3.getHeldItemSlot();
+            ItemStack item = var3.getItem(slot);
+            if (item != null && item.getType() == var2 && item.getAmount() > 0) {
+               if (item.getAmount() == 1) var3.setItem(slot, null);
+               else item.setAmount(item.getAmount() - 1);
+               this.e(var1, var2);
+            }
+            return;
+         }
 
          for (int var4 = 0; var4 < var3.getSize(); var4++) {
             ItemStack var5 = var3.getItem(var4);
@@ -231,7 +269,7 @@ public final class CpvpInventoryController {
    }
 
    public void d(Player var1, Material var2) {
-      if (var1 != null && this.l(var2)) {
+      if (!finiteSupplies && var1 != null && this.l(var2)) {
          this.dw();
          InventoryMaterialCacheKey var3 = new InventoryMaterialCacheKey(var1.getUniqueId(), var2);
          if (!Boolean.TRUE.equals(this.gW.get(var3))) {
@@ -270,6 +308,7 @@ public final class CpvpInventoryController {
    }
 
    public void c(Player var1, BotTrait var2) {
+      if (finiteSupplies) return;
       this.ar(var1);
       PlayerInventory var3 = var1.getInventory();
       if (!var2.hasStoredInventory()) {
@@ -326,6 +365,7 @@ public final class CpvpInventoryController {
    }
 
    public void d(Player var1, BotTrait var2) {
+      if (finiteSupplies) return;
       if (var2.hasStoredInventory()) {
          this.ar(var1);
          PlayerInventory var3 = var1.getInventory();
@@ -382,6 +422,8 @@ public final class CpvpInventoryController {
    private boolean a(ItemStack var1) {
       if (var1 == null) {
          return false;
+      } else if (finiteSupplies) {
+         return var1.getType().name().endsWith("_SWORD");
       } else {
          Material var2 = var1.getType();
          return var2 != Material.NETHERITE_SWORD

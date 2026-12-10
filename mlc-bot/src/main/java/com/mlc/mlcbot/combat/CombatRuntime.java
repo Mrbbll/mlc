@@ -17,6 +17,7 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.RespawnAnchor;
 import org.bukkit.entity.EnderCrystal;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -26,6 +27,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.util.Vector;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -83,12 +85,23 @@ public final class CombatRuntime implements AutoCloseable {
         CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
         if (runtime == null || runtime.closed || !loaded(block) || !block.getWorld().getWorldBorder().isInside(block.getLocation())
                 || runtime.blocks.size() >= 256 && !runtime.blocks.containsKey(block)) return false;
+        HeldItem held = runtime.session.finiteSupplies ? held(bot, material) : null;
+        if (runtime.session.finiteSupplies && held == null) return false;
         BlockState old = block.getState();
         block.setType(material, false);
         BlockPlaceEvent event = new BlockPlaceEvent(block, old, block.getRelative(BlockFace.DOWN),
-                new ItemStack(material), bot, true, EquipmentSlot.HAND);
-        Bukkit.getPluginManager().callEvent(event);
-        if (event.isCancelled() || !event.canBuild()) { old.update(true, false); return false; }
+                held == null ? new ItemStack(material) : held.item().clone(), bot, true, EquipmentSlot.HAND);
+        try { Bukkit.getPluginManager().callEvent(event); }
+        catch (RuntimeException | LinkageError failure) {
+            if (block.getType() == material) old.update(true, false);
+            throw failure;
+        }
+        if (event.isCancelled() || !event.canBuild() || block.getType() != material
+                || (held != null && !held.item().equals(event.getItemInHand()))
+                || (held != null && !consume(bot, held))) {
+            if (block.getType() == material) old.update(true, false);
+            return false;
+        }
         runtime.record(block, old);
         return true;
     }
@@ -97,15 +110,29 @@ public final class CombatRuntime implements AutoCloseable {
         CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
         if (runtime != null) runtime.pruneEntities();
         if (runtime == null || runtime.closed || runtime.entities.size() >= 128) return null;
+        HeldItem held = runtime.session.finiteSupplies ? held(bot, Material.END_CRYSTAL) : null;
+        if (runtime.session.finiteSupplies && held == null) return null;
         Block base = at.clone().add(0, -1, 0).getBlock();
         if (!loaded(base) || !interact(bot, base, Material.END_CRYSTAL)) return null;
         EnderCrystal crystal = at.getWorld().spawn(at, EnderCrystal.class, entity -> {
             entity.setShowingBottom(false);
             entity.setPersistent(false);
         });
+        if (!crystal.isValid() || (held != null && !consume(bot, held))) { crystal.remove(); return null; }
         runtime.track(crystal);
         runtime.crystals.add(crystal.getUniqueId());
         return crystal;
+    }
+
+    public static EnderPearl launchPearl(Player bot, Vector velocity) {
+        CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
+        if (runtime == null || runtime.closed) return null;
+        HeldItem held = runtime.session.finiteSupplies ? held(bot, Material.ENDER_PEARL) : null;
+        if (runtime.session.finiteSupplies && held == null) return null;
+        EnderPearl pearl = bot.launchProjectile(EnderPearl.class, velocity);
+        if (pearl == null || !pearl.isValid()) return null;
+        if (held != null && !consume(bot, held)) { pearl.remove(); return null; }
+        return pearl;
     }
 
     public static void trackProjectile(Projectile entity) {
@@ -128,10 +155,16 @@ public final class CombatRuntime implements AutoCloseable {
 
     public static boolean charge(Player bot, Block block) {
         CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
-        if (runtime == null || runtime.closed || !loaded(block) || !interact(bot, block, Material.GLOWSTONE)
+        if (runtime == null || runtime.closed || !loaded(block)
                 || runtime.blocks.size() >= 256 && !runtime.blocks.containsKey(block)
                 || !(block.getBlockData() instanceof RespawnAnchor anchor)) return false;
+        HeldItem held = runtime.session.finiteSupplies ? held(bot, Material.GLOWSTONE) : null;
+        if (runtime.session.finiteSupplies && held == null) return false;
+        BlockData before = block.getBlockData().clone();
+        if (!interact(bot, block, Material.GLOWSTONE)) return false;
+        if (!before.equals(block.getBlockData())) return false;
         BlockState old = block.getState();
+        if (anchor.getCharges() < 1 && held != null && !consume(bot, held)) return false;
         anchor.setCharges(Math.max(1, anchor.getCharges()));
         block.setBlockData(anchor, false);
         runtime.record(block, old);
@@ -161,13 +194,17 @@ public final class CombatRuntime implements AutoCloseable {
     }
 
     private static boolean interact(Player bot, Block block, Material item) {
+        CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
+        ItemStack used = runtime != null && runtime.session.finiteSupplies
+                ? bot.getInventory().getItemInMainHand().clone() : new ItemStack(item);
         PlayerInteractEvent event = new PlayerInteractEvent(bot, Action.RIGHT_CLICK_BLOCK,
-                new ItemStack(item), block, BlockFace.UP, EquipmentSlot.HAND);
+                used, block, BlockFace.UP, EquipmentSlot.HAND);
         Bukkit.getPluginManager().callEvent(event);
         return event.useInteractedBlock() != Event.Result.DENY && event.useItemInHand() != Event.Result.DENY;
     }
 
     private void record(Block block, BlockState old) {
+        if (session.finiteSupplies) return;
         Change previous = blocks.get(block);
         BlockState original = previous == null ? old : previous.original();
         if (original.getBlockData().equals(block.getBlockData())) blocks.remove(block);
@@ -176,6 +213,39 @@ public final class CombatRuntime implements AutoCloseable {
 
     private static boolean loaded(Block block) {
         return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
+    }
+
+    private record HeldItem(int slot, ItemStack item) { }
+
+    private static HeldItem held(Player bot, Material material) {
+        int slot = bot.getInventory().getHeldItemSlot();
+        ItemStack item = bot.getInventory().getItem(slot);
+        if (item == null || item.getType() != material || item.getAmount() < 1) {
+            int found = -1;
+            ItemStack[] contents = bot.getInventory().getStorageContents();
+            for (int i = 0; i < contents.length; i++) {
+                if (contents[i] != null && contents[i].getType() == material && contents[i].getAmount() > 0) { found = i; break; }
+            }
+            if (found < 0) return null;
+            if (found < 9) {
+                slot = found;
+                bot.getInventory().setHeldItemSlot(slot);
+            } else {
+                ItemStack selected = bot.getInventory().getItem(slot);
+                bot.getInventory().setItem(slot, bot.getInventory().getItem(found));
+                bot.getInventory().setItem(found, selected);
+            }
+            item = bot.getInventory().getItem(slot);
+        }
+        return new HeldItem(slot, item.clone());
+    }
+
+    private static boolean consume(Player bot, HeldItem held) {
+        ItemStack current = bot.getInventory().getItem(held.slot());
+        if (bot.getInventory().getHeldItemSlot() != held.slot() || current == null || !current.equals(held.item())) return false;
+        if (current.getAmount() == 1) bot.getInventory().setItem(held.slot(), null);
+        else current.setAmount(current.getAmount() - 1);
+        return true;
     }
 
     @Override public void close() {

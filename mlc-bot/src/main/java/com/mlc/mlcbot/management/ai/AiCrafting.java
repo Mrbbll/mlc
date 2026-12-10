@@ -3,6 +3,8 @@ package com.mlc.mlcbot.management.ai;
 import com.mlc.mlcbot.aiplayer.api.VirtualPlayerAdapter;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.Arrays;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -38,16 +40,20 @@ final class AiCrafting {
             if (!plan.search(0)) continue;
             Recipe actual = Bukkit.getCraftingRecipe(plan.matrix, bot.getWorld());
             if (actual == null || actual.getResult().getType() != resultType) continue;
-            var eventResult = Bukkit.craftItemResult(plan.matrix, bot.getWorld(), bot);
+            ItemStack[] probe = new ItemStack[plan.matrix.length];
+            for (int i = 0; i < probe.length; i++) if (plan.matrix[i] != null) probe[i] = plan.matrix[i].clone();
+            var eventResult = Bukkit.craftItemResult(probe, bot.getWorld(), bot);
             ItemStack result = eventResult.getResult();
             if (result == null || result.getType() != resultType || result.getAmount() < 1
                     || result.getAmount() > actual.getResult().getAmount()) return "CRAFT_DENIED";
-            // This planner only accepts recipes without a container remainder. The event can
-            // mutate the matrix, so reject any unexpected output instead of duplicating items.
+            List<ItemStack> outputs = new ArrayList<>();
+            outputs.add(result.clone());
             for (ItemStack remaining : eventResult.getResultingMatrix()) {
-                if (remaining != null && !remaining.getType().isAir() && remaining.getAmount() > 0) return "CRAFT_UNEXPECTED_REMAINDER";
+                if (remaining != null && !remaining.getType().isAir() && remaining.getAmount() > 0) outputs.add(remaining.clone());
             }
-            if (!eventResult.getOverflowItems().isEmpty()) return "CRAFT_UNEXPECTED_REMAINDER";
+            for (ItemStack remaining : eventResult.getOverflowItems()) {
+                if (remaining != null && !remaining.getType().isAir() && remaining.getAmount() > 0) outputs.add(remaining.clone());
+            }
             InventoryView view = adapter.craftingView();
             if (!(view.getTopInventory() instanceof CraftingInventory craftInventory)) return "CRAFT_VIEW_UNAVAILABLE";
             craftInventory.setMatrix(plan.matrix);
@@ -63,16 +69,10 @@ final class AiCrafting {
                 if (plan.used[i] == 0) continue;
                 if (current[i] == null || !current[i].isSimilar(contents[i]) || current[i].getAmount() < plan.used[i]) return "CRAFT_MATERIAL_CHANGED";
             }
-            if (!hasSpace(current, plan.used, result)) return "INVENTORY_FULL";
-            for (int i = 0; i < current.length; i++) {
-                if (plan.used[i] == 0) continue;
-                int left = current[i].getAmount() - plan.used[i];
-                if (left == 0) bot.getInventory().setItem(i, null);
-                else { current[i].setAmount(left); bot.getInventory().setItem(i, current[i]); }
-            }
-            for (ItemStack overflow : bot.getInventory().addItem(result).values()) {
-                bot.getWorld().dropItemNaturally(bot.getLocation(), overflow);
-            }
+            ItemStack[] next = applyCraft(current, plan.used, outputs);
+            if (next == null) return "INVENTORY_FULL";
+            if (!Arrays.equals(current, bot.getInventory().getStorageContents())) return "CRAFT_MATERIAL_CHANGED";
+            bot.getInventory().setStorageContents(next);
             return "CRAFTED_" + result.getType().name();
         }
         return "NO_CRAFT_RECIPE_OR_MATERIAL";
@@ -117,16 +117,29 @@ final class AiCrafting {
         }
         return true;
     }
-    private static boolean hasSpace(ItemStack[] contents, int[] used, ItemStack output) {
-        int required = output.getAmount();
+    private static ItemStack[] applyCraft(ItemStack[] contents, int[] used, List<ItemStack> outputs) {
+        ItemStack[] next = new ItemStack[contents.length];
         for (int i = 0; i < contents.length; i++) {
-            ItemStack item = contents[i];
-            int remaining = item == null ? 0 : item.getAmount() - used[i];
-            if (remaining <= 0) required -= output.getMaxStackSize();
-            else if (item.isSimilar(output)) required -= Math.max(0, item.getMaxStackSize() - remaining);
-            if (required <= 0) return true;
+            if (contents[i] == null || contents[i].getType().isAir()) continue;
+            int remaining = contents[i].getAmount() - used[i];
+            if (remaining > 0) { next[i] = contents[i].clone(); next[i].setAmount(remaining); }
         }
-        return false;
+        for (ItemStack output : outputs) {
+            int remaining = output.getAmount();
+            for (ItemStack item : next) {
+                if (item == null || !item.isSimilar(output)) continue;
+                int moved = Math.min(remaining, Math.max(0, item.getMaxStackSize() - item.getAmount()));
+                item.setAmount(item.getAmount() + moved); remaining -= moved;
+                if (remaining == 0) break;
+            }
+            for (int i = 0; i < next.length && remaining > 0; i++) {
+                if (next[i] != null) continue;
+                int moved = Math.min(remaining, output.getMaxStackSize());
+                next[i] = output.clone(); next[i].setAmount(moved); remaining -= moved;
+            }
+            if (remaining > 0) return null;
+        }
+        return next;
     }
 
     private static final class Plan {

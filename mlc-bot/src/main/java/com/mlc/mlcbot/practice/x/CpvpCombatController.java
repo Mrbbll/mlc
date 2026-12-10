@@ -72,13 +72,17 @@ public final class CpvpCombatController {
    private final CpvpCombatLoop dN;
 
    public CpvpCombatController(PracticeBotPlugin var1) {
+      this(var1, false);
+   }
+
+   public CpvpCombatController(PracticeBotPlugin var1, boolean finiteSupplies) {
       this.cZ = var1;
       this.dt = new CpvpFeaturePolicy();
       this.du = new BlockHazardClassifier();
       this.dv = new CombatGeometry();
       this.dw = new ExplosionDamageEvaluator(this.dv);
       this.dx = new PearlTrajectoryPredictor(this);
-      this.dy = new CpvpInventoryController(var1);
+      this.dy = new CpvpInventoryController(var1, finiteSupplies);
       this.dz = new CrystalTargetTracker(this);
       this.dA = new SwordMaceController(this);
       this.dB = new AerialMaceController(this);

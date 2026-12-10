@@ -300,7 +300,8 @@ public final class PearlCombatController {
                            if (!this.a(var2, Material.ENDER_PEARL)) {
                               return false;
                            } else {
-                              EnderPearl var32 = (EnderPearl)var2.launchProjectile(EnderPearl.class, var30);
+                              EnderPearl var32 = com.mlc.mlcbot.combat.CombatRuntime.launchPearl(var2, var30);
+                              if (var32 == null) return false;
                               var2.swingMainHand();
                               this.a(var5, var4, var6, var32);
                               var5.lu = true;

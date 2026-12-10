@@ -16,5 +16,9 @@ public interface AiMemoryRepository extends AutoCloseable {
     List<Social> social(String bot) throws SQLException;
     List<Landmark> landmarks(String bot) throws SQLException;
     void rememberSpawn(String bot, Landmark point) throws SQLException;
+    /** Copies one explicitly selected legacy name into an unused stable identity. */
+    boolean migrateLegacy(String legacyName, String bot) throws SQLException;
+    boolean forgetSocial(String bot, UUID player) throws SQLException;
+    int pruneInteractionEvents(long beforeMillis) throws SQLException;
     @Override void close() throws SQLException;
 }

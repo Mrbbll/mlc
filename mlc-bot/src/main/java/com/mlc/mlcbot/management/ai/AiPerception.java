@@ -23,9 +23,11 @@ import org.bukkit.util.Vector;
 /** Main-thread snapshot. Only immutable primitives and strings leave the server thread. */
 final class AiPerception {
     record Seen(String id, String name, String kind, double distance, String direction, String held, boolean hostile) { }
-    record BlockSeen(String material, int x, int y, int z, double distance, String direction) { }
+    record BlockSeen(String material, int x, int y, int z, double distance, String direction, boolean visible) { }
     record Snapshot(String name, double health, double maxHealth, int hunger, String heldItem, List<String> inventory,
-                    String biome, String time, boolean storm, String task, List<Seen> entities, List<BlockSeen> blocks) { }
+                    String biome, String time, boolean storm, String task, List<Seen> entities, List<BlockSeen> blocks,
+                    String world, int x, int height, int z, int emptySlots, List<String> equipment, List<String> tools,
+                    int air, boolean onFire, boolean dropAhead) { }
 
     static Snapshot capture(Player bot, String task, double configuredRadius) {
         return capture(bot, task, configuredRadius, true);
@@ -62,12 +64,38 @@ final class AiPerception {
             RayTraceResult hit = eye.getWorld().rayTraceBlocks(eye, ray.getDirection(), loadedDistance, FluidCollisionMode.NEVER, true);
             if (hit == null || hit.getHitBlock() == null) continue;
             Block block = hit.getHitBlock(); Material type = block.getType();
-            if (!(type.name().endsWith("_LOG") || type == Material.STONE || type == Material.CRAFTING_TABLE
-                    || type.name().endsWith("_ORE") || type.name().endsWith("_BED"))) continue;
+            if (!notable(type)) continue;
             BlockSeen item = new BlockSeen(type.name(), block.getX(), block.getY(), block.getZ(),
                     Math.round(eye.distance(block.getLocation().add(.5, .5, .5)) * 10.0) / 10.0,
-                    direction(eye, hit.getHitPosition().clone().subtract(eye.toVector())));
+                    direction(eye, hit.getHitPosition().clone().subtract(eye.toVector())), true);
             if (blocks.stream().noneMatch(b -> b.x() == item.x() && b.y() == item.y() && b.z() == item.z())) blocks.add(item);
+        }
+        // A small omnidirectional scan complements the distant view rays without loading chunks.
+        if (includeBlocks) {
+            Location origin = bot.getLocation();
+            List<Block> nearby = new ArrayList<>();
+            int cx = origin.getBlockX(), cy = origin.getBlockY(), cz = origin.getBlockZ();
+            for (int dx = -4; dx <= 4; dx++) for (int dy = -4; dy <= 4; dy++) for (int dz = -4; dz <= 4; dz++) {
+                if (dx * dx + dy * dy + dz * dz > 16) continue;
+                int x = cx + dx, y = cy + dy, z = cz + dz;
+                if (y < origin.getWorld().getMinHeight() || y >= origin.getWorld().getMaxHeight()
+                        || !origin.getWorld().isChunkLoaded(x >> 4, z >> 4)) continue;
+                Block block = origin.getWorld().getBlockAt(x, y, z);
+                if (notable(block.getType())) nearby.add(block);
+            }
+            nearby.sort(Comparator.<Block>comparingInt(block -> block.getType() == Material.STONE ? 2
+                            : block.getType().name().endsWith("_LOG") ? 1 : 0)
+                    .thenComparingDouble(block -> block.getLocation().add(.5, .5, .5).distanceSquared(eye)));
+            int added = 0;
+            for (Block block : nearby) {
+                if (added >= 32) break;
+                if (blocks.stream().anyMatch(b -> b.x() == block.getX() && b.y() == block.getY() && b.z() == block.getZ())) continue;
+                Location center = block.getLocation().add(.5, .5, .5);
+                Vector delta = center.toVector().subtract(eye.toVector());
+                blocks.add(new BlockSeen(block.getType().name(), block.getX(), block.getY(), block.getZ(),
+                        Math.round(delta.length() * 10.0) / 10.0, direction(eye, delta), visibleBlock(eye, block)));
+                added++;
+            }
         }
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (var item : bot.getInventory().getStorageContents()) {
@@ -75,13 +103,49 @@ final class AiPerception {
             String name = item.getType().name();
             if (counts.containsKey(name) || counts.size() < 20) counts.merge(name, item.getAmount(), Integer::sum);
         }
+        int emptySlots = 0;
+        List<String> tools = new ArrayList<>();
+        for (ItemStack item : bot.getInventory().getStorageContents()) {
+            if (item == null || item.getType().isAir()) { emptySlots++; continue; }
+            String type = item.getType().name();
+            if ((type.endsWith("_PICKAXE") || type.endsWith("_AXE") || type.endsWith("_SHOVEL") || type.endsWith("_SWORD")) && tools.size() < 12)
+                tools.add(heldDescription(item));
+        }
+        List<String> equipment = new ArrayList<>();
+        for (ItemStack item : bot.getInventory().getArmorContents()) {
+            equipment.add(item == null || item.getType().isAir() ? "EMPTY" : heldDescription(item));
+        }
         List<String> inventory = counts.entrySet().stream().map(entry -> entry.getKey() + ": " + entry.getValue()).toList();
         long time = bot.getWorld().getTime();
         String timeOfDay = time < 1000 || time >= 23000 ? "SUNRISE" : time < 11000 ? "DAY" : time < 13000 ? "SUNSET" : "NIGHT";
         var maxHealth = bot.getAttribute(Attribute.MAX_HEALTH);
         return new Snapshot(bot.getName(), bot.getHealth(), maxHealth == null ? 20 : maxHealth.getValue(), bot.getFoodLevel(), heldDescription(bot.getInventory().getItemInMainHand()),
                 List.copyOf(inventory), bot.getLocation().getBlock().getBiome().toString(),
-                timeOfDay, bot.getWorld().hasStorm(), task, List.copyOf(seen), List.copyOf(blocks));
+                timeOfDay, bot.getWorld().hasStorm(), task, List.copyOf(seen), List.copyOf(blocks),
+                bot.getWorld().getName(), bot.getLocation().getBlockX(), bot.getLocation().getBlockY(),
+                bot.getLocation().getBlockZ(), emptySlots, List.copyOf(equipment),
+                List.copyOf(tools), bot.getRemainingAir(), bot.getFireTicks() > 0, dropAhead(bot));
+    }
+    private static boolean dropAhead(Player bot) {
+        Location origin = bot.getLocation();
+        Vector forward = origin.getDirection().setY(0);
+        if (forward.lengthSquared() < 0.01) return false;
+        Location ahead = origin.clone().add(forward.normalize().multiply(1.5));
+        int x = ahead.getBlockX(), z = ahead.getBlockZ();
+        if (!ahead.getWorld().isChunkLoaded(x >> 4, z >> 4)) return false;
+        for (int y = ahead.getBlockY() - 1; y >= ahead.getBlockY() - 4; y--) {
+            if (y < ahead.getWorld().getMinHeight()) return true;
+            Material material = ahead.getWorld().getBlockAt(x, y, z).getType();
+            if (material.isSolid() || material == Material.WATER) return false;
+        }
+        return true;
+    }
+    private static boolean notable(Material type) {
+        String name = type.name();
+        return name.endsWith("_LOG") || name.endsWith("_ORE") || name.endsWith("_BED")
+                || type == Material.STONE || type == Material.CRAFTING_TABLE || type == Material.CHEST
+                || type == Material.TRAPPED_CHEST || type == Material.LAVA || type == Material.FIRE
+                || type == Material.SOUL_FIRE;
     }
     private static String heldDescription(ItemStack item) {
         int max = item.getType().getMaxDurability();

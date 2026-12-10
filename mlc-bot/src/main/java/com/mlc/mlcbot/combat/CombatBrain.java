@@ -31,24 +31,30 @@ public final class CombatBrain {
     private BotSession session;
 
     public void initialize(PracticeBotPlugin plugin, BotSession session) {
+        initialize(plugin, session, false);
+    }
+
+    /** Finite mode uses the existing survival inventory and never creates a practice kit. */
+    public void initialize(PracticeBotPlugin plugin, BotSession session, boolean finiteSupplies) {
         this.session = session;
+        session.finiteSupplies = finiteSupplies;
         runtime = new CombatRuntime(session);
         npc = new NPC(session);
         trait.attach(npc);
         trait.setOwner(session.owner);
         trait.setGuiEnabled(false);
-        trait.setTotemCount(session.type.isCpvp() ? DefaultKits.CPVP_TOTEMS
+        trait.setTotemCount(session.type.isCpvp() && !finiteSupplies ? DefaultKits.CPVP_TOTEMS
                 : TotemInventory.count(session.handle.getBukkitEntity().getInventory()));
         trait.setBotType(session.type.isCpvp() ? PracticeBotMode.CPVP : session.type == BotType.DUMMY ? PracticeBotMode.DUMMY : PracticeBotMode.NORMAL);
         trait.onSpawn();
-        cpvp = new CpvpCombatController(plugin);
+        cpvp = new CpvpCombatController(plugin, finiteSupplies);
         shield = new ShieldController(plugin);
         melee = new MeleeCombatController(plugin, shield);
         movement = new MeleeMovementController(plugin);
         if (session.type.isCpvp()) {
             trait.setCpvpSettings(PracticeProfiles.cpvp(session.type, session.strength, plugin.getConfigManager().e()));
             trait.setCpvpEnabled(true);
-            cpvp.c(session.handle.getBukkitEntity(), trait);
+            if (!finiteSupplies) cpvp.c(session.handle.getBukkitEntity(), trait);
         } else if (session.type == BotType.NORMAL) {
             PracticeProfiles.applyMelee(trait, session.strength);
         }

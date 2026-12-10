@@ -10,6 +10,8 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
@@ -31,6 +33,7 @@ public final class GoldenAppleController {
    }
 
    public void ah(Player var1) {
+      if (this.gS.cr().finiteSupplies()) return;
       var1.setFoodLevel(20);
       var1.setSaturation(20.0F);
       var1.setExhaustion(0.0F);
@@ -121,7 +124,25 @@ public final class GoldenAppleController {
    }
 
    public void g(Player var1, CpvpCombatState var2) {
-      this.gS.cr().d(var1, Material.GOLDEN_APPLE);
+      if (this.gS.cr().finiteSupplies()) {
+         int slot = var1.getInventory().getHeldItemSlot();
+         ItemStack item = var1.getInventory().getItem(slot);
+         if (item == null || item.getType() != Material.GOLDEN_APPLE || item.getAmount() < 1) {
+            var2.lk = false;
+            return;
+         }
+         ItemStack before = item.clone();
+         PlayerItemConsumeEvent event = new PlayerItemConsumeEvent(var1, before.clone(), EquipmentSlot.HAND);
+         Bukkit.getPluginManager().callEvent(event);
+         if (event.isCancelled() || !before.equals(event.getItem()) || var1.getInventory().getHeldItemSlot() != slot
+                 || !before.equals(var1.getInventory().getItem(slot))) {
+            var2.lk = false;
+            return;
+         }
+         this.gS.cr().c(var1, Material.GOLDEN_APPLE);
+      } else {
+         this.gS.cr().d(var1, Material.GOLDEN_APPLE);
+      }
       var1.getWorld().playSound(var1.getLocation(), Sound.ENTITY_PLAYER_BURP, 0.8F, 1.0F);
       var1.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 100, 1, false, true));
       var1.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 2400, 0, false, true));

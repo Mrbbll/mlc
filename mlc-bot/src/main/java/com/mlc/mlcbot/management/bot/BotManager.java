@@ -98,6 +98,28 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
         return bot == null || bot.kind() != Kind.AI ? null : bot.handle();
     }
 
+    @Override public boolean mayControlAi(UUID id, Player requester) {
+        ManagedBot bot = entities.get(id);
+        return bot != null && bot.kind() == Kind.AI && requester != null
+                && (requester.hasPermission("mlc.op") || requester.getUniqueId().equals(bot.owner()));
+    }
+
+    @Override public boolean startCombat(UUID id, UUID targetId) {
+        requireOpen();
+        ManagedBot bot = entities.get(id);
+        return bot != null && bot.kind() == Kind.AI
+                && pvp.startAiCombat(bot.owner(), bot.handle(), Bukkit.getPlayer(targetId));
+    }
+
+    @Override public boolean tickCombat(UUID id, long tick) {
+        requireOpen();
+        return pvp.tickAiCombat(id, tick);
+    }
+
+    @Override public void stopCombat(UUID id) {
+        pvp.stopAiCombat(id);
+    }
+
     public static String uniqueName(String stem, String ending, Predicate<String> taken) {
         for (int number = 1; ; number++) {
             String suffix = number == 1 && ending.isEmpty() ? "" : ending + "_" + number;
@@ -270,6 +292,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
 
     private void destroy(ManagedBot bot) {
         try {
+            if (bot.kind() == Kind.AI) pvp.stopAiCombat(bot.handle().getUUID());
             if (bot.combat() != null) pvp.closeSession(bot.combat());
         } finally {
             try {
@@ -387,7 +410,9 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
-        if (entities.containsKey(event.getPlayer().getUniqueId())) {
+        ManagedBot bot = entities.get(event.getPlayer().getUniqueId());
+        // Practice kits must not generate loot; survival AI gathers real drops.
+        if (bot != null && bot.kind() == Kind.PVP) {
             event.setDropItems(false);
             event.setExpToDrop(0);
         }

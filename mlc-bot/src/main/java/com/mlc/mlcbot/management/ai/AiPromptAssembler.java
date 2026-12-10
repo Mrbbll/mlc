@@ -9,13 +9,25 @@ import java.util.Locale;
 final class AiPromptAssembler {
     private AiPromptAssembler() { }
 
-    static String snapshot(AiPerception.Snapshot snapshot) {
+    static String snapshot(AiPerception.Snapshot snapshot, boolean includeCoordinates) {
         JsonObject root = new JsonObject();
         JsonObject self = new JsonObject();
         self.addProperty("name", snapshot.name());
         self.addProperty("hp", String.format(Locale.ROOT, "%.1f/%.1f", snapshot.health(), snapshot.maxHealth()));
         self.addProperty("hunger", snapshot.hunger() + "/20");
         self.addProperty("held_item", snapshot.heldItem());
+        self.addProperty("world", snapshot.world());
+        self.addProperty("height_y", snapshot.height());
+        if (includeCoordinates) {
+            self.addProperty("x", snapshot.x());
+            self.addProperty("z", snapshot.z());
+        }
+        self.addProperty("empty_inventory_slots", snapshot.emptySlots());
+        self.addProperty("remaining_air", snapshot.air());
+        self.addProperty("on_fire", snapshot.onFire());
+        self.addProperty("drop_ahead", snapshot.dropAhead());
+        self.add("armor", new Gson().toJsonTree(snapshot.equipment()));
+        self.add("tools", new Gson().toJsonTree(snapshot.tools()));
         self.add("inventory_summary", new Gson().toJsonTree(snapshot.inventory()));
         self.addProperty("biome", snapshot.biome());
         self.addProperty("time_of_day", snapshot.time());
@@ -41,6 +53,7 @@ final class AiPromptAssembler {
         for (AiPerception.BlockSeen block : snapshot.blocks()) {
             JsonObject entry = new JsonObject();
             entry.addProperty("type", block.material());
+            entry.addProperty("visible", block.visible());
             entry.addProperty("distance_m", block.distance());
             entry.addProperty("direction", block.direction());
             blocks.add(entry);

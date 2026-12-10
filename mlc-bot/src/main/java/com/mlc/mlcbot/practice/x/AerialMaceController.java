@@ -270,7 +270,8 @@ public final class AerialMaceController {
                      var12[1] = var2.getLocation().getPitch();
                   }
 
-                  EnderPearl var13 = (EnderPearl)var2.launchProjectile(EnderPearl.class, var7);
+                  EnderPearl var13 = com.mlc.mlcbot.combat.CombatRuntime.launchPearl(var2, var7);
+                  if (var13 == null) { this.d(var5); return false; }
                   var2.swingMainHand();
                   this.a(var5, var4, var8, var13);
                   com.mlc.mlcbot.combat.CombatRuntime.runTaskLater(this.iZ.ca().plugin(), () -> {

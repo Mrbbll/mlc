@@ -17,15 +17,26 @@ public final class AiMemory implements AiMemoryRepository {
             try (Statement s = connection.createStatement()) {
                 s.execute("PRAGMA busy_timeout=3000");
                 s.execute("CREATE TABLE IF NOT EXISTS social (bot TEXT NOT NULL, player TEXT NOT NULL, name TEXT NOT NULL, affinity INTEGER NOT NULL DEFAULT 0, interactions INTEGER NOT NULL DEFAULT 0, impression TEXT NOT NULL DEFAULT '', PRIMARY KEY(bot,player))");
+                s.execute("CREATE TABLE IF NOT EXISTS interaction_events (bot TEXT NOT NULL, player TEXT NOT NULL, recorded_at INTEGER NOT NULL, content TEXT NOT NULL)");
+                s.execute("CREATE INDEX IF NOT EXISTS interaction_events_owner ON interaction_events(bot,player,recorded_at)");
                 s.execute("CREATE TABLE IF NOT EXISTS landmarks (bot TEXT NOT NULL, label TEXT NOT NULL, world TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, PRIMARY KEY(bot,label))");
+                s.execute("CREATE TABLE IF NOT EXISTS memory_migrations (legacy TEXT PRIMARY KEY, bot TEXT NOT NULL UNIQUE)");
             }
         }
         return connection;
     }
     public void interaction(String bot, UUID player, String name, String impression) throws SQLException {
         String summary = summarize(impression);
-        try (PreparedStatement s = db().prepareStatement("INSERT INTO social(bot,player,name,interactions,impression) VALUES(?,?,?,1,?) ON CONFLICT(bot,player) DO UPDATE SET name=excluded.name, interactions=interactions+1, impression=substr(CASE WHEN impression='' THEN excluded.impression ELSE impression || '；' || excluded.impression END,-100)")) {
-            s.setString(1,bot); s.setString(2,player.toString()); s.setString(3,name); s.setString(4,summary); s.executeUpdate();
+        try (PreparedStatement s = db().prepareStatement("INSERT INTO social(bot,player,name,interactions) VALUES(?,?,?,1) ON CONFLICT(bot,player) DO UPDATE SET name=excluded.name, interactions=interactions+1")) {
+            s.setString(1,bot); s.setString(2,player.toString()); s.setString(3,name); s.executeUpdate();
+        }
+        if (!summary.isEmpty()) {
+            try (PreparedStatement s = db().prepareStatement("INSERT INTO interaction_events(bot,player,recorded_at,content) VALUES(?,?,?,?)")) {
+                s.setString(1, bot); s.setString(2, player.toString()); s.setLong(3, System.currentTimeMillis()); s.setString(4, summary); s.executeUpdate();
+            }
+            try (PreparedStatement s = db().prepareStatement("DELETE FROM interaction_events WHERE rowid IN (SELECT rowid FROM interaction_events WHERE bot=? AND player=? ORDER BY recorded_at DESC, rowid DESC LIMIT -1 OFFSET 20)")) {
+                s.setString(1, bot); s.setString(2, player.toString()); s.executeUpdate();
+            }
         }
     }
     public void adjustAffinity(String bot, UUID player, String name, int delta, String impression) throws SQLException {
@@ -76,6 +87,66 @@ public final class AiMemory implements AiMemoryRepository {
     public void rememberSpawn(String bot, Landmark point) throws SQLException {
         try (PreparedStatement s=db().prepareStatement("INSERT OR IGNORE INTO landmarks(bot,label,world,x,y,z) VALUES(?,?,?,?,?,?)")) {
             s.setString(1,bot); s.setString(2,point.label()); s.setString(3,point.world()); s.setInt(4,point.x()); s.setInt(5,point.y()); s.setInt(6,point.z()); s.executeUpdate();
+        }
+    }
+    @Override public boolean migrateLegacy(String legacyName, String bot) throws SQLException {
+        if (!legacyName.matches("[A-Za-z0-9_]{1,16}") || !bot.startsWith("ai:")) throw new IllegalArgumentException("Invalid memory identity");
+        Connection connection = db();
+        connection.setAutoCommit(false);
+        try {
+            try (PreparedStatement existing = connection.prepareStatement(
+                    "SELECT (SELECT count(*) FROM social WHERE bot=?)+(SELECT count(*) FROM landmarks WHERE bot=?),"
+                    + "(SELECT count(*) FROM social WHERE bot=?)+(SELECT count(*) FROM landmarks WHERE bot=? AND label<>'出生点')")) {
+                existing.setString(1, legacyName); existing.setString(2, legacyName);
+                existing.setString(3, bot); existing.setString(4, bot);
+                try (ResultSet rows = existing.executeQuery()) {
+                    if (!rows.next() || rows.getInt(1) == 0 || rows.getInt(2) != 0) { connection.rollback(); return false; }
+                }
+            }
+            try (PreparedStatement claim = connection.prepareStatement("INSERT INTO memory_migrations(legacy,bot) VALUES(?,?)")) {
+                claim.setString(1, legacyName); claim.setString(2, bot); claim.executeUpdate();
+            }
+            try (PreparedStatement social = connection.prepareStatement(
+                    "INSERT INTO social(bot,player,name,affinity,interactions,impression) SELECT ?,player,name,affinity,interactions,impression FROM social WHERE bot=?")) {
+                social.setString(1, bot); social.setString(2, legacyName); social.executeUpdate();
+            }
+            try (PreparedStatement landmarks = connection.prepareStatement(
+                    "INSERT OR IGNORE INTO landmarks(bot,label,world,x,y,z) SELECT ?,label,world,x,y,z FROM landmarks WHERE bot=?")) {
+                landmarks.setString(1, bot); landmarks.setString(2, legacyName); landmarks.executeUpdate();
+            }
+            connection.commit();
+            return true;
+        } catch (SQLException | RuntimeException failure) {
+            connection.rollback();
+            throw failure;
+        } finally {
+            connection.setAutoCommit(true);
+        }
+    }
+    @Override public boolean forgetSocial(String bot, UUID player) throws SQLException {
+        Connection connection = db();
+        connection.setAutoCommit(false);
+        try {
+            int removed;
+            try (PreparedStatement social = connection.prepareStatement("DELETE FROM social WHERE bot=? AND player=?")) {
+                social.setString(1, bot); social.setString(2, player.toString()); removed = social.executeUpdate();
+            }
+            try (PreparedStatement events = connection.prepareStatement("DELETE FROM interaction_events WHERE bot=? AND player=?")) {
+                events.setString(1, bot); events.setString(2, player.toString()); removed += events.executeUpdate();
+            }
+            connection.commit();
+            return removed > 0;
+        } catch (SQLException | RuntimeException failure) {
+            connection.rollback();
+            throw failure;
+        } finally {
+            connection.setAutoCommit(true);
+        }
+    }
+    @Override public int pruneInteractionEvents(long beforeMillis) throws SQLException {
+        try (PreparedStatement events = db().prepareStatement("DELETE FROM interaction_events WHERE recorded_at < ?")) {
+            events.setLong(1, beforeMillis);
+            return events.executeUpdate();
         }
     }
     @Override public void close() throws SQLException { if (connection != null) connection.close(); }
