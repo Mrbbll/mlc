@@ -1,5 +1,7 @@
 package com.mlc.mlcbot;
 
+import com.mlc.mlcbot.management.pvp.BotTargets;
+
 import java.util.List;
 import java.util.UUID;
 import org.bukkit.GameMode;

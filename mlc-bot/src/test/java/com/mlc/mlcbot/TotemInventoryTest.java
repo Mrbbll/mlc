@@ -1,5 +1,8 @@
 package com.mlc.mlcbot;
 
+import com.mlc.mlcbot.management.pvp.TotemInventory;
+import com.mlc.mlcbot.management.pvp.TotemSupply;
+
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.bukkit.Material;

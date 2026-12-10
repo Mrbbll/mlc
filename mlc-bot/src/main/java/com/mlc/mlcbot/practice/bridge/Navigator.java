@@ -1,5 +1,5 @@
 package com.mlc.mlcbot.practice.bridge;
-import com.mlc.mlcbot.BotSession;
+import com.mlc.mlcbot.management.pvp.BotSession;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.util.Vector;

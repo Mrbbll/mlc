@@ -11,7 +11,7 @@ public final class NpcInteractEvent extends PlayerEvent {
     private final String npcName;
     private final Location location;
 
-    NpcInteractEvent(Player player, String npcName, Location location) {
+    public NpcInteractEvent(Player player, String npcName, Location location) {
         super(player);
         this.npcName = npcName;
         this.location = location.clone();

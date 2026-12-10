@@ -1,7 +1,7 @@
 package com.mlc.mlcbot.combat;
 
-import com.mlc.mlcbot.BotSession;
-import com.mlc.mlcbot.BotTargets;
+import com.mlc.mlcbot.management.pvp.BotSession;
+import com.mlc.mlcbot.management.pvp.BotTargets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;

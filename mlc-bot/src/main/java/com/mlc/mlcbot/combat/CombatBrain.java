@@ -1,11 +1,11 @@
 package com.mlc.mlcbot.combat;
 
-import com.mlc.mlcbot.BotSession;
+import com.mlc.mlcbot.management.pvp.BotSession;
 import com.mlc.mlcbot.BotType;
-import com.mlc.mlcbot.BotTargets;
-import com.mlc.mlcbot.DefaultKits;
-import com.mlc.mlcbot.TotemInventory;
-import com.mlc.mlcbot.TotemSupply;
+import com.mlc.mlcbot.management.pvp.BotTargets;
+import com.mlc.mlcbot.management.pvp.DefaultKits;
+import com.mlc.mlcbot.management.pvp.TotemInventory;
+import com.mlc.mlcbot.management.pvp.TotemSupply;
 import com.mlc.mlcbot.practice.BotTrait;
 import com.mlc.mlcbot.practice.PracticeBotPlugin;
 import com.mlc.mlcbot.practice.bridge.NPC;

@@ -1,5 +1,19 @@
 package com.mlc.mlcbot;
 
+import com.mlc.mlcbot.management.bot.BotManager;
+import com.mlc.mlcbot.management.pvp.WildCampSpawner;
+
+import com.mlc.mlcbot.management.command.BotCommand;
+import com.mlc.mlcbot.management.command.BotMenu;
+
+import com.mlc.mlcbot.management.npc.PersistentNpcs;
+
+import com.mlc.mlcbot.management.ai.AiPlayers;
+
+import com.mlc.mlcbot.data.AiMemory;
+import com.mlc.mlcbot.data.NpcStore;
+import com.mlc.mlcbot.data.PdcCampSpawnRepository;
+import com.mlc.mlcbot.data.YamlAiConfigRepository;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -19,7 +33,7 @@ public final class MlcBot {
     public static void init(JavaPlugin plugin) {
         initWithCommands(plugin);
         if (manager == null || campSpawner != null) return;
-        campSpawner = new WildCampSpawner(plugin, manager);
+        campSpawner = new WildCampSpawner(plugin, manager.wildBots(), new PdcCampSpawnRepository(plugin));
         plugin.getServer().getPluginManager().registerEvents(campSpawner, plugin);
         plugin.getLogger().info("mlc-bot loaded (embedded NPC, fixed kits)");
     }
@@ -28,8 +42,8 @@ public final class MlcBot {
     public static void initWithCommands(JavaPlugin plugin) {
         initLibrary(plugin);
         if (manager == null || command != null) return;
-        aiPlayers = new AiPlayers(plugin, manager);
-        npcs = new PersistentNpcs(plugin, manager);
+        aiPlayers = new AiPlayers(plugin, manager, new AiMemory(plugin.getDataFolder().toPath()), new YamlAiConfigRepository(plugin));
+        npcs = new PersistentNpcs(plugin, manager::findPracticeSpawn, new NpcStore(plugin.getDataFolder().toPath().resolve("npc")));
         BotCommand registered = new BotCommand(plugin, manager, npcs, aiPlayers);
         command = registered;
         plugin.getServer().getPluginManager().registerEvents(registered, plugin);

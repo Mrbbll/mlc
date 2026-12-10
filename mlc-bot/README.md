@@ -2,6 +2,21 @@
 
 Paper **26.3 / Java 25** 的内部功能模块，随 mlc-core 的 Shadow JAR 打包。服务器无需另装 Citizens 或 PracticeBot。
 
+## 内部职责
+
+`MlcBot` 负责装配与生命周期；`service()` 和 `aiPlayers()` 是供其他模块使用的入口。内部按数据和功能管理划分：
+
+| 板块 | 职责 | 主要代码 |
+| --- | --- | --- |
+| 数据 | NPC 定义及 YAML 存储、AI 配置与 SQLite 记忆、营地生成标记 | `data/NpcData`、`NpcRepository`、`AiMemoryRepository`、`AiConfigRepository`、`CampSpawnRepository` 及其实现 |
+| 命令和路由管理 | 命令解析、权限、补全、菜单和玩家临时路线 | `management/command/` |
+| PvP 管理 | 战斗初始化、战斗事件、图腾供应、寻敌与野外营地生成 | `management/pvp/`；战斗策略在 `combat/`、`practice/` |
+| NPC 管理 | 持久 NPC 生命周期、外观、交互及客户端显示 | `management/npc/` |
+| 假人管理 | 共享实体生命周期、生成与清理、玩家操作 | `management/bot/`；原生实体在 `nms/`，导航在 `navigation/` |
+| AI 管理 | 对话、感知、行动、合成和异步记忆调用 | `management/ai/`；对外接口在 `aiplayer/api/` |
+
+数据接口由入口注入 NPC、AI 和营地管理器，命令通过各功能的操作接口调用管理器。假人管理器集中负责实体所有权和清理，PvP 管理器处理战斗策略与事件，AI 通过 `AiBotEntities` 使用需要的实体操作。NPC 与 AI 的存档格式和文件位置不变。
+
 ## 使用
 
 默认仅 OP 拥有 `mlc.bot` 权限，也可通过权限插件授予玩家。

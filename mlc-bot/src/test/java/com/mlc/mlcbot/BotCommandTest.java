@@ -1,5 +1,12 @@
 package com.mlc.mlcbot;
 
+import com.mlc.mlcbot.management.bot.BotManager;
+
+import com.mlc.mlcbot.management.command.BotCommand;
+import com.mlc.mlcbot.management.bot.BotControl;
+
+import com.mlc.mlcbot.management.npc.PersistentNpcs;
+
 import com.mlc.mlcbot.navigation.BotNavigator;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.util.List;
@@ -28,7 +35,7 @@ class BotCommandTest {
     @Test
     void dispatchesIdlePvpAndRemoveThroughTheOwnedBotSlot() {
         Player player = player();
-        when(manager.spawnIdle(player)).thenReturn(new BotManager.SpawnedIdle(1, "Alex_bot_2"));
+        when(manager.spawnIdle(player)).thenReturn(new BotControl.SpawnedIdle(1, "Alex_bot_2"));
         execute(player, "spawn");
         execute(player, "spawn", "pvp", "normal", "easy");
         execute(player, "spawn", "npc", "Robin");

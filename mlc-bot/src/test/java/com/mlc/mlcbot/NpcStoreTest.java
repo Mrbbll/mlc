@@ -1,9 +1,14 @@
 package com.mlc.mlcbot;
 
-import com.mlc.mlcbot.NpcStore.Motion;
-import com.mlc.mlcbot.NpcStore.Npc;
-import com.mlc.mlcbot.NpcStore.Point;
-import com.mlc.mlcbot.nms.BotSkin;
+import com.mlc.mlcbot.management.bot.BotManager;
+
+import com.mlc.mlcbot.data.NpcStore;
+import com.mlc.mlcbot.data.NpcData;
+
+import com.mlc.mlcbot.data.NpcData.Motion;
+import com.mlc.mlcbot.data.NpcData.Npc;
+import com.mlc.mlcbot.data.NpcData.Point;
+import com.mlc.mlcbot.data.NpcData.Skin;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -23,7 +28,7 @@ class NpcStoreTest {
         Point first = new Point(world, -3, 70, -6, 0, 0);
         Point second = new Point(world, -3, 71, -8, 0, 0);
         Npc npc = new Npc("Robin", UUID.randomUUID(), spawn, List.of(first, second),
-                new BotSkin("signed-texture", "signature"), Motion.LOOP, true);
+                new Skin("signed-texture", "signature"), Motion.LOOP, true);
         NpcStore store = new NpcStore(files);
         store.save(npc);
         assertTrue(Files.isRegularFile(files.resolve("npc-robin.yml")));
@@ -41,14 +46,14 @@ class NpcStoreTest {
                 name -> name.equals("Alex_bot_1") || name.equals("Alex_bot_2")));
         assertEquals("abcdefghij_bot_2", BotManager.uniqueName("abcdefghijklmnop", "_bot",
                 name -> name.equals("abcdefghij_bot_1")));
-        assertThrows(IllegalArgumentException.class, () -> NpcStore.key("../npc"));
+        assertThrows(IllegalArgumentException.class, () -> NpcData.key("../npc"));
     }
 
     @Test void deletingOneNpcRemovesOnlyItsFileAndPreventsItsRestoration() throws Exception {
         UUID owner = UUID.randomUUID();
         Point spawn = new Point(UUID.randomUUID(), 3, 70, -5, 0, 0);
-        Npc robin = new Npc("Robin", owner, spawn, List.of(), BotSkin.DEFAULT, Motion.STOPPED, true);
-        Npc linus = new Npc("Linus", owner, spawn, List.of(), BotSkin.DEFAULT, Motion.STOPPED, false);
+        Npc robin = new Npc("Robin", owner, spawn, List.of(), Skin.DEFAULT, Motion.STOPPED, true);
+        Npc linus = new Npc("Linus", owner, spawn, List.of(), Skin.DEFAULT, Motion.STOPPED, false);
         NpcStore store = new NpcStore(files);
         store.save(robin);
         store.save(linus);
