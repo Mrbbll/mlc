@@ -1,0 +1,19 @@
+module:
+  enabled: true
+  max-concurrent-ai-players: 5
+llm:
+  endpoint: "https://api.example.com/v1/chat/completions"
+  model: "gpt-4o-mini"
+  api-key-env: "MLC_AI_API_KEY"
+  timeout-ms: 8000
+  rate-limit-per-minute: 10
+persona:
+  style: "性格随和的生存玩家，说话简短口语化。"
+  typing-speed-ms-per-char: 110
+  base-think-delay-ms: 1000
+
+event-engine:
+  perception-radius: 24.0
+  chat-debounce-ms: 1200
+  combat-coalesce-ms: 2000
+  idle-heartbeat-range-sec: [45, 90]

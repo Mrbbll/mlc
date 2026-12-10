@@ -8,6 +8,7 @@ val mockitoAgent = configurations.create("mockitoAgent") {
 
 // Server internals are compile-time only; no Citizens/PracticeBot plugin is required.
 dependencies {
+    implementation("com.google.code.gson:gson:2.11.0")
     paperweight.paperDevBundle("26.3.build.+")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testImplementation("org.mockito:mockito-core:5.24.0")

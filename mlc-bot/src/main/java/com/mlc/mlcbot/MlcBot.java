@@ -13,6 +13,7 @@ public final class MlcBot {
     private static BotCommand command;
     private static PersistentNpcs npcs;
     private static BotMenu menu;
+    private static AiPlayers aiPlayers;
     private MlcBot() { }
 
     public static void init(JavaPlugin plugin) {
@@ -27,8 +28,9 @@ public final class MlcBot {
     public static void initWithCommands(JavaPlugin plugin) {
         initLibrary(plugin);
         if (manager == null || command != null) return;
+        aiPlayers = new AiPlayers(plugin, manager);
         npcs = new PersistentNpcs(plugin, manager);
-        BotCommand registered = new BotCommand(plugin, manager, npcs);
+        BotCommand registered = new BotCommand(plugin, manager, npcs, aiPlayers);
         command = registered;
         plugin.getServer().getPluginManager().registerEvents(registered, plugin);
         plugin.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
@@ -53,12 +55,18 @@ public final class MlcBot {
         return Optional.ofNullable(manager);
     }
 
+    /** Available when the AI-player subsystem is running. Entity methods require the main thread. */
+    public static Optional<com.mlc.mlcbot.aiplayer.api.AiPlayerModule> aiPlayers() {
+        return Optional.ofNullable(aiPlayers);
+    }
+
     public static void openMenu(Player player, Consumer<Player> back) {
         if (menu == null) player.sendMessage("假人服务暂不可用。");
         else menu.open(player, false, 0, back);
     }
 
     public static void shutdown() {
+        if (aiPlayers != null) { aiPlayers.close(); aiPlayers = null; }
         if (menu != null) { HandlerList.unregisterAll(menu); menu.close(); menu = null; }
         if (npcs != null) {
             npcs.close();

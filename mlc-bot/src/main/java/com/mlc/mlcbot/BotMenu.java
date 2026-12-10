@@ -117,12 +117,13 @@ final class BotMenu implements Listener {
     private static ItemStack botIcon(BotManager.MenuBot bot, boolean showOwner) {
         String mode = switch (bot.mode()) {
             case "AFK" -> "挂机假人";
+            case "AI" -> "AI 玩家";
             case "PVP" -> "对战假人";
             case "NPC" -> "路线假人";
             default -> bot.mode();
         };
         Material material = switch (bot.mode()) {
-            case "AFK" -> Material.PLAYER_HEAD;
+            case "AFK", "AI" -> Material.PLAYER_HEAD;
             case "PVP" -> Material.IRON_SWORD;
             default -> Material.COMPASS;
         };

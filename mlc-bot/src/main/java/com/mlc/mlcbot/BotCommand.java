@@ -32,12 +32,18 @@ public final class BotCommand implements BasicCommand, Listener {
     private final JavaPlugin plugin;
     private final BotManager manager;
     private final PersistentNpcs npcs;
+    private final AiPlayers aiPlayers;
     private final Map<UUID, List<Location>> waypoints = new HashMap<>();
 
     BotCommand(JavaPlugin plugin, BotManager manager, PersistentNpcs npcs) {
+        this(plugin, manager, npcs, null);
+    }
+
+    BotCommand(JavaPlugin plugin, BotManager manager, PersistentNpcs npcs, AiPlayers aiPlayers) {
         this.plugin = plugin;
         this.manager = manager;
         this.npcs = npcs;
+        this.aiPlayers = aiPlayers;
     }
 
     LiteralCommandNode<CommandSourceStack> tree() {
@@ -54,7 +60,7 @@ public final class BotCommand implements BasicCommand, Listener {
                 .then(Commands.argument("旧版参数", StringArgumentType.greedyString()).executes(this::dispatch));
         var root = Commands.literal("mlcbot").requires(source -> source.getSender().hasPermission(permission()))
                 .executes(this::dispatch).then(spawn);
-        for (String name : List.of("npc", "waypoint", "list", "remove")) root.then(managementBranch(name));
+        for (String name : List.of("ai", "npc", "waypoint", "list", "remove")) root.then(managementBranch(name));
         return root.build();
     }
 
@@ -97,6 +103,13 @@ public final class BotCommand implements BasicCommand, Listener {
         try {
             switch (args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT)) {
                 case "spawn" -> spawn(player, args);
+                case "ai" -> {
+                    if (args.length != 2 || (!args[1].equalsIgnoreCase("reload") && !args[1].equalsIgnoreCase("status"))) throw new IllegalArgumentException("用法: /mlcbot ai <reload|status>");
+                    if (!player.hasPermission("mlc.op")) throw new IllegalArgumentException("管理 AI 玩家需要 mlc.op 权限。");
+                    if (aiPlayers == null) throw new IllegalArgumentException("AI 玩家服务不可用。");
+                    if (args[1].equalsIgnoreCase("status")) aiPlayers.showStatus(player);
+                    else { aiPlayers.reload(player); player.sendMessage("正在读取 AI 玩家配置……"); }
+                }
                 case "npc" -> npcs.manage(player, args);
                 case "waypoint" -> waypoint(player, args);
                 case "list" -> list(player, args);
@@ -115,6 +128,13 @@ public final class BotCommand implements BasicCommand, Listener {
         if (args.length == 1 || args.length == 2 && (args[1].equalsIgnoreCase("afk") || args[1].equalsIgnoreCase("idle"))) {
             BotManager.SpawnedIdle bot = manager.spawnIdle(player);
             player.sendMessage("已生成挂机机器人 #" + bot.id() + " " + bot.name() + "。");
+            return;
+        }
+        if (args[1].equalsIgnoreCase("ai")) {
+            if (args.length != 3) throw new IllegalArgumentException("用法: /mlcbot spawn ai <名称>");
+            if (aiPlayers == null) throw new IllegalArgumentException("AI 玩家服务不可用。");
+            Player bot = aiPlayers.spawn(player, args[2]);
+            player.sendMessage("已生成 AI 玩家 " + bot.getName() + "，可使用 /mlcbot list 和 remove 管理。");
             return;
         }
         if (args[1].equalsIgnoreCase("npc")) {
@@ -238,6 +258,7 @@ public final class BotCommand implements BasicCommand, Listener {
     }
 
     private static void showUsage(Player player) {
+        player.sendMessage("AI 玩家: /mlcbot spawn ai <名称>；配置与状态: /mlcbot ai <reload|status>");
         player.sendMessage("挂机: /mlcbot spawn [afk]");
         player.sendMessage("NPC: /mlcbot spawn npc <名称>。" + PersistentNpcs.usage());
         player.sendMessage("PvP: /mlcbot spawn pvp <normal|cpvp|anchor|mace|advanced|dummy> <easy|normal|hard|expert>");
@@ -257,12 +278,13 @@ public final class BotCommand implements BasicCommand, Listener {
     public Collection<String> suggest(CommandSourceStack source, String[] args) {
         if (!source.getSender().hasPermission("mlc.bot")) return List.of();
         List<String> options;
-        if (args.length <= 1) options = List.of("spawn", "npc", "list", "remove");
+        if (args.length <= 1) options = List.of("spawn", "ai", "npc", "list", "remove");
+        else if (args[0].equalsIgnoreCase("ai") && args.length == 2 && source.getSender().hasPermission("mlc.op")) options = List.of("reload", "status");
         else if (args[0].equalsIgnoreCase("remove") && args.length == 2) options = List.of("all");
         else if (args[0].equalsIgnoreCase("npc")) options = suggestNpc(args);
         else if (args[0].equalsIgnoreCase("waypoint") && args.length == 2) options = List.of("add", "list", "undo", "clear");
         else if (!args[0].equalsIgnoreCase("spawn")) options = List.of();
-        else if (args.length == 2) options = List.of("afk", "npc", "pvp");
+        else if (args.length == 2) options = List.of("afk", "ai", "npc", "pvp");
         else if (args.length == 3 && args[1].equalsIgnoreCase("pvp")) options = List.of("normal", "cpvp", "anchor", "mace", "advanced", "dummy");
         else if (args.length == 4 && args[1].equalsIgnoreCase("pvp")) options = List.of("easy", "normal", "hard", "expert");
         else if (args.length == 3 && args[1].equalsIgnoreCase("route")) options = List.of("once", "loop");

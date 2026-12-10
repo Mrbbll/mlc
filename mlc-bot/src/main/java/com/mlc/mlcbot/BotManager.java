@@ -57,10 +57,10 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
     private long nextCommandId;
     private boolean closed;
 
-    private enum Kind { AFK, NPC, PVP }
+    private enum Kind { AFK, AI, NPC, PVP }
 
     private record ManagedBot(long commandId, UUID owner, BotPlayer handle, Kind kind, BotSession combat, BotRoute route) {
-        boolean isIdle() { return kind == Kind.AFK; }
+        boolean isIdle() { return kind == Kind.AFK || kind == Kind.AI; }
     }
 
     record CommandBot(long id, String mode, Location location) { }
@@ -86,6 +86,17 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
         ManagedBot bot = spawnAt(owner.getUniqueId(), owner.getLocation(), null, null, null,
                 Kind.AFK, owner.getName(), BotSkin.from(owner.getPlayerProfile()));
         return new SpawnedIdle(bot.commandId(), bot.handle().getGameProfile().name());
+    }
+
+    Player spawnAi(Player owner, String name) {
+        if (!name.matches("[A-Za-z0-9_]{1,16}")) throw new IllegalArgumentException("名称须为 1–16 位英文字母、数字或下划线。");
+        return spawnAt(owner.getUniqueId(), findPracticeSpawn(owner), null, null, null,
+                Kind.AI, name, BotSkin.DEFAULT).handle().getBukkitEntity();
+    }
+
+    BotPlayer aiHandle(UUID id) {
+        ManagedBot bot = entities.get(id);
+        return bot == null || bot.kind() != Kind.AI ? null : bot.handle();
     }
 
     static String uniqueName(String stem, String ending, Predicate<String> taken) {
@@ -167,12 +178,12 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
             }
         }
         at.checkFinite();
-        boolean ownedIdle = owner != null && kind == Kind.AFK;
+        boolean ownedIdle = owner != null && (kind == Kind.AFK || kind == Kind.AI);
         if (at.getWorld() == null || !(ownedIdle ? isSafeIdleSpawn(at) : isSafeSpawn(at))) {
             throw new IllegalArgumentException("机器人需要生成在已加载且安全的空地上。");
         }
         String uniqueName = uniqueName(name, ownedIdle ? "_bot" : "", this::nameTaken);
-        BotPlayer handle = new BotPlayer(plugin, at, uniqueName, skin, kind == Kind.AFK);
+        BotPlayer handle = new BotPlayer(plugin, at, uniqueName, skin, kind == Kind.AFK || kind == Kind.AI, kind == Kind.AI);
         BotSession session = type == null ? null : new BotSession(owner, type, strength, handle);
         ManagedBot bot = new ManagedBot(owner == null ? 0 : ++nextCommandId, owner, handle, kind, session, route);
         spawningNames.add(uniqueName);
@@ -235,7 +246,7 @@ public final class BotManager implements BotService, Listener, AutoCloseable {
     List<CommandBot> list(UUID owner) {
         return commandBots.values().stream()
                 .filter(bot -> owner.equals(bot.owner()))
-                .map(bot -> new CommandBot(bot.commandId(), bot.isIdle() ? "afk"
+                .map(bot -> new CommandBot(bot.commandId(), bot.kind() == Kind.AI ? "ai" : bot.isIdle() ? "afk"
                         : bot.kind() == Kind.NPC ? "npc" : "pvp/" + bot.combat().type.name(),
                         bot.handle().getBukkitEntity().getLocation()))
                 .toList();

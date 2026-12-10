@@ -8,6 +8,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.item.ItemStack;
 import org.bukkit.Bukkit;
@@ -23,13 +26,19 @@ public final class BotPlayer extends ServerPlayer {
     private boolean jumpRequested;
     private final JavaPlugin plugin;
     private final boolean simulatesPlayer;
+    private final boolean survivalAi;
     private ItemStack lastWeapon = ItemStack.EMPTY;
 
     public BotPlayer(JavaPlugin plugin, Location at, String name, BotSkin skin, boolean simulatesPlayer) {
+        this(plugin, at, name, skin, simulatesPlayer, false);
+    }
+
+    public BotPlayer(JavaPlugin plugin, Location at, String name, BotSkin skin, boolean simulatesPlayer, boolean survivalAi) {
         super(MinecraftServer.getServer(), ((CraftWorld) at.getWorld()).getHandle(),
                 skin.profile(name), botClientInformation());
         this.plugin = plugin;
         this.simulatesPlayer = simulatesPlayer;
+        this.survivalAi = survivalAi;
         EmptyConnection network = new EmptyConnection();
         connection = new EmptyPacketListener(MinecraftServer.getServer(), network, this,
                 CommonListenerCookie.createInitial(getGameProfile(), false));
@@ -73,6 +82,7 @@ public final class BotPlayer extends ServerPlayer {
             setSpeed((float) getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
             double x = getX(), y = getY(), z = getZ();
             travel(new Vec3(walkStrafe, 0, walkForward));
+            if (survivalAi) checkMovementStatistics(getX() - x, getY() - y, getZ() - z);
             doCheckFallDamage(getX() - x, getY() - y, getZ() - z, onGround());
             applyEffectsFromBlocks();
             pushEntities();
@@ -81,7 +91,28 @@ public final class BotPlayer extends ServerPlayer {
         ++attackStrengthTicker;
         getCooldowns().tick();
         if (isUsingItem()) updateUsingItem(getItemInHand(getUsedItemHand()));
+        if (survivalAi && isAlive()) tickSurvival();
         updatePlayerPose();
+    }
+
+    /** Player.aiStep and ServerPlayer.doTick are bypassed for embedded players. */
+    private void tickSurvival() {
+        if (takeXpDelay > 0) --takeXpDelay;
+        getInventory().tick();
+        getFoodData().tick(this);
+        if ((tickCount & 3) != 0) return;
+        int items = 0;
+        boolean collectedOrb = false;
+        for (Entity entity : level().getEntities(this, getBoundingBox().inflate(1.0, 0.5, 1.0))) {
+            if (entity.isRemoved()) continue;
+            if (entity instanceof ItemEntity) {
+                entity.playerTouch(this); // Native pickup delay, owner, inventory and protection events.
+                if (++items >= 16) break;
+            } else if (!collectedOrb && entity instanceof ExperienceOrb) {
+                entity.playerTouch(this);
+                collectedOrb = true;
+            }
+        }
     }
 
     @Override
