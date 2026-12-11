@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Locale;
 
 /** Serializes an immutable main-thread snapshot without revealing internal block coordinates. */
@@ -15,7 +16,12 @@ final class AiPromptAssembler {
     }
 
     static String snapshot(AiPerception.Snapshot snapshot, boolean includeCoordinates, JsonObject activePlan) {
+        return snapshot(snapshot, includeCoordinates, activePlan, null);
+    }
+
+    static String snapshot(AiPerception.Snapshot snapshot, boolean includeCoordinates, JsonObject activePlan, JsonObject automaticCombat) {
         JsonObject root = new JsonObject();
+        if (automaticCombat != null) root.add("automatic_combat", automaticCombat);
         if (activePlan != null && !activePlan.isEmpty()) {
             root.add("active_plan", activePlan);
         }
@@ -27,6 +33,9 @@ final class AiPromptAssembler {
         self.addProperty("off_hand_item", snapshot.offHandItem());
         self.addProperty("world", snapshot.world());
         self.addProperty("height_y", snapshot.height());
+        self.addProperty("yaw_degrees", snapshot.yaw());
+        self.addProperty("pitch_degrees", snapshot.pitch());
+        self.addProperty("facing", compass(snapshot.yaw()));
         if (includeCoordinates) {
             self.addProperty("x", snapshot.x());
             self.addProperty("z", snapshot.z());
@@ -62,12 +71,21 @@ final class AiPromptAssembler {
         }
         JsonArray blocks = new JsonArray();
         List<AiPerception.BlockSeen> blockList = snapshot.blocks();
+        java.util.Map<String, Integer> closestFacilities = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < blockList.size(); i++) {
+            AiPerception.BlockSeen candidate = blockList.get(i);
+            if (!isFacility(candidate.material())) continue;
+            Integer previous = closestFacilities.get(candidate.material());
+            if (previous == null || candidate.distance() < blockList.get(previous).distance()) closestFacilities.put(candidate.material(), i);
+        }
         for (int i = 0; i < blockList.size(); i++) {
             AiPerception.BlockSeen block = blockList.get(i);
+            if (java.util.Objects.equals(closestFacilities.get(block.material()), i)) continue;
             JsonObject entry = new JsonObject();
             entry.addProperty("id", "b" + i);
             entry.addProperty("type", block.material());
             entry.addProperty("visible", block.visible());
+            entry.addProperty("underwater", block.underwater());
             entry.addProperty("distance_m", block.distance());
             entry.addProperty("direction", block.direction());
             if (includeCoordinates) {
@@ -81,7 +99,26 @@ final class AiPromptAssembler {
         surroundings.add("nearby_threats", threats);
         surroundings.add("other_entities", other);
         surroundings.add("notable_blocks", blocks);
+        surroundings.addProperty("overhead", snapshot.overheadBlocked() ? "OBSTRUCTED" : "OPEN_SKY");
+        JsonArray facilities = new JsonArray();
+        List<Integer> facilityIndices = new ArrayList<>(closestFacilities.values());
+        facilityIndices.sort(java.util.Comparator.comparingDouble(index -> blockList.get(index).distance()));
+        for (int i : facilityIndices) {
+            AiPerception.BlockSeen block = blockList.get(i);
+            JsonObject facility = new JsonObject();
+            facility.addProperty("id", "b" + i); facility.addProperty("type", block.material());
+            facility.addProperty("distance_m", block.distance()); facility.addProperty("direction", block.direction());
+            facility.addProperty("visible", block.visible()); facility.addProperty("underwater", block.underwater()); facilities.add(facility);
+        }
+        surroundings.add("nearby_facilities", facilities);
         root.add("surroundings", surroundings);
         return root.toString();
+    }
+    private static String compass(float yaw) {
+        String[] directions = {"SOUTH", "SOUTH_WEST", "WEST", "NORTH_WEST", "NORTH", "NORTH_EAST", "EAST", "SOUTH_EAST"};
+        return directions[Math.floorMod((int) Math.floor((yaw + 22.5) / 45.0), 8)];
+    }
+    private static boolean isFacility(String type) {
+        return java.util.Set.of("CRAFTING_TABLE", "FURNACE", "BLAST_FURNACE", "SMOKER", "CHEST", "TRAPPED_CHEST", "BARREL").contains(type);
     }
 }

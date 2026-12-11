@@ -17,6 +17,13 @@ public final class AiMemory implements AiMemoryRepository {
             try (Statement s = connection.createStatement()) {
                 s.execute("PRAGMA busy_timeout=3000");
                 s.execute("CREATE TABLE IF NOT EXISTS social (bot TEXT NOT NULL, player TEXT NOT NULL, name TEXT NOT NULL, affinity INTEGER NOT NULL DEFAULT 0, interactions INTEGER NOT NULL DEFAULT 0, impression TEXT NOT NULL DEFAULT '', PRIMARY KEY(bot,player))");
+                s.execute("CREATE TABLE IF NOT EXISTS ai_schema (name TEXT PRIMARY KEY)");
+                s.execute("BEGIN IMMEDIATE");
+                try {
+                    s.execute("UPDATE social SET affinity=MAX(0,MIN(100,affinity+50)) WHERE NOT EXISTS (SELECT 1 FROM ai_schema WHERE name='affinity_50_v1')");
+                    s.execute("INSERT OR IGNORE INTO ai_schema(name) VALUES('affinity_50_v1')");
+                    s.execute("COMMIT");
+                } catch (SQLException failure) { s.execute("ROLLBACK"); throw failure; }
                 s.execute("CREATE TABLE IF NOT EXISTS interaction_events (bot TEXT NOT NULL, player TEXT NOT NULL, recorded_at INTEGER NOT NULL, content TEXT NOT NULL)");
                 s.execute("CREATE INDEX IF NOT EXISTS interaction_events_owner ON interaction_events(bot,player,recorded_at)");
                 s.execute("CREATE TABLE IF NOT EXISTS landmarks (bot TEXT NOT NULL, label TEXT NOT NULL, world TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, PRIMARY KEY(bot,label))");
@@ -28,7 +35,7 @@ public final class AiMemory implements AiMemoryRepository {
     }
     public void interaction(String bot, UUID player, String name, String impression) throws SQLException {
         String summary = summarize(impression);
-        try (PreparedStatement s = db().prepareStatement("INSERT INTO social(bot,player,name,interactions) VALUES(?,?,?,1) ON CONFLICT(bot,player) DO UPDATE SET name=excluded.name, interactions=interactions+1")) {
+        try (PreparedStatement s = db().prepareStatement("INSERT INTO social(bot,player,name,affinity,interactions) VALUES(?,?,?,50,1) ON CONFLICT(bot,player) DO UPDATE SET name=excluded.name, interactions=interactions+1")) {
             s.setString(1,bot); s.setString(2,player.toString()); s.setString(3,name); s.executeUpdate();
         }
         if (!summary.isEmpty()) {
@@ -42,7 +49,7 @@ public final class AiMemory implements AiMemoryRepository {
     }
     public void adjustAffinity(String bot, UUID player, String name, int delta, String impression) throws SQLException {
         String summary = summarize(impression);
-        try (PreparedStatement s = db().prepareStatement("INSERT INTO social(bot,player,name,affinity,interactions,impression) VALUES(?,?,?,MAX(-100,MIN(100,?)),1,?) ON CONFLICT(bot,player) DO UPDATE SET name=excluded.name, affinity=MAX(-100,MIN(100,affinity+?)), interactions=interactions+1, impression=substr(CASE WHEN impression='' THEN excluded.impression ELSE impression || '；' || excluded.impression END,-100)")) {
+        try (PreparedStatement s = db().prepareStatement("INSERT INTO social(bot,player,name,affinity,interactions,impression) VALUES(?,?,?,MAX(0,MIN(100,50+?)),1,?) ON CONFLICT(bot,player) DO UPDATE SET name=excluded.name, affinity=MAX(0,MIN(100,affinity+?)), interactions=interactions+1, impression=substr(CASE WHEN impression='' THEN excluded.impression ELSE impression || '；' || excluded.impression END,-100)")) {
             s.setString(1,bot); s.setString(2,player.toString()); s.setString(3,name); s.setInt(4,delta); s.setString(5,summary); s.setInt(6,delta); s.executeUpdate();
         }
     }
@@ -50,7 +57,7 @@ public final class AiMemory implements AiMemoryRepository {
         String clean = impression.replaceAll("[\\p{Cntrl}]+", " ").strip();
         if (clean.codePointCount(0, clean.length()) > 100) clean = clean.substring(0, clean.offsetByCodePoints(0, 100));
         int change = Math.max(-2, Math.min(2, delta));
-        try (PreparedStatement s = db().prepareStatement("INSERT INTO social(bot,player,name,affinity,interactions,impression) VALUES(?,?,?,MAX(-100,MIN(100,?)),0,?) ON CONFLICT(bot,player) DO UPDATE SET name=excluded.name, affinity=MAX(-100,MIN(100,affinity+?)), impression=excluded.impression")) {
+        try (PreparedStatement s = db().prepareStatement("INSERT INTO social(bot,player,name,affinity,interactions,impression) VALUES(?,?,?,MAX(0,MIN(100,50+?)),0,?) ON CONFLICT(bot,player) DO UPDATE SET name=excluded.name, affinity=MAX(0,MIN(100,affinity+?)), impression=excluded.impression")) {
             s.setString(1, bot); s.setString(2, player.toString()); s.setString(3, name); s.setInt(4, change); s.setString(5, clean); s.setInt(6, change); s.executeUpdate();
         }
     }
@@ -71,9 +78,12 @@ public final class AiMemory implements AiMemoryRepository {
         if (count > 40) clean = clean.substring(0, clean.offsetByCodePoints(0, 40)) + "…";
         return clean;
     }
-    public List<Social> social(String bot) throws SQLException {
+    public List<Social> social(String bot) throws SQLException { return readSocial(bot, true); }
+    @Override public List<Social> allSocial(String bot) throws SQLException { return readSocial(bot, false); }
+    private List<Social> readSocial(String bot, boolean limited) throws SQLException {
         List<Social> result = new ArrayList<>();
-        try (PreparedStatement s=db().prepareStatement("SELECT player,name,affinity,interactions,impression FROM social WHERE bot=? ORDER BY interactions DESC LIMIT 20")) {
+        String sql = "SELECT player,name,affinity,interactions,impression FROM social WHERE bot=? ORDER BY interactions DESC" + (limited ? " LIMIT 20" : "");
+        try (PreparedStatement s=db().prepareStatement(sql)) {
             s.setString(1,bot); try(ResultSet r=s.executeQuery()) { while(r.next()) result.add(new Social(r.getString(1),r.getString(2),r.getInt(3),r.getInt(4),r.getString(5))); }
         }
         return List.copyOf(result);

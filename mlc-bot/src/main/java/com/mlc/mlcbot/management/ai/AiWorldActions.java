@@ -1,8 +1,8 @@
 package com.mlc.mlcbot.management.ai;
 
+import com.mlc.mlcbot.aiplayer.api.VirtualPlayerAdapter;
 import com.mlc.mlcbot.navigation.BotNavigator;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +18,7 @@ import org.bukkit.block.Container;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.data.Openable;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
@@ -89,7 +90,7 @@ final class AiWorldActions {
         return false;
     }
 
-    static boolean clearBlockingSoftBlock(VirtualPlayerAdapter handle, Location toward) {
+    static boolean clearBlockingSoftBlock(VirtualPlayerAdapter handle, Location toward, Map<String, Long> denied, long tick) {
         Player bot = handle.player();
         Location base = bot.getLocation();
         Vector dir = toward != null && toward.getWorld() == bot.getWorld()
@@ -114,10 +115,16 @@ final class AiWorldActions {
         }
         for (Block block : candidates) {
             if (!isSoftClearable(block)) continue;
+            String key = AiBody.resourceKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
+            if (denied.getOrDefault(key, 0L) > tick) continue;
             if (bot.getEyeLocation().distanceSquared(block.getLocation().add(0.5, 0.5, 0.5)) > 20.25) continue;
             lookAt(handle, block.getLocation().add(0.5, 0.5, 0.5));
             handle.swingMainHand();
-            if (bot.breakBlock(block)) return true;
+            Material before = block.getType();
+            if (bot.breakBlock(block) && block.getType() != before) return true;
+            denied.entrySet().removeIf(entry -> entry.getValue() <= tick);
+            if (denied.size() >= 128 && !denied.containsKey(key)) denied.remove(denied.keySet().iterator().next());
+            denied.put(key, tick + 6000);
         }
         return false;
     }
@@ -214,6 +221,45 @@ final class AiWorldActions {
         return null;
     }
 
+    /** Applies a small set of vanilla-like interactions after protection listeners approve. */
+    static String interactSwitch(org.bukkit.plugin.java.JavaPlugin plugin, Player bot, Block block) {
+        Material type = block.getType();
+        var data = block.getBlockData();
+        boolean door = (data instanceof org.bukkit.block.data.type.Door || data instanceof org.bukkit.block.data.type.Gate)
+                && type != Material.IRON_DOOR;
+        boolean button = org.bukkit.Tag.BUTTONS.isTagged(type);
+        boolean lever = type == Material.LEVER;
+        if (!door && !button && !lever) return "INTERACTION_UNSUPPORTED";
+        PlayerInteractEvent event = new PlayerInteractEvent(bot, Action.RIGHT_CLICK_BLOCK,
+                bot.getInventory().getItemInMainHand(), block, BlockFace.UP, EquipmentSlot.HAND);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.useInteractedBlock() == Event.Result.DENY) return "INTERACTION_PROTECTED";
+        if (block.getType() != type) return "INTERACTION_TARGET_CHANGED";
+        data = block.getBlockData();
+        if (door && data instanceof org.bukkit.block.data.Openable openable) {
+            openable.setOpen(!openable.isOpen());
+            block.setBlockData(openable, true);
+        } else if (data instanceof org.bukkit.block.data.Powerable powered) {
+            if (button && powered.isPowered()) return null;
+            int oldPower = powered.isPowered() ? 15 : 0;
+            int requested = button || !powered.isPowered() ? 15 : 0;
+            var redstone = new org.bukkit.event.block.BlockRedstoneEvent(block, oldPower, requested);
+            Bukkit.getPluginManager().callEvent(redstone);
+            powered.setPowered(redstone.getNewCurrent() > 0);
+            block.setBlockData(powered, true);
+            if (button && powered.isPowered()) {
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (block.getType() != type || !(block.getBlockData() instanceof org.bukkit.block.data.Powerable current) || !current.isPowered()) return;
+                    var off = new org.bukkit.event.block.BlockRedstoneEvent(block, 15, 0);
+                    Bukkit.getPluginManager().callEvent(off);
+                    if (off.getNewCurrent() <= 0) { current.setPowered(false); block.setBlockData(current, true); }
+                }, type.name().contains("STONE") || type == Material.POLISHED_BLACKSTONE_BUTTON ? 20L : 30L);
+            }
+        } else return "INTERACTION_TARGET_CHANGED";
+        bot.swingMainHand();
+        return null;
+    }
+
     static String placeBlockFromInventory(VirtualPlayerAdapter handle, Material blockType, Location at) {
         if (at == null || at.getWorld() == null) return "PLACE_NO_SPOT";
         Player bot = handle.player();
@@ -230,15 +276,42 @@ final class AiWorldActions {
         inHand.setAmount(1);
 
         Block below = block.getRelative(BlockFace.DOWN);
+        if (!below.getType().isSolid()) {
+            for (BlockFace face : List.of(BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST)) {
+                Block adjacent = block.getRelative(face);
+                if (adjacent.getType().isSolid()) { below = adjacent; break; }
+            }
+        }
+        if (!below.getType().isSolid()) return "PLACE_NO_SUPPORT";
         BlockState previousState = block.getState();
-        block.setType(blockType, true);
-        BlockPlaceEvent event = new BlockPlaceEvent(
-                block, previousState, below, inHand, bot, true, EquipmentSlot.HAND);
+        Block otherBed = null;
+        BlockState otherBedPrevious = null;
+        if (Tag.BEDS.isTagged(blockType)) {
+            BlockFace facing = BlockFace.NORTH;
+            otherBed = block.getRelative(facing);
+            if ((!otherBed.getType().isAir() && !otherBed.isReplaceable())
+                    || !otherBed.getRelative(BlockFace.DOWN).getType().isSolid()
+                    || bot.getWorld().getNearbyEntities(BoundingBox.of(otherBed)).stream().anyMatch(Entity::isValid)) return "PLACE_BLOCKED";
+            otherBedPrevious = otherBed.getState();
+            org.bukkit.block.data.type.Bed foot = (org.bukkit.block.data.type.Bed) Bukkit.createBlockData(blockType);
+            foot.setFacing(facing);
+            foot.setPart(org.bukkit.block.data.type.Bed.Part.FOOT);
+            org.bukkit.block.data.type.Bed head = (org.bukkit.block.data.type.Bed) foot.clone();
+            head.setPart(org.bukkit.block.data.type.Bed.Part.HEAD);
+            block.setBlockData(foot, false);
+            otherBed.setBlockData(head, false);
+        } else block.setType(blockType, false);
+        BlockPlaceEvent event = otherBedPrevious == null
+                ? new BlockPlaceEvent(block, previousState, below, inHand, bot, true, EquipmentSlot.HAND)
+                : new org.bukkit.event.block.BlockMultiPlaceEvent(List.of(previousState, otherBedPrevious), below, inHand, bot, true, EquipmentSlot.HAND);
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled() || !event.canBuild()) {
             previousState.update(true, false);
+            if (otherBedPrevious != null) otherBedPrevious.update(true, false);
             return "PLACE_PROTECTED";
         }
+        if (block.getType() != blockType) return "PLACE_CHANGED";
+        if (otherBed == null) block.setBlockData(block.getBlockData(), true);
         consumeOneFromSlot(inv, slot);
         lookAt(handle, block.getLocation().add(0.5, 0.5, 0.5));
         handle.swingMainHand();
@@ -484,7 +557,7 @@ final class AiWorldActions {
             boolean skipCoreGear) {
         int remaining = limit;
         int moved = 0;
-        int slots = Math.min(source.getSize(), 36);
+        int slots = source instanceof PlayerInventory ? 36 : source.getSize();
         for (int i = 0; i < slots && remaining > 0; i++) {
             ItemStack stack = source.getItem(i);
             if (stack == null || stack.getType().isAir()) continue;
@@ -523,12 +596,37 @@ final class AiWorldActions {
      * Loads smelting input and fuel into a live furnace or collects finished output.
      * Returns status tokens consumed by AiBody's smelting task loop.
      */
+    /** Checks access before exposing the observed furnace slots to the model. */
+    static String inspectFurnace(Player bot, Block block) {
+        if (block == null || !(block.getState(false) instanceof Furnace)) return "NOT_A_FURNACE";
+        PlayerInteractEvent event = new PlayerInteractEvent(bot, Action.RIGHT_CLICK_BLOCK,
+                bot.getInventory().getItemInMainHand(), block, BlockFace.UP, EquipmentSlot.HAND);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.useInteractedBlock() == Event.Result.DENY) return "FURNACE_PROTECTED";
+        if (!(block.getState(false) instanceof Furnace current)) return "NOT_A_FURNACE";
+        return "FURNACE_INSPECTION|" + describeFurnace(current);
+    }
+    static String describeFurnace(Furnace furnace) {
+        FurnaceInventory inventory = furnace.getInventory();
+        com.google.gson.JsonObject observation = new com.google.gson.JsonObject();
+        observation.addProperty("input", describeFurnaceSlot(inventory.getSmelting()));
+        observation.addProperty("fuel", describeFurnaceSlot(inventory.getFuel()));
+        observation.addProperty("output", describeFurnaceSlot(inventory.getResult()));
+        observation.addProperty("burning", furnace.getBurnTime() > 0);
+        observation.addProperty("remaining_burn_ticks", Math.max(0, furnace.getBurnTime()));
+        observation.addProperty("note", "仅反映观察时的熔炉内容，不能推断物品是谁的或是否有玩家正在查看。");
+        return observation.toString();
+    }
+    private static String describeFurnaceSlot(ItemStack item) {
+        return isEmpty(item) ? "EMPTY" : item.getType().name() + " x" + item.getAmount();
+    }
+
     static String stepSmelting(
             VirtualPlayerAdapter handle,
             Block furnaceBlock,
             Material inputType,
             Material fuelType,
-            int desiredCount) {
+            int desiredCount, boolean started) {
         if (furnaceBlock == null) return "NO_FURNACE_NEARBY";
         Player bot = handle.player();
         PlayerInteractEvent interact = new PlayerInteractEvent(
@@ -543,6 +641,11 @@ final class AiWorldActions {
         lookAt(handle, furnaceBlock.getLocation().add(0.5, 0.5, 0.5));
         FurnaceInventory fInv = furnace.getInventory();
         PlayerInventory botInv = bot.getInventory();
+        if (!started && (!isEmpty(fInv.getSmelting()) || !isEmpty(fInv.getFuel()) || !isEmpty(fInv.getResult()) || furnace.getBurnTime() > 0)) return "FURNACE_BUSY|" + describeFurnace(furnace);
+        Material expected = smeltingResult(inputType, furnaceBlock.getType());
+        if (expected == null) return "NO_SMELTING_RECIPE";
+        if (!isEmpty(fInv.getSmelting()) && fInv.getSmelting().getType() != inputType) return "FURNACE_CONTENT_CHANGED|" + describeFurnace(furnace);
+        if (!isEmpty(fInv.getResult()) && fInv.getResult().getType() != expected) return "FURNACE_CONTENT_CHANGED|" + describeFurnace(furnace);
 
         // Collect finished output if ready or if we have already produced enough.
         ItemStack result = fInv.getResult();
@@ -562,6 +665,8 @@ final class AiWorldActions {
             return "SMELTED_" + (qty - left) + "_" + resMat.name();
         }
 
+        if (!started && isEmpty(fInv.getFuel()) && furnace.getBurnTime() <= 0
+                && (fuelType == null ? pickFirstFuelInInventory(botInv) : findInventorySlot(botInv, fuelType) < 0 ? null : fuelType) == null) return "MISSING_SMELT_FUEL";
         // Load input if empty or matching type and below desired amount.
         ItemStack curInput = fInv.getSmelting();
         if (inputType != null && (curInput == null || curInput.getType().isAir())) {
@@ -584,6 +689,22 @@ final class AiWorldActions {
         }
 
         return "SMELTING_IN_PROGRESS";
+    }
+
+    private static boolean isEmpty(ItemStack item) { return item == null || item.getType().isAir() || item.getAmount() <= 0; }
+
+    private static Material smeltingResult(Material input, Material furnaceType) {
+        if (input == null) return null;
+        var recipes = Bukkit.recipeIterator();
+        while (recipes.hasNext()) {
+            var recipe = recipes.next();
+            if (!(recipe instanceof org.bukkit.inventory.CookingRecipe<?> cooking)) continue;
+            if (furnaceType == Material.FURNACE && !(recipe instanceof org.bukkit.inventory.FurnaceRecipe)
+                    || furnaceType == Material.BLAST_FURNACE && !(recipe instanceof org.bukkit.inventory.BlastingRecipe)
+                    || furnaceType == Material.SMOKER && !(recipe instanceof org.bukkit.inventory.SmokingRecipe)) continue;
+            if (cooking.getInputChoice().test(new ItemStack(input))) return cooking.getResult().getType();
+        }
+        return null;
     }
 
     private static boolean isFurnaceEmptyOfInput(FurnaceInventory inv) {

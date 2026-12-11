@@ -52,6 +52,7 @@ import org.bukkit.util.Vector;
 public final class BotManager implements BotService, BotControl, AiBotEntities, WildBotAccess, Listener, AutoCloseable {
     private final JavaPlugin plugin;
     private final PvpBotManager pvp;
+    private final BotNameIndex nameIndex;
     private final Set<String> spawningNames = new HashSet<>();
     private final Map<UUID, ManagedBot> entities = new HashMap<>();
     private final SequencedMap<Long, ManagedBot> commandBots = new LinkedHashMap<>();
@@ -69,6 +70,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
 
     public BotManager(JavaPlugin plugin) {
         this.plugin = plugin;
+        nameIndex = new BotNameIndex(net.minecraft.server.MinecraftServer.getServer().getPlayerList());
         pvp = new PvpBotManager(plugin, this::combatSession, this, this::isClosed);
         task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
         Bukkit.getPluginManager().registerEvents(this, plugin);
@@ -96,7 +98,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
         }
         if (nameTaken(name)) throw new IllegalArgumentException("名称 " + name + " 已被占用。");
         return spawnAt(null, at, null, null, null,
-                Kind.AI, name, BotSkin.DEFAULT).handle().getBukkitEntity();
+                Kind.AI, name, BotSkin.AI_DEFAULT).handle().getBukkitEntity();
     }
 
     public BotPlayer aiHandle(UUID id) {
@@ -218,10 +220,11 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
                 pvp.initialize(session);
             }
             // Clients must know the profile before the world tracker sends the PLAYER spawn packet.
-            for (Player viewer : Bukkit.getOnlinePlayers()) sendProfile(viewer, handle);
+            for (Player viewer : Bukkit.getOnlinePlayers()) sendProfile(viewer, bot);
             handle.level().addNewPlayer(handle);
             if (!handle.getBukkitEntity().isValid()) throw new IllegalStateException("假人实体生成失败。");
             handle.startPlayerChunkLoading();
+            if (bot.isIdle()) nameIndex.add(handle);
             requireOpen();
         } catch (RuntimeException | LinkageError failure) {
             try {
@@ -302,6 +305,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
     }
 
     private void destroy(ManagedBot bot) {
+        if (bot.isIdle()) nameIndex.remove(bot.handle());
         try {
             if (bot.kind() == Kind.AI) {
                 pvp.stopAiCombat(bot.handle().getUUID());
@@ -385,10 +389,15 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
         return SpawnSafety.canSpawn(at);
     }
 
-    private static void sendProfile(Player viewer, BotPlayer bot) {
-        ((CraftPlayer) viewer).getHandle().connection.send(new ClientboundPlayerInfoUpdatePacket(
-                EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
-                        ClientboundPlayerInfoUpdatePacket.Action.UPDATE_GAME_MODE), List.of(bot)));
+    private static void sendProfile(Player viewer, ManagedBot bot) {
+        ((CraftPlayer) viewer).getHandle().connection.send(new ClientboundPlayerInfoUpdatePacket(profileActions(bot.isIdle()), List.of(bot.handle())));
+    }
+
+    static EnumSet<ClientboundPlayerInfoUpdatePacket.Action> profileActions(boolean listed) {
+        var actions = EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
+                ClientboundPlayerInfoUpdatePacket.Action.UPDATE_GAME_MODE);
+        if (listed) actions.add(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LISTED);
+        return actions;
     }
 
     private static void removeProfile(BotPlayer bot) {
@@ -398,7 +407,13 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
-        for (ManagedBot bot : entities.values()) sendProfile(event.getPlayer(), bot.handle());
+        for (ManagedBot bot : new ArrayList<>(entities.values())) {
+            if (bot.isIdle() && bot.handle().getGameProfile().name().equalsIgnoreCase(event.getPlayer().getName())) {
+                removeBot(bot.handle().getUUID());
+                continue;
+            }
+            sendProfile(event.getPlayer(), bot);
+        }
     }
 
     @EventHandler public void onQuit(PlayerQuitEvent event) { removeOwned(event.getPlayer().getUniqueId(), false); }

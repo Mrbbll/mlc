@@ -16,15 +16,6 @@ target/
 # OS
 .DS_Store
 Thumbs.db
-
+#所有的测试代码都不允许提交
 test/
-!/mlc-network/src/test/
-!mlc-bot/src/test/
-!mlc-core/src/test/
-mlc-core/src/test/**
-!mlc-core/src/test/**/
-!mlc-core/src/test/**/WaystoneBeamManagerTest.java
-!mlc-core/src/test/**/PackSenderTest.java
-!mlc-core/src/test/**/UpgradeRulesTest.java
-!mlc-core/src/test/**/NegativeEnchantmentsTest.java
-!mlc-core/src/test/**/FishingEffectsTest.java
+

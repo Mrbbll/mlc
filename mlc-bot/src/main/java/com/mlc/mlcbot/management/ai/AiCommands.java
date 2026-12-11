@@ -18,6 +18,7 @@ public interface AiCommands {
     List<AiSummary> list();
     Optional<Location> location(String name);
     void showStatus(CommandSender requester);
+    void showAffinity(CommandSender requester, String botName, String playerName);
     void reload(CommandSender requester);
     void migrateMemory(CommandSender requester, String currentName, String legacyName);
     void forgetSocialMemory(CommandSender requester, String currentName, String playerId);

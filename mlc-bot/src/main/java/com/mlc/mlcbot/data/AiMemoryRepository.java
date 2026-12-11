@@ -15,6 +15,7 @@ public interface AiMemoryRepository extends AutoCloseable {
     boolean rememberLandmark(String bot, Landmark point) throws SQLException;
     boolean forgetLandmark(String bot, String label) throws SQLException;
     List<Social> social(String bot) throws SQLException;
+    default List<Social> allSocial(String bot) throws SQLException { return social(bot); }
     List<InteractionRecord> recentInteractions(String bot, int limit) throws SQLException;
     List<Landmark> landmarks(String bot) throws SQLException;
     void rememberSpawn(String bot, Landmark point) throws SQLException;

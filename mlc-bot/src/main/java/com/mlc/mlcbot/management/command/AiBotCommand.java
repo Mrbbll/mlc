@@ -36,16 +36,15 @@ public final class AiBotCommand implements BasicCommand {
 
     public LiteralCommandNode<CommandSourceStack> tree() {
         var root = Commands.literal("aibot")
-                .requires(source -> source.getSender().hasPermission(permission()))
                 .executes(this::dispatch);
-        for (String name : List.of("spawn", "remove", "list", "tp", "status", "reload", "migrate", "forget")) {
+        for (String name : List.of("spawn", "remove", "list", "tp", "status", "reload", "migrate", "forget", "affinity")) {
             root.then(subBranch(name));
         }
         return root.build();
     }
 
     private LiteralArgumentBuilder<CommandSourceStack> subBranch(String name) {
-        return Commands.literal(name).executes(this::dispatch)
+        return Commands.literal(name).requires(source -> "affinity".equals(name) || source.getSender().hasPermission(permission())).executes(this::dispatch)
                 .then(Commands.argument("参数", StringArgumentType.greedyString())
                         .suggests(this::suggestArguments).executes(this::dispatch));
     }
@@ -72,12 +71,17 @@ public final class AiBotCommand implements BasicCommand {
     @Override
     public void execute(CommandSourceStack source, String[] args) {
         CommandSender sender = source.getSender();
-        if (!sender.hasPermission(permission())) {
+        if (!sender.hasPermission(permission()) && (args.length == 0 || !"affinity".equalsIgnoreCase(args[0]))) {
             sender.sendMessage("管理 AI 玩家需要 " + permission() + " 权限。");
             return;
         }
         try {
             switch (args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT)) {
+                case "affinity" -> {
+                    if (args.length == 2 && sender instanceof Player player) aiPlayers.showAffinity(sender, args[1], player.getName());
+                    else if (args.length == 3 && sender.hasPermission(permission())) aiPlayers.showAffinity(sender, args[1], args[2]);
+                    else throw new IllegalArgumentException("用法: /aibot affinity <AI名称> [在线玩家，管理员可指定]");
+                }
                 case "spawn" -> spawn(sender, args);
                 case "remove" -> remove(sender, args);
                 case "list" -> list(sender, args);
@@ -188,21 +192,24 @@ public final class AiBotCommand implements BasicCommand {
         sender.sendMessage("列表/传送: /aibot list | /aibot tp <名称>");
         sender.sendMessage("移除: /aibot remove <名称|all>");
         sender.sendMessage("运维: /aibot status | /aibot reload");
+        sender.sendMessage("好感度: /aibot affinity <AI名称> [在线玩家]");
         sender.sendMessage("记忆: /aibot migrate <当前AI名称> <旧名称> | /aibot forget <当前AI名称> <玩家UUID>");
     }
 
     @Override
     public Collection<String> suggest(CommandSourceStack source, String[] args) {
-        if (!source.getSender().hasPermission(permission())) return List.of();
+
         List<String> options = new ArrayList<>();
-        if (args.length <= 1) {
-            options.addAll(List.of("spawn", "remove", "list", "tp", "status", "reload", "migrate", "forget"));
+        if (args.length <= 1 && !source.getSender().hasPermission(permission())) {
+            options.add("affinity");
+        } else if (args.length <= 1) {
+            options.addAll(List.of("spawn", "remove", "list", "tp", "status", "reload", "migrate", "forget", "affinity"));
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
             if ("remove".equals(sub) && args.length == 2) {
                 options.add("all");
                 aiPlayers.list().forEach(bot -> options.add(bot.name()));
-            } else if (("tp".equals(sub) || "migrate".equals(sub) || "forget".equals(sub)) && args.length == 2) {
+            } else if (("tp".equals(sub) || "migrate".equals(sub) || "forget".equals(sub) || "affinity".equals(sub)) && args.length == 2) {
                 aiPlayers.list().forEach(bot -> options.add(bot.name()));
             } else if ("spawn".equals(sub) && args.length == 3) {
                 for (Player online : Bukkit.getOnlinePlayers()) {

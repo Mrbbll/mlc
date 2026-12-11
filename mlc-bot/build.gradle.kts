@@ -9,8 +9,11 @@ val mockitoAgent = configurations.create("mockitoAgent") {
 // Server internals are compile-time only; no Citizens/PracticeBot plugin is required.
 dependencies {
     implementation("com.google.code.gson:gson:2.11.0")
+    compileOnly("net.luckperms:api:5.5")
     paperweight.paperDevBundle("26.3.build.+")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testRuntimeOnly(libs.sqlite)
+    testImplementation("net.luckperms:api:5.5")
     testImplementation("org.mockito:mockito-core:5.24.0")
     mockitoAgent("org.mockito:mockito-core:5.24.0")
     // Native ground-state references are needed only by the mocked combat-path tests.
@@ -20,6 +23,7 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-javaagent:${mockitoAgent.singleFile.absolutePath}")
     })

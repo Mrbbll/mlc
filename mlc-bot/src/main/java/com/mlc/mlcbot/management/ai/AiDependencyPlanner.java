@@ -398,7 +398,7 @@ final class AiDependencyPlanner {
             for (String row : shaped.getShape()) {
                 for (int i = 0; i < row.length(); i++) {
                     RecipeChoice c = map.get(row.charAt(i));
-                    if (c != null) list.add(c);
+                    if (c != null && !c.equals(RecipeChoice.empty())) list.add(c);
                 }
             }
             return list;

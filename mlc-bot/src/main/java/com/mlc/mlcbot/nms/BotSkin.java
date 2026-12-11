@@ -9,6 +9,18 @@ import java.util.UUID;
 
 public record BotSkin(String texture, String signature) {
     public static final BotSkin DEFAULT = new BotSkin(null, null);
+    public static final BotSkin AI_DEFAULT = loadAiSkin();
+
+    private static BotSkin loadAiSkin() {
+        try (var stream = BotSkin.class.getResourceAsStream("/ai-default-skin.json")) {
+            if (stream == null) throw new IllegalStateException("Missing bundled AI skin");
+            var json = com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            String value = json.get("value").getAsString();
+            String signature = json.get("signature").getAsString();
+            if (value.isBlank() || signature.isBlank()) throw new IllegalStateException("Invalid bundled AI skin");
+            return new BotSkin(value, signature);
+        } catch (java.io.IOException e) { throw new IllegalStateException("Cannot read bundled AI skin", e); }
+    }
 
     public static BotSkin from(PlayerProfile profile) {
         return profile.getProperties().stream()

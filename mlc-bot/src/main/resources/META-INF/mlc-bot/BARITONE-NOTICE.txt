@@ -1,0 +1,9 @@
+Baritone-derived pathfinding components
+
+Source: https://github.com/cabaletta/baritone
+Revision: 5bb372eff0cf0da68f7c29f3917ed8d4828e5288 (26.3 branch)
+License: GNU Lesser General Public License version 3 or later; see BARITONE-LICENSE.txt, BARITONE-GPL-3.0.txt and the upstream BARITONE-LICENSE-Part-2.jpg.
+
+BinaryHeapOpenSet, IOpenSet and ActionCosts retain the upstream implementation, with their packages changed. PathNode is adapted to use the plugin's Cell type and supplied heuristic. BotNavigator adapts the upstream A* decrease-key search pattern for Paper's server-side terrain and existing per-tick work budget. Minecraft client, input, rendering, and Baritone process controllers are not included. Server-side ladder, straight gap jumps up to three empty blocks, planned digging, bridging and pillaring behaviors are plugin-specific adapters, not upstream Baritone movement implementations.
+
+The corresponding modified sources are in mlc-bot/src/main/java/com/mlc/mlcbot/navigation/baritone and mlc-bot/src/main/java/com/mlc/mlcbot/navigation/BotNavigator.java.

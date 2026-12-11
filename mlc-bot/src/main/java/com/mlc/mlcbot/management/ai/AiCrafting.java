@@ -102,18 +102,21 @@ final class AiCrafting {
             String[] rows = shaped.getShape();
             if (rows.length > side) return null;
             Map<Character, RecipeChoice> ingredients = shaped.getChoiceMap();
+            boolean hasIngredient = false;
             for (int y = 0; y < rows.length; y++) {
                 if (rows[y].length() > side) return null;
                 for (int x = 0; x < rows[y].length(); x++) {
                     char symbol = rows[y].charAt(x);
                     if (symbol != ' ') {
                         RecipeChoice choice = ingredients.get(symbol);
-                        if (choice == null) return null;
-                        result[y * 3 + x] = choice;
+                        if (choice != null && !choice.equals(RecipeChoice.empty())) {
+                            result[y * 3 + x] = choice;
+                            hasIngredient = true;
+                        }
                     }
                 }
             }
-            return result;
+            return hasIngredient ? result : null;
         }
         if (recipe instanceof ShapelessRecipe shapeless) {
             List<RecipeChoice> ingredients = shapeless.getChoiceList();

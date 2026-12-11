@@ -23,11 +23,15 @@ import org.bukkit.util.Vector;
 /** Main-thread snapshot. Only immutable primitives and strings leave the server thread. */
 final class AiPerception {
     record Seen(String id, String name, String kind, double distance, String direction, String held, boolean hostile, boolean admin) { }
-    record BlockSeen(String material, int x, int y, int z, double distance, String direction, boolean visible) { }
+    record BlockSeen(String material, int x, int y, int z, double distance, String direction, boolean visible, boolean underwater) {
+        BlockSeen(String material, int x, int y, int z, double distance, String direction, boolean visible) {
+            this(material, x, y, z, distance, direction, visible, false);
+        }
+    }
     record Snapshot(String name, double health, double maxHealth, int hunger, String heldItem, String offHandItem, List<String> inventory,
                     String biome, String time, boolean storm, String task, List<Seen> entities, List<BlockSeen> blocks,
                     String world, int x, int height, int z, int emptySlots, List<String> equipment, List<String> tools,
-                    int air, boolean onFire, boolean dropAhead) { }
+                    int air, boolean onFire, boolean dropAhead, boolean overheadBlocked, float yaw, float pitch) { }
 
     static Snapshot capture(Player bot, String task, double configuredRadius) {
         return capture(bot, task, configuredRadius, true);
@@ -55,49 +59,7 @@ final class AiPerception {
                     Math.round(distance * 10.0) / 10.0, direction(eye, delta), held, entity instanceof Monster, admin));
             if (seen.size() >= 20) break;
         }
-        List<BlockSeen> blocks = new ArrayList<>();
-        // Sparse rays sample only the front hemisphere and never load a chunk deliberately.
-        if (includeBlocks) for (int yaw = -60; yaw <= 60; yaw += 20) for (int pitch = -30; pitch <= 30; pitch += 20) {
-            Location ray = eye.clone();
-            ray.setYaw(eye.getYaw() + yaw); ray.setPitch(Math.max(-89, Math.min(89, eye.getPitch() + pitch)));
-            double loadedDistance = loadedDistance(eye, ray.getDirection(), radius);
-            if (loadedDistance < .1) continue;
-            RayTraceResult hit = eye.getWorld().rayTraceBlocks(eye, ray.getDirection(), loadedDistance, FluidCollisionMode.NEVER, true);
-            if (hit == null || hit.getHitBlock() == null) continue;
-            Block block = hit.getHitBlock(); Material type = block.getType();
-            if (!notable(type)) continue;
-            BlockSeen item = new BlockSeen(type.name(), block.getX(), block.getY(), block.getZ(),
-                    Math.round(eye.distance(block.getLocation().add(.5, .5, .5)) * 10.0) / 10.0,
-                    direction(eye, hit.getHitPosition().clone().subtract(eye.toVector())), true);
-            if (blocks.stream().noneMatch(b -> b.x() == item.x() && b.y() == item.y() && b.z() == item.z())) blocks.add(item);
-        }
-        // An omnidirectional scan complements the distant view rays without loading chunks.
-        if (includeBlocks) {
-            Location origin = bot.getLocation();
-            List<Block> nearby = new ArrayList<>();
-            int cx = origin.getBlockX(), cy = origin.getBlockY(), cz = origin.getBlockZ();
-            for (int dx = -8; dx <= 8; dx++) for (int dy = -4; dy <= 6; dy++) for (int dz = -8; dz <= 8; dz++) {
-                if (dx * dx + dy * dy + dz * dz > 64) continue;
-                int x = cx + dx, y = cy + dy, z = cz + dz;
-                if (y < origin.getWorld().getMinHeight() || y >= origin.getWorld().getMaxHeight()
-                        || !origin.getWorld().isChunkLoaded(x >> 4, z >> 4)) continue;
-                Block block = origin.getWorld().getBlockAt(x, y, z);
-                if (notable(block.getType())) nearby.add(block);
-            }
-            nearby.sort(Comparator.<Block>comparingInt(block -> block.getType() == Material.STONE ? 2
-                            : block.getType().name().endsWith("_LOG") ? 1 : 0)
-                    .thenComparingDouble(block -> block.getLocation().add(.5, .5, .5).distanceSquared(eye)));
-            int added = 0;
-            for (Block block : nearby) {
-                if (added >= 40) break;
-                if (blocks.stream().anyMatch(b -> b.x() == block.getX() && b.y() == block.getY() && b.z() == block.getZ())) continue;
-                Location center = block.getLocation().add(.5, .5, .5);
-                Vector delta = center.toVector().subtract(eye.toVector());
-                blocks.add(new BlockSeen(block.getType().name(), block.getX(), block.getY(), block.getZ(),
-                        Math.round(delta.length() * 10.0) / 10.0, direction(eye, delta), visibleBlockAnyFace(eye, block)));
-                added++;
-            }
-        }
+        List<BlockSeen> blocks = includeBlocks ? visibleSurfaceBlocks(eye, radius) : List.of();
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (var item : bot.getInventory().getStorageContents()) {
             if (item == null || item.getType().isAir()) continue;
@@ -126,8 +88,84 @@ final class AiPerception {
                 timeOfDay, bot.getWorld().hasStorm(), task, List.copyOf(seen), List.copyOf(blocks),
                 bot.getWorld().getName(), bot.getLocation().getBlockX(), bot.getLocation().getBlockY(),
                 bot.getLocation().getBlockZ(), emptySlots, List.copyOf(equipment),
-                List.copyOf(tools), bot.getRemainingAir(), bot.getFireTicks() > 0, dropAhead(bot));
+                List.copyOf(tools), bot.getRemainingAir(), bot.getFireTicks() > 0, dropAhead(bot),
+                bot.getWorld().getHighestBlockYAt(bot.getLocation()) > bot.getEyeLocation().getBlockY(), eye.getYaw(), eye.getPitch());
     }
+    /** Enumerates visible surfaces in the forward 3-D hemisphere, in loaded chunks only. */
+    static List<BlockSeen> visibleSurfaceBlocks(Location eye, double radius) {
+        var world = eye.getWorld();
+        Vector forward = eye.getDirection().normalize();
+        int extent = (int) Math.ceil(radius);
+        int minY = Math.max(world.getMinHeight(), eye.getBlockY() - extent);
+        int maxY = Math.min(world.getMaxHeight() - 1, eye.getBlockY() + extent);
+        double limit = radius * radius;
+        List<BlockSeen> result = new ArrayList<>();
+        for (int x = eye.getBlockX() - extent; x <= eye.getBlockX() + extent; x++) {
+            for (int z = eye.getBlockZ() - extent; z <= eye.getBlockZ() + extent; z++) {
+                if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
+                for (int y = minY; y <= maxY; y++) {
+                    double dx = x + .5 - eye.getX(), dy = y + .5 - eye.getY(), dz = z + .5 - eye.getZ();
+                    // A block near the hemisphere edge may still have a visible front-facing face.
+                    if (dx * dx + dy * dy + dz * dz > (radius + .87) * (radius + .87)
+                            || forward.getX() * dx + forward.getY() * dy + forward.getZ() * dz < -.87) continue;
+                    Block block = world.getBlockAt(x, y, z);
+                    if (block.getType().isAir() || !hasExposedSurface(block)) continue;
+                    RayTraceResult hit = visibleSurface(eye, block, forward, limit);
+                    if (hit == null) continue;
+                    Vector delta = hit.getHitPosition().clone().subtract(eye.toVector());
+                    result.add(new BlockSeen(block.getType().name(), x, y, z,
+                            Math.round(delta.length() * 10.0) / 10.0, direction(eye, delta), true, underwater(block, hit.getHitBlockFace())));
+                }
+            }
+        }
+        result.sort(Comparator.comparingDouble(BlockSeen::distance).thenComparingInt(BlockSeen::x)
+                .thenComparingInt(BlockSeen::y).thenComparingInt(BlockSeen::z));
+        return List.copyOf(result);
+    }
+
+    private static boolean hasExposedSurface(Block block) {
+        boolean fluid = isWater(block.getType());
+        for (org.bukkit.block.BlockFace face : new org.bukkit.block.BlockFace[]{
+                org.bukkit.block.BlockFace.UP, org.bukkit.block.BlockFace.DOWN, org.bukkit.block.BlockFace.NORTH,
+                org.bukkit.block.BlockFace.SOUTH, org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.WEST}) {
+            Block adjacent = block.getRelative(face);
+            if (adjacent.getY() < block.getWorld().getMinHeight() || adjacent.getY() >= block.getWorld().getMaxHeight()
+                    || !block.getWorld().isChunkLoaded(adjacent.getX() >> 4, adjacent.getZ() >> 4)) continue;
+            if (fluid ? adjacent.getType().isAir() : adjacent.isPassable() || isWater(adjacent.getType())) return true;
+        }
+        return false;
+    }
+    private static RayTraceResult visibleSurface(Location eye, Block block, Vector forward, double radiusSquared) {
+        Location base = block.getLocation();
+        double[][] points = {{.5,.5,.5},{.5,.99,.5},{.5,.01,.5},{.99,.5,.5},{.01,.5,.5},{.5,.5,.99},{.5,.5,.01}};
+        for (double[] point : points) {
+            Location target = base.clone().add(point[0], point[1], point[2]);
+            Vector delta = target.toVector().subtract(eye.toVector());
+            double distanceSquared = delta.lengthSquared();
+            if (distanceSquared < .0001 || distanceSquared > radiusSquared || forward.dot(delta) < -1e-9) continue;
+            double distance = Math.sqrt(distanceSquared);
+            Vector ray = delta.multiply(1.0 / distance);
+            if (loadedDistance(eye, ray, distance) + .001 < distance) continue;
+            FluidCollisionMode fluids = isWater(block.getType()) || block.getType() == Material.LAVA
+                    ? FluidCollisionMode.ALWAYS : FluidCollisionMode.NEVER;
+            RayTraceResult hit = eye.getWorld().rayTraceBlocks(eye, ray, distance + .001, fluids, false);
+            if (hit != null && block.equals(hit.getHitBlock())) return hit;
+        }
+        return null;
+    }
+    private static boolean underwater(Block block, org.bukkit.block.BlockFace face) {
+        if (isWater(block.getType())) return true;
+        if (block.getBlockData() instanceof org.bukkit.block.data.Waterlogged waterlogged && waterlogged.isWaterlogged()) return true;
+        if (face == null) return false;
+        Block adjacent = block.getRelative(face);
+        return adjacent.getWorld().isChunkLoaded(adjacent.getX() >> 4, adjacent.getZ() >> 4) && isWater(adjacent.getType());
+    }
+    private static boolean isWater(Material material) { return material == Material.WATER || material == Material.BUBBLE_COLUMN; }
+    static boolean inForwardHemisphere(Location eye, Location target) {
+        if (!eye.getWorld().equals(target.getWorld())) return false;
+        return eye.getDirection().dot(target.toVector().subtract(eye.toVector())) >= -1e-9;
+    }
+
     private static boolean dropAhead(Player bot) {
         Location origin = bot.getLocation();
         Vector forward = origin.getDirection().setY(0);
@@ -144,7 +182,8 @@ final class AiPerception {
     }
     private static boolean notable(Material type) {
         String name = type.name();
-        return name.endsWith("_LOG") || name.endsWith("_ORE") || name.endsWith("_BED")
+        return name.endsWith("_DOOR") || name.endsWith("_FENCE_GATE") || org.bukkit.Tag.BUTTONS.isTagged(type) || type == Material.LEVER
+                || name.endsWith("_LOG") || name.endsWith("_ORE") || name.endsWith("_BED")
                 || name.endsWith("_SHULKER_BOX")
                 || type == Material.STONE || type == Material.CRAFTING_TABLE || type == Material.CHEST
                 || type == Material.TRAPPED_CHEST || type == Material.BARREL

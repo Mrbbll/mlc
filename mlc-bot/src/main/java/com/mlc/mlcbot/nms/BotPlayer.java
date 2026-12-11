@@ -21,8 +21,9 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 /** A real, damageable ServerPlayer with no socket and no login/PlayerList entry. */
 public final class BotPlayer extends ServerPlayer {
-    private float walkForward;
-    private float walkStrafe;
+    private double requestedWorldY;
+    private double requestedWorldX;
+    private double requestedWorldZ;
     private boolean jumpRequested;
     private final JavaPlugin plugin;
     private final boolean simulatesPlayer;
@@ -63,9 +64,9 @@ public final class BotPlayer extends ServerPlayer {
 
     /** Input is a world-space direction; yaw still faces the opponent. */
     public void steer(Vector direction, boolean jump) {
-        double yaw = Math.toRadians(getYRot());
-        walkForward = (float) (-Math.sin(yaw) * direction.getX() + Math.cos(yaw) * direction.getZ());
-        walkStrafe = (float) (Math.cos(yaw) * direction.getX() + Math.sin(yaw) * direction.getZ());
+        requestedWorldY = direction.getY();
+        requestedWorldX = direction.getX();
+        requestedWorldZ = direction.getZ();
         jumpRequested = jump;
     }
 
@@ -78,11 +79,34 @@ public final class BotPlayer extends ServerPlayer {
             lastWeapon = getMainHandItem().copy();
         }
         if (isAlive()) {
-            if (jumpRequested && onGround()) jumpFromGround();
-            if (isInWater() && jumpRequested) setDeltaMovement(getDeltaMovement().add(0, 0.04, 0));
+            if (jumpRequested && onGround()) {
+                // Sprint jumping adds an impulse in the facing direction. Autonomous
+                // movement uses world coordinates and may be looking elsewhere.
+                float facing = getYRot();
+                if (isSprinting() && (requestedWorldX != 0 || requestedWorldZ != 0)) {
+                    setYRot((float) Math.toDegrees(Math.atan2(-requestedWorldX, requestedWorldZ)));
+                }
+                jumpFromGround();
+                setYRot(facing);
+            }
+            else if (jumpRequested && onClimbable()) setDeltaMovement(getDeltaMovement().with(net.minecraft.core.Direction.Axis.Y, 0.2));
+            if (isInWater()) {
+                if (survivalAi) setSwimming(requestedWorldX * requestedWorldX + requestedWorldZ * requestedWorldZ > 0.001);
+                if (jumpRequested || requestedWorldY > 0.01) setDeltaMovement(getDeltaMovement().add(0, 0.04, 0));
+                else if (requestedWorldY < -0.01) setDeltaMovement(getDeltaMovement().add(0, -0.04, 0));
+            } else if (survivalAi && isSwimming()) setSwimming(false);
             setSpeed((float) getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
             double x = getX(), y = getY(), z = getZ();
-            travel(new Vec3(walkStrafe, 0, walkForward));
+            // Direction is requested in world coordinates; yaw can change between scheduling and physics.
+            MovementProjection.Input input = MovementProjection.forYaw(requestedWorldX, requestedWorldZ, getYRot());
+            // Autonomous swim direction is independent of where the bot is looking.
+            // Vanilla swimming applies pitch to travel; neutralize it here because
+            // vertical movement is already controlled by requestedWorldY.
+            float pitch = getXRot();
+            boolean swimmingTravel = survivalAi && isInWater();
+            if (swimmingTravel) setXRot(0);
+            travel(new Vec3(input.strafe(), 0, input.forward()));
+            if (swimmingTravel) setXRot(pitch);
             if (survivalAi) checkMovementStatistics(getX() - x, getY() - y, getZ() - z);
             doCheckFallDamage(getX() - x, getY() - y, getZ() - z, onGround());
             applyEffectsFromBlocks();
@@ -118,6 +142,13 @@ public final class BotPlayer extends ServerPlayer {
 
     @Override
     public void tick() {
+        // Cross-world teleports normally finish when a real client acknowledges loading.
+        // Embedded players have no client, so clear that state after the transfer completes.
+        if (simulatesPlayer && isChangingDimension()) {
+            hasChangedDimension();
+            EmptyConnection.setField(ServerGamePacketListenerImpl.class, connection, "waitingForRespawn", false);
+            EmptyConnection.setField(ServerGamePacketListenerImpl.class, connection, "clientLoadedTimeoutTimer", 0);
+        }
         super.tick();
         // Fake connections don't tick doTick as connected players do.
         doTick();
