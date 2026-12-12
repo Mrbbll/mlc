@@ -93,6 +93,12 @@ final class AiPersistence {
         return section == null ? Set.of() : Set.copyOf(section.getKeys(false));
     }
     boolean contains(String name) { return data.contains("players." + name.toLowerCase(java.util.Locale.ROOT)); }
+    AiGoalManager goals(String name) {
+        return AiGoalManager.load(data.getString("players." + name.toLowerCase(java.util.Locale.ROOT) + ".goals"));
+    }
+    void goals(String name, AiGoalManager goals) {
+        data.set("players." + name.toLowerCase(java.util.Locale.ROOT) + ".goals", goals.save());
+    }
     void capture(Player player, Location location) {
         String path = "players." + player.getName().toLowerCase(java.util.Locale.ROOT);
         data.set(path + ".name", player.getName());
@@ -105,7 +111,29 @@ final class AiPersistence {
         data.set(path + ".saturation", player.getSaturation());
         data.set(path + ".health", Math.max(1.0, player.getHealth()));
     }
-    void restoreFullHealth(String name) { data.set("players." + name.toLowerCase(java.util.Locale.ROOT) + ".health", 20.0); }
+    void recordDeath(String name, String damage, String source, long now) {
+        String path = "players." + name.toLowerCase(java.util.Locale.ROOT);
+        data.set(path + ".health", 20.0);
+        data.set(path + ".food", 20);
+        data.set(path + ".saturation", 5.0);
+        data.set(path + ".last-death.at", now);
+        data.set(path + ".last-death.cause", damage);
+        data.set(path + ".last-death.source", source);
+    }
+
+    com.google.gson.JsonObject lastDeath(String name, long now) {
+        String path = "players." + name.toLowerCase(java.util.Locale.ROOT) + ".last-death";
+        long at = data.getLong(path + ".at", 0);
+        if (at <= 0) return null;
+        var death = new com.google.gson.JsonObject();
+        death.addProperty("seconds_ago", Math.max(0, now - at) / 1000);
+        death.addProperty("cause", data.getString(path + ".cause", "unknown"));
+        if (data.contains(path + ".source")) death.addProperty("source", data.getString(path + ".source"));
+        death.addProperty("respawned", true);
+        death.addProperty("kept_inventory", true);
+        return death;
+    }
+
     void remove(String name) { data.set("players." + name.toLowerCase(java.util.Locale.ROOT), null); save(); }
     String name(String key) { return data.getString("players." + key + ".name", key); }
     Location location(String key) { return readLocation("players." + key + ".location"); }

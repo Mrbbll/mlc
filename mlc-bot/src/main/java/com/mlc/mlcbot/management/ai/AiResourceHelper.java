@@ -7,7 +7,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
@@ -114,52 +113,23 @@ final class AiResourceHelper {
             Map<String, Long> unavailableResources,
             long now) {
         String key = normalizeResourceKey(resourceKey);
-        if (seenBlocks != null && !seenBlocks.isEmpty()) {
-            Optional<AiPerception.BlockSeen> visibleFirst = seenBlocks.stream()
-                    .filter(b -> {
-                        Material mat = Material.matchMaterial(b.material());
-                        return mat != null && matchesBlock(mat, key);
-                    })
-                    .filter(b -> unavailableResources.getOrDefault(
-                            AiBody.resourceKey(bot.getWorld().getUID(), b.x(), b.y(), b.z()), 0L) <= now)
-                    .filter(b -> bot.getWorld().isChunkLoaded(b.x() >> 4, b.z() >> 4)
-                            && AiInventoryCapacity.canGather(bot, bot.getWorld().getBlockAt(b.x(), b.y(), b.z())))
-                    .sorted(Comparator.comparing((AiPerception.BlockSeen b) -> !b.visible())
-                            .thenComparingDouble(AiPerception.BlockSeen::distance))
-                    .findFirst();
-            if (visibleFirst.isPresent()) return visibleFirst;
-        }
-        Location origin = bot.getLocation();
-        var world = origin.getWorld();
-        int cx = origin.getBlockX(), cy = origin.getBlockY(), cz = origin.getBlockZ();
-        AiPerception.BlockSeen best = null;
-        double bestScore = Double.MAX_VALUE;
-        for (int dx = -18; dx <= 18; dx++) {
-            for (int dy = -6; dy <= 10; dy++) {
-                for (int dz = -18; dz <= 18; dz++) {
-                    int x = cx + dx, y = cy + dy, z = cz + dz;
-                    if (y < world.getMinHeight() || y >= world.getMaxHeight() || !world.isChunkLoaded(x >> 4, z >> 4)) continue;
-                    Block block = world.getBlockAt(x, y, z);
-                    if (!matchesBlock(block.getType(), key)) continue;
-                    String rKey = AiBody.resourceKey(world.getUID(), x, y, z);
-                    if (unavailableResources.getOrDefault(rKey, 0L) > now) continue;
-                    if (!AiInventoryCapacity.canGather(bot, block)) continue;
-                    double distSq = dx * dx + dy * dy + dz * dz;
-                    if (distSq < bestScore) {
-                        bestScore = distSq;
-                        best = new AiPerception.BlockSeen(
-                                block.getType().name(),
-                                x,
-                                y,
-                                z,
-                                Math.round(Math.sqrt(distSq) * 10.0) / 10.0,
-                                "nearby",
-                                AiPerception.visibleBlockAnyFace(bot.getEyeLocation(), block));
-                    }
-                }
-            }
-        }
-        return Optional.ofNullable(best);
+        if (seenBlocks == null) return Optional.empty();
+        // Do not select buried ore or stone through walls when the visible list is exhausted.
+        return seenBlocks.stream().filter(AiPerception.BlockSeen::visible)
+                .filter(b -> matchesBlock(Material.matchMaterial(b.material()), key))
+                .sorted(Comparator.comparingDouble(AiPerception.BlockSeen::distance))
+                .filter(b -> available(bot, b, unavailableResources, now))
+                .findFirst();
+    }
+
+    static boolean available(Player bot, AiPerception.BlockSeen seen, Map<String, Long> unavailable, long now) {
+        var world = bot.getWorld();
+        String key = AiBody.resourceKey(world.getUID(), seen.x(), seen.y(), seen.z());
+        if (unavailable.getOrDefault(key, 0L) > now || !world.isChunkLoaded(seen.x() >> 4, seen.z() >> 4)) return false;
+        Block block = world.getBlockAt(seen.x(), seen.y(), seen.z());
+        return seen.visible() && block.getType().name().equals(seen.material())
+                && AiPerception.visibleBlockAnyFace(bot.getEyeLocation(), block)
+                && AiInventoryCapacity.canGather(bot, block);
     }
 
     static boolean looksActionableInstruction(String text) {

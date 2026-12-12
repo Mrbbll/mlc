@@ -50,7 +50,7 @@ final class AiPerception {
             Vector delta = target.toVector().subtract(eye.toVector());
             double distance = delta.length();
             if (distance > radius || distance < 0.01) continue;
-            if (distance > 6 && !visible(eye, target)) continue;
+            if (!visible(eye, target)) continue;
             String name = entity instanceof Player player ? player.getName()
                     : entity instanceof Item item ? "ITEM:" + item.getItemStack().getType().name() : entity.getType().name();
             String held = entity instanceof Player player ? player.getInventory().getItemInMainHand().getType().name() : "";
@@ -131,7 +131,8 @@ final class AiPerception {
             Block adjacent = block.getRelative(face);
             if (adjacent.getY() < block.getWorld().getMinHeight() || adjacent.getY() >= block.getWorld().getMaxHeight()
                     || !block.getWorld().isChunkLoaded(adjacent.getX() >> 4, adjacent.getZ() >> 4)) continue;
-            if (fluid ? adjacent.getType().isAir() : adjacent.isPassable() || isWater(adjacent.getType())) return true;
+            if (fluid ? adjacent.getType().isAir() : adjacent.isPassable() || isWater(adjacent.getType())
+                    || transparentForVision(adjacent.getType())) return true;
         }
         return false;
     }
@@ -146,13 +147,42 @@ final class AiPerception {
             double distance = Math.sqrt(distanceSquared);
             Vector ray = delta.multiply(1.0 / distance);
             if (loadedDistance(eye, ray, distance) + .001 < distance) continue;
-            FluidCollisionMode fluids = isWater(block.getType()) || block.getType() == Material.LAVA
-                    ? FluidCollisionMode.ALWAYS : FluidCollisionMode.NEVER;
-            RayTraceResult hit = eye.getWorld().rayTraceBlocks(eye, ray, distance + .001, fluids, false);
-            if (hit != null && block.equals(hit.getHitBlock())) return hit;
+            RayTraceResult hit = traceVisibleSurface(eye, ray, distance + .001, block);
+            if (hit != null) return hit;
         }
         return null;
     }
+    /** Water and glass are transparent to vision; lava and opaque blocks still occlude it. */
+    static RayTraceResult traceVisibleSurface(Location eye, Vector ray, double distance, Block target) {
+        RayTraceResult hit = traceVision(eye, ray, distance, target);
+        return hit != null && target.equals(hit.getHitBlock()) ? hit : null;
+    }
+
+    private static RayTraceResult traceVision(Location eye, Vector ray, double distance, Block target) {
+        double travelled = 0;
+        int budget = Math.max(8, (int) Math.ceil(distance * 4) + 8);
+        for (int i = 0; i < budget && travelled < distance; i++) {
+            Location from = eye.clone().add(ray.clone().multiply(travelled));
+            RayTraceResult hit = eye.getWorld().rayTraceBlocks(from, ray, distance - travelled, FluidCollisionMode.ALWAYS, false);
+            if (hit == null || hit.getHitBlock() == null) return null;
+            Block obstruction = hit.getHitBlock();
+            if (obstruction.equals(target)) return hit;
+            if (!isWater(obstruction.getType()) && !transparentForVision(obstruction.getType())) return hit;
+            double exit = Double.POSITIVE_INFINITY;
+            if (Math.abs(ray.getX()) > 1e-12) exit = Math.min(exit, ((ray.getX() > 0 ? obstruction.getX() + 1.0 : obstruction.getX()) - eye.getX()) / ray.getX());
+            if (Math.abs(ray.getY()) > 1e-12) exit = Math.min(exit, ((ray.getY() > 0 ? obstruction.getY() + 1.0 : obstruction.getY()) - eye.getY()) / ray.getY());
+            if (Math.abs(ray.getZ()) > 1e-12) exit = Math.min(exit, ((ray.getZ() > 0 ? obstruction.getZ() + 1.0 : obstruction.getZ()) - eye.getZ()) / ray.getZ());
+            if (!Double.isFinite(exit)) return null;
+            travelled = Math.max(travelled + .0001, exit + .0001);
+        }
+        return null;
+    }
+    private static boolean transparentForVision(Material type) {
+        String name = type.name();
+        return type == Material.GLASS || type == Material.GLASS_PANE || type == Material.ICE
+                || name.endsWith("_STAINED_GLASS") || name.endsWith("_STAINED_GLASS_PANE");
+    }
+
     private static boolean underwater(Block block, org.bukkit.block.BlockFace face) {
         if (isWater(block.getType())) return true;
         if (block.getBlockData() instanceof org.bukkit.block.data.Waterlogged waterlogged && waterlogged.isWaterlogged()) return true;
@@ -207,7 +237,7 @@ final class AiPerception {
         if (distance < .01) return true;
         Vector direction = delta.normalize();
         if (loadedDistance(eye, direction, distance) + .001 < distance) return false;
-        RayTraceResult hit = eye.getWorld().rayTraceBlocks(eye, direction, distance, FluidCollisionMode.NEVER, true);
+        RayTraceResult hit = traceVision(eye, direction, distance, null);
         return hit == null || hit.getHitPosition().distanceSquared(eye.toVector()) >= distance * distance - .1;
     }
     static boolean visibleBlock(Location eye, Block block) {

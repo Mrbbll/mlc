@@ -19,6 +19,8 @@ final class AiToolSchemas {
             "interact_block",
             "craft_goal",
             "gather_resource",
+            "dig_tunnel",
+            "descend_pillar",
             "smelt_item",
             "inspect_furnace",
             "container_action",
@@ -42,6 +44,8 @@ final class AiToolSchemas {
             "interact_block",
             "craft_goal",
             "gather_resource",
+            "dig_tunnel",
+            "descend_pillar",
             "smelt_item",
             "inspect_furnace",
             "container_action",
@@ -50,6 +54,14 @@ final class AiToolSchemas {
             "combat_response",
             "set_goal",
             "organize_inventory");
+
+    static boolean allowedDuringScript(String tool, boolean human) {
+        return switch (tool) {
+            case "chat_reply", "remember_landmark", "forget_landmark" -> true;
+            case "cancel_task" -> human;
+            default -> false;
+        };
+    }
 
     private AiToolSchemas() {}
 
@@ -62,8 +74,14 @@ final class AiToolSchemas {
         add(tools, "craft_goal",
                 "【推荐】自动递归规划并完成合成目标（自动解决缺木头/木板/木棍/制作工作台/放置工作台/熔炼等全部前置步骤）",
                 "{\"type\":\"object\",\"properties\":{\"item\":{\"type\":\"string\",\"description\":\"目标物品英文ID，例如 WOODEN_SWORD, STONE_PICKAXE, FURNACE, TORCH\"},\"count\":{\"type\":\"integer\",\"description\":\"需要制作的数量，默认 1\"}},\"required\":[\"item\"]}");
+        add(tools, "descend_pillar",
+                "从脚下的单格柱顶逐格拆柱下到地面。需要确认整根柱子有支撑和安全出口，不能用于挖井。",
+                "{\"type\":\"object\",\"properties\":{}}");
+        add(tools, "dig_tunnel",
+                "从当前位置沿面朝的主要方向修建下行阶梯矿道，遇危险绕行或停止。仅在明确要求开挖矿道时用；采矿请用 gather_resource。",
+                "{\"type\":\"object\",\"properties\":{\"length\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":160,\"description\":\"前进格数，默认8，受服务器上限约束\"}}}");
         add(tools, "gather_resource",
-                "【推荐】持续收集指定数量的资源（会自动寻找多棵树或矿脉直至集齐，并清理挡路树叶）",
+                "【推荐】持续收集指定数量的资源（会自动寻找多棵树或矿脉直至集齐，并清理挡路树叶，矿石不可见时会自主规划阶梯矿道探矿）",
                 "{\"type\":\"object\",\"properties\":{\"resource\":{\"type\":\"string\",\"description\":\"资源类型，如 LOG, STONE, COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, SAND, DIRT\"},\"count\":{\"type\":\"integer\",\"description\":\"目标收集数量，默认 4\"}},\"required\":[\"resource\"]}");
         add(tools, "smelt_item",
                 "使用或放置熔炉熔炼物品并自动取出成品",
@@ -72,7 +90,7 @@ final class AiToolSchemas {
                 "{\"type\":\"object\",\"properties\":{\"identifier\":{\"type\":\"string\"}}}");
         add(tools, "container_action",
                 "向附近箱子/木桶存入(DEPOSIT)或取出(WITHDRAW)物品",
-                "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"DEPOSIT\",\"WITHDRAW\"]},\"item\":{\"type\":\"string\",\"description\":\"物品英文名；存物时可省略以自动存入多余杂物\"},\"count\":{\"type\":\"integer\",\"description\":\"数量，默认 16\"}},\"required\":[\"action\"]}");
+                "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"DEPOSIT\",\"WITHDRAW\"]},\"item\":{\"type\":\"string\",\"description\":\"取物必须填写有效物品英文名，存物时可省略以自动存入多余杂物\"},\"count\":{\"type\":\"integer\",\"description\":\"数量，默认 16\"}},\"required\":[\"action\"]}");
         add(tools, "sleep_in_bed",
                 "在夜晚或雷暴时使用附近或背包里的床睡觉并设置重生点",
                 "{\"type\":\"object\",\"properties\":{}}");

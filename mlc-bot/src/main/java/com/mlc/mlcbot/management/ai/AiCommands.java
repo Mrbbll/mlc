@@ -17,6 +17,7 @@ public interface AiCommands {
     int removeAll();
     List<AiSummary> list();
     Optional<Location> location(String name);
+    void manageGoal(CommandSender sender, String name, String action, String value);
     void showStatus(CommandSender requester);
     void showAffinity(CommandSender requester, String botName, String playerName);
     void reload(CommandSender requester);

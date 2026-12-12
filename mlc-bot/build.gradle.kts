@@ -28,3 +28,11 @@ tasks.test {
         listOf("-javaagent:${mockitoAgent.singleFile.absolutePath}")
     })
 }
+
+// Compile the standalone Paper smoke plugin without putting it on the JUnit runtime classpath.
+val integrationTest = sourceSets.create("integrationTest") {
+    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+}
+tasks.test {
+    dependsOn(integrationTest.compileJavaTaskName)
+}

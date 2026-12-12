@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -110,7 +109,7 @@ final class AiDependencyPlanner {
         Map<Material, Integer> counts = new EnumMap<>(Material.class);
         if (inventory == null) return counts;
         for (ItemStack item : inventory.getStorageContents()) {
-            if (item == null || item.getType().isAir() || item.getAmount() <= 0) continue;
+            if (!AiItemPolicy.ordinary(item)) continue;
             counts.merge(item.getType(), item.getAmount(), Integer::sum);
         }
         return counts;
@@ -259,13 +258,11 @@ final class AiDependencyPlanner {
 
     private static FurnaceRecipe findFurnaceRecipe(Material target, Map<Material, Integer> inv) {
         FurnaceRecipe fallback = null;
-        Iterator<Recipe> it = Bukkit.recipeIterator();
-        while (it.hasNext()) {
-            Recipe recipe = it.next();
-            if (!(recipe instanceof FurnaceRecipe furnace)) continue;
-            if (furnace.getResult().getType() != target) continue;
+        for (FurnaceRecipe furnace : AiCookingRecipes.forOutput(target)) {
             if (countAvailable(furnace.getInputChoice(), inv) > 0) return furnace;
-            if (fallback == null) fallback = furnace;
+            if (fallback == null || furnace.getInputChoice().test(new ItemStack(Material.RAW_IRON))
+                    || furnace.getInputChoice().test(new ItemStack(Material.RAW_GOLD))
+                    || furnace.getInputChoice().test(new ItemStack(Material.RAW_COPPER))) fallback = furnace;
         }
         return fallback;
     }

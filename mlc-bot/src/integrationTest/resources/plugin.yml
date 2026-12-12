@@ -1,4 +1,0 @@
-name: AiNavigationSmoke
-version: 1
-main: com.mlc.mlcbot.management.ai.AiNavigationSmoke
-api-version: '26.3'

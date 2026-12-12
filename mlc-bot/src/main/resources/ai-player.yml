@@ -40,6 +40,13 @@ privacy:
   send-social-memory: true
 
 behavior:
+  pillar-descent:
+    enabled: true
+    max-blocks: 32
+  mining:
+    enabled: true
+    # 单次探矿或直接挖矿道的最大前进格数，范围 1–160。
+    max-steps: 160
   auto-eat: true
   collect-drops: true
   self-defense: true
@@ -50,3 +57,19 @@ multi-agent:
   chat-radius: 16.0
   cooldown-ms: 6000
   max-consecutive-turns: 3
+
+# 自主目标的权重。玩家委托、紧急进食与安全动作独立于发展偏好。
+autonomy:
+  enabled: true
+  cooperation: true
+  hunt: false
+  weights:
+    mining: 1.0
+    building: 1.0
+    exploration: 1.0
+    farming: 1.0
+    social: 1.0
+  players: {}
+  # players:
+  #   deepseek_1:
+  #     mining: 1.5

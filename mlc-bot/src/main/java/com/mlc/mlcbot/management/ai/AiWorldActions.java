@@ -136,64 +136,6 @@ final class AiWorldActions {
         return Tag.LEAVES.isTagged(type) || SOFT_OBSTRUCTIONS.contains(type);
     }
 
-    static boolean hasNearbyBlock(Location center, Material type, int radius) {
-        return findNearestBlock(center, type, radius) != null;
-    }
-
-    static Block findNearestBlock(Location center, Material type, int radius) {
-        if (center == null || center.getWorld() == null || type == null) return null;
-        return findNearestBlockMatching(center, radius, b -> b.getType() == type);
-    }
-
-    static Block findNearestFurnace(Location center, int radius) {
-        return findNearestBlockMatching(center, radius, b -> {
-            Material t = b.getType();
-            return t == Material.FURNACE || t == Material.BLAST_FURNACE || t == Material.SMOKER;
-        });
-    }
-
-    static Block findNearestContainer(Location center, int radius) {
-        return findNearestBlockMatching(center, radius, b -> {
-            Material t = b.getType();
-            return t == Material.CHEST || t == Material.TRAPPED_CHEST || t == Material.BARREL
-                    || Tag.SHULKER_BOXES.isTagged(t);
-        });
-    }
-
-    static Block findNearestBed(Location center, int radius) {
-        return findNearestBlockMatching(center, radius, b -> Tag.BEDS.isTagged(b.getType()));
-    }
-
-    private static Block findNearestBlockMatching(
-            Location center,
-            int radius,
-            java.util.function.Predicate<Block> predicate) {
-        World world = center.getWorld();
-        if (world == null) return null;
-        int ox = center.getBlockX(), oy = center.getBlockY(), oz = center.getBlockZ();
-        int minY = Math.max(world.getMinHeight() + 1, oy - 4);
-        int maxY = Math.min(world.getMaxHeight() - 2, oy + 5);
-        Block best = null;
-        double bestDistSq = Double.MAX_VALUE;
-        for (int x = ox - radius; x <= ox + radius; x++) {
-            for (int z = oz - radius; z <= oz + radius; z++) {
-                if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
-                for (int y = minY; y <= maxY; y++) {
-                    Block b = world.getBlockAt(x, y, z);
-                    if (!predicate.test(b)) continue;
-                    double d = (x + 0.5 - center.getX()) * (x + 0.5 - center.getX())
-                            + (y + 0.5 - center.getY()) * (y + 0.5 - center.getY())
-                            + (z + 0.5 - center.getZ()) * (z + 0.5 - center.getZ());
-                    if (d < bestDistSq) {
-                        bestDistSq = d;
-                        best = b;
-                    }
-                }
-            }
-        }
-        return best;
-    }
-
     static Location findPlaceableAdjacentCell(Player bot) {
         Location center = bot.getLocation();
         World world = center.getWorld();
@@ -305,10 +247,12 @@ final class AiWorldActions {
                 ? new BlockPlaceEvent(block, previousState, below, inHand, bot, true, EquipmentSlot.HAND)
                 : new org.bukkit.event.block.BlockMultiPlaceEvent(List.of(previousState, otherBedPrevious), below, inHand, bot, true, EquipmentSlot.HAND);
         Bukkit.getPluginManager().callEvent(event);
-        if (event.isCancelled() || !event.canBuild()) {
+        ItemStack current = inv.getItem(slot);
+        boolean changed = !AiItemPolicy.ordinary(current) || !inHand.isSimilar(current);
+        if (event.isCancelled() || !event.canBuild() || changed) {
             previousState.update(true, false);
             if (otherBedPrevious != null) otherBedPrevious.update(true, false);
-            return "PLACE_PROTECTED";
+            return changed ? "PLACE_MATERIAL_CHANGED" : "PLACE_PROTECTED";
         }
         if (block.getType() != blockType) return "PLACE_CHANGED";
         if (otherBed == null) block.setBlockData(block.getBlockData(), true);
@@ -471,7 +415,7 @@ final class AiWorldActions {
         ItemStack[] contents = inv.getStorageContents();
         for (int i = 0; i < contents.length && remaining > 0; i++) {
             ItemStack stack = contents[i];
-            if (stack == null || stack.getType().isAir()) continue;
+            if (!AiItemPolicy.ordinary(stack)) continue;
             if (itemType != null && stack.getType() != itemType) continue;
             int take = Math.min(remaining, stack.getAmount());
             ItemStack dropped = stack.clone();
@@ -524,11 +468,8 @@ final class AiWorldActions {
             int requestedCount) {
         if (containerBlock == null) return "NO_CONTAINER_NEARBY";
         Player bot = handle.player();
-        PlayerInteractEvent interact = new PlayerInteractEvent(
-                bot, Action.RIGHT_CLICK_BLOCK, bot.getInventory().getItemInMainHand(),
-                containerBlock, BlockFace.UP, EquipmentSlot.HAND);
-        Bukkit.getPluginManager().callEvent(interact);
-        if (interact.useInteractedBlock() == Event.Result.DENY) return "CONTAINER_PROTECTED";
+        if (!deposit && filterType == null) return "MISSING_ITEM_FILTER";
+        if (!AiBlockAccess.interact(bot, containerBlock)) return "CONTAINER_PROTECTED";
 
         BlockState state = containerBlock.getState(false);
         if (!(state instanceof Container container)) return "NOT_A_CONTAINER";
@@ -536,7 +477,8 @@ final class AiWorldActions {
         lookAt(handle, containerBlock.getLocation().add(0.5, 0.5, 0.5));
         handle.swingMainHand();
 
-        Inventory containerInv = container.getInventory();
+        Inventory containerInv = container instanceof org.bukkit.block.Chest chest
+                ? chest.getBlockInventory() : container.getInventory();
         PlayerInventory botInv = bot.getInventory();
         int limit = requestedCount <= 0 ? 64 * 9 : requestedCount;
 
@@ -560,7 +502,7 @@ final class AiWorldActions {
         int slots = source instanceof PlayerInventory ? 36 : source.getSize();
         for (int i = 0; i < slots && remaining > 0; i++) {
             ItemStack stack = source.getItem(i);
-            if (stack == null || stack.getType().isAir()) continue;
+            if (!AiItemPolicy.ordinary(stack)) continue;
             if (filterType != null && stack.getType() != filterType) continue;
             if (filterType == null && skipCoreGear && isCoreSurvivalItem(stack.getType())) continue;
 
@@ -592,17 +534,10 @@ final class AiWorldActions {
                 || type == Material.SHIELD || type == Material.TOTEM_OF_UNDYING || type.isEdible();
     }
 
-    /**
-     * Loads smelting input and fuel into a live furnace or collects finished output.
-     * Returns status tokens consumed by AiBody's smelting task loop.
-     */
     /** Checks access before exposing the observed furnace slots to the model. */
     static String inspectFurnace(Player bot, Block block) {
         if (block == null || !(block.getState(false) instanceof Furnace)) return "NOT_A_FURNACE";
-        PlayerInteractEvent event = new PlayerInteractEvent(bot, Action.RIGHT_CLICK_BLOCK,
-                bot.getInventory().getItemInMainHand(), block, BlockFace.UP, EquipmentSlot.HAND);
-        Bukkit.getPluginManager().callEvent(event);
-        if (event.useInteractedBlock() == Event.Result.DENY) return "FURNACE_PROTECTED";
+        if (!AiBlockAccess.interact(bot, block)) return "FURNACE_PROTECTED";
         if (!(block.getState(false) instanceof Furnace current)) return "NOT_A_FURNACE";
         return "FURNACE_INSPECTION|" + describeFurnace(current);
     }
@@ -618,149 +553,13 @@ final class AiWorldActions {
         return observation.toString();
     }
     private static String describeFurnaceSlot(ItemStack item) {
-        return isEmpty(item) ? "EMPTY" : item.getType().name() + " x" + item.getAmount();
-    }
-
-    static String stepSmelting(
-            VirtualPlayerAdapter handle,
-            Block furnaceBlock,
-            Material inputType,
-            Material fuelType,
-            int desiredCount, boolean started) {
-        if (furnaceBlock == null) return "NO_FURNACE_NEARBY";
-        Player bot = handle.player();
-        PlayerInteractEvent interact = new PlayerInteractEvent(
-                bot, Action.RIGHT_CLICK_BLOCK, bot.getInventory().getItemInMainHand(),
-                furnaceBlock, BlockFace.UP, EquipmentSlot.HAND);
-        Bukkit.getPluginManager().callEvent(interact);
-        if (interact.useInteractedBlock() == Event.Result.DENY) return "FURNACE_PROTECTED";
-
-        BlockState state = furnaceBlock.getState(false);
-        if (!(state instanceof Furnace furnace)) return "NOT_A_FURNACE";
-
-        lookAt(handle, furnaceBlock.getLocation().add(0.5, 0.5, 0.5));
-        FurnaceInventory fInv = furnace.getInventory();
-        PlayerInventory botInv = bot.getInventory();
-        if (!started && (!isEmpty(fInv.getSmelting()) || !isEmpty(fInv.getFuel()) || !isEmpty(fInv.getResult()) || furnace.getBurnTime() > 0)) return "FURNACE_BUSY|" + describeFurnace(furnace);
-        Material expected = smeltingResult(inputType, furnaceBlock.getType());
-        if (expected == null) return "NO_SMELTING_RECIPE";
-        if (!isEmpty(fInv.getSmelting()) && fInv.getSmelting().getType() != inputType) return "FURNACE_CONTENT_CHANGED|" + describeFurnace(furnace);
-        if (!isEmpty(fInv.getResult()) && fInv.getResult().getType() != expected) return "FURNACE_CONTENT_CHANGED|" + describeFurnace(furnace);
-
-        // Collect finished output if ready or if we have already produced enough.
-        ItemStack result = fInv.getResult();
-        if (result != null && !result.getType().isAir()
-                && (result.getAmount() >= desiredCount || isFurnaceEmptyOfInput(fInv))) {
-            int qty = result.getAmount();
-            Material resMat = result.getType();
-            Map<Integer, ItemStack> overflow = botInv.addItem(result.clone());
-            int left = overflow.values().stream().mapToInt(ItemStack::getAmount).sum();
-            if (left <= 0) {
-                fInv.setResult(null);
-            } else {
-                result.setAmount(left);
-                fInv.setResult(result);
-            }
-            handle.swingMainHand();
-            return "SMELTED_" + (qty - left) + "_" + resMat.name();
-        }
-
-        if (!started && isEmpty(fInv.getFuel()) && furnace.getBurnTime() <= 0
-                && (fuelType == null ? pickFirstFuelInInventory(botInv) : findInventorySlot(botInv, fuelType) < 0 ? null : fuelType) == null) return "MISSING_SMELT_FUEL";
-        // Load input if empty or matching type and below desired amount.
-        ItemStack curInput = fInv.getSmelting();
-        if (inputType != null && (curInput == null || curInput.getType().isAir())) {
-            int loaded = moveMaterialToSlot(botInv, inputType, Math.max(1, desiredCount), fInv::setSmelting);
-            if (loaded <= 0) return "MISSING_SMELT_INPUT";
-            handle.swingMainHand();
-        }
-
-        // Load fuel if needed.
-        ItemStack curFuel = fInv.getFuel();
-        if ((curFuel == null || curFuel.getType().isAir()) && furnace.getBurnTime() <= 0) {
-            Material resolvedFuel = fuelType != null ? fuelType : pickFirstFuelInInventory(botInv);
-            if (resolvedFuel == null) return "MISSING_SMELT_FUEL";
-            int fuelCount = resolvedFuel == Material.COAL || resolvedFuel == Material.CHARCOAL
-                    ? Math.max(1, (desiredCount + 7) / 8)
-                    : Math.max(1, desiredCount);
-            int loaded = moveMaterialToSlot(botInv, resolvedFuel, fuelCount, fInv::setFuel);
-            if (loaded <= 0) return "MISSING_SMELT_FUEL";
-            handle.swingMainHand();
-        }
-
-        return "SMELTING_IN_PROGRESS";
-    }
-
-    private static boolean isEmpty(ItemStack item) { return item == null || item.getType().isAir() || item.getAmount() <= 0; }
-
-    private static Material smeltingResult(Material input, Material furnaceType) {
-        if (input == null) return null;
-        var recipes = Bukkit.recipeIterator();
-        while (recipes.hasNext()) {
-            var recipe = recipes.next();
-            if (!(recipe instanceof org.bukkit.inventory.CookingRecipe<?> cooking)) continue;
-            if (furnaceType == Material.FURNACE && !(recipe instanceof org.bukkit.inventory.FurnaceRecipe)
-                    || furnaceType == Material.BLAST_FURNACE && !(recipe instanceof org.bukkit.inventory.BlastingRecipe)
-                    || furnaceType == Material.SMOKER && !(recipe instanceof org.bukkit.inventory.SmokingRecipe)) continue;
-            if (cooking.getInputChoice().test(new ItemStack(input))) return cooking.getResult().getType();
-        }
-        return null;
-    }
-
-    private static boolean isFurnaceEmptyOfInput(FurnaceInventory inv) {
-        ItemStack in = inv.getSmelting();
-        return in == null || in.getType().isAir() || in.getAmount() <= 0;
-    }
-
-    private static Material pickFirstFuelInInventory(PlayerInventory inv) {
-        if (findInventorySlot(inv, Material.COAL) >= 0) return Material.COAL;
-        if (findInventorySlot(inv, Material.CHARCOAL) >= 0) return Material.CHARCOAL;
-        for (ItemStack item : inv.getStorageContents()) {
-            if (item == null || item.getType().isAir()) continue;
-            if (Tag.PLANKS.isTagged(item.getType()) || Tag.LOGS.isTagged(item.getType())) return item.getType();
-        }
-        return null;
-    }
-
-    private static int moveMaterialToSlot(
-            PlayerInventory botInv,
-            Material material,
-            int maxAmount,
-            java.util.function.Consumer<ItemStack> setter) {
-        int remaining = maxAmount;
-        int moved = 0;
-        ItemStack[] contents = botInv.getStorageContents();
-        ItemStack combined = null;
-        for (int i = 0; i < contents.length && remaining > 0; i++) {
-            ItemStack item = contents[i];
-            if (item == null || item.getType() != material) continue;
-            int take = Math.min(remaining, item.getAmount());
-            if (combined == null) {
-                combined = item.clone();
-                combined.setAmount(take);
-            } else {
-                combined.setAmount(combined.getAmount() + take);
-            }
-            if (take >= item.getAmount()) botInv.setItem(i, null);
-            else {
-                item.setAmount(item.getAmount() - take);
-                botInv.setItem(i, item);
-            }
-            moved += take;
-            remaining -= take;
-        }
-        if (combined != null) setter.accept(combined);
-        return moved;
+        return item == null || item.getType().isAir() ? "EMPTY" : item.getType().name() + " x" + item.getAmount();
     }
 
     static String sleepInBed(VirtualPlayerAdapter handle, Block bedBlock) {
         if (bedBlock == null) return "NO_BED_NEARBY";
         Player bot = handle.player();
-        PlayerInteractEvent interact = new PlayerInteractEvent(
-                bot, Action.RIGHT_CLICK_BLOCK, bot.getInventory().getItemInMainHand(),
-                bedBlock, BlockFace.UP, EquipmentSlot.HAND);
-        Bukkit.getPluginManager().callEvent(interact);
-        if (interact.useInteractedBlock() == Event.Result.DENY) return "BED_PROTECTED";
+        if (!Tag.BEDS.isTagged(bedBlock.getType()) || !AiBlockAccess.interact(bot, bedBlock)) return "BED_PROTECTED";
 
         lookAt(handle, bedBlock.getLocation().add(0.5, 0.5, 0.5));
         bot.setRespawnLocation(bedBlock.getLocation(), false);
@@ -775,7 +574,7 @@ final class AiWorldActions {
 
     static Material findBedInInventory(PlayerInventory inv) {
         for (ItemStack item : inv.getStorageContents()) {
-            if (item != null && Tag.BEDS.isTagged(item.getType())) return item.getType();
+            if (AiItemPolicy.ordinary(item) && Tag.BEDS.isTagged(item.getType())) return item.getType();
         }
         return null;
     }
@@ -784,7 +583,7 @@ final class AiWorldActions {
         ItemStack[] contents = inv.getStorageContents();
         for (int i = 0; i < contents.length; i++) {
             ItemStack item = contents[i];
-            if (item != null && item.getType() == type && item.getAmount() > 0) return i;
+            if (AiItemPolicy.ordinary(item) && item.getType() == type) return i;
         }
         return -1;
     }

@@ -37,7 +37,7 @@ public final class AiBotCommand implements BasicCommand {
     public LiteralCommandNode<CommandSourceStack> tree() {
         var root = Commands.literal("aibot")
                 .executes(this::dispatch);
-        for (String name : List.of("spawn", "remove", "list", "tp", "status", "reload", "migrate", "forget", "affinity")) {
+        for (String name : List.of("spawn", "remove", "list", "tp", "status", "reload", "migrate", "forget", "affinity", "goal")) {
             root.then(subBranch(name));
         }
         return root.build();
@@ -86,6 +86,10 @@ public final class AiBotCommand implements BasicCommand {
                 case "remove" -> remove(sender, args);
                 case "list" -> list(sender, args);
                 case "tp" -> teleport(sender, args);
+                case "goal" -> {
+                    if (args.length < 2 || args.length > 4) throw new IllegalArgumentException("用法 /aibot goal <名字> [queue|pause|resume|cancel|home|focus|assist] [参数]");
+                    aiPlayers.manageGoal(sender, args[1], args.length > 2 ? args[2] : "status", args.length > 3 ? args[3] : "");
+                }
                 case "status" -> {
                     if (args.length != 1) throw new IllegalArgumentException("用法: /aibot status");
                     aiPlayers.showStatus(sender);
@@ -191,6 +195,7 @@ public final class AiBotCommand implements BasicCommand {
         sender.sendMessage("生成: /aibot spawn <名称> [玩家 | 世界 x y z]");
         sender.sendMessage("列表/传送: /aibot list | /aibot tp <名称>");
         sender.sendMessage("移除: /aibot remove <名称|all>");
+        sender.sendMessage("/aibot goal <名字> [queue|pause|resume|cancel|home|focus|assist]");
         sender.sendMessage("运维: /aibot status | /aibot reload");
         sender.sendMessage("好感度: /aibot affinity <AI名称> [在线玩家]");
         sender.sendMessage("记忆: /aibot migrate <当前AI名称> <旧名称> | /aibot forget <当前AI名称> <玩家UUID>");
@@ -203,10 +208,16 @@ public final class AiBotCommand implements BasicCommand {
         if (args.length <= 1 && !source.getSender().hasPermission(permission())) {
             options.add("affinity");
         } else if (args.length <= 1) {
-            options.addAll(List.of("spawn", "remove", "list", "tp", "status", "reload", "migrate", "forget", "affinity"));
+            options.addAll(List.of("spawn", "remove", "list", "tp", "status", "reload", "migrate", "forget", "affinity", "goal"));
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
-            if ("remove".equals(sub) && args.length == 2) {
+            if ("goal".equals(sub) && args.length == 3) {
+                options.addAll(List.of("status","queue","pause","resume","cancel","home","focus","assist"));
+            } else if ("goal".equals(sub) && args.length == 4 && "focus".equals(args[2])) {
+                options.addAll(List.of("balanced","mining","building","exploration","farming","social"));
+            } else if ("goal".equals(sub) && (args.length == 2 || args.length == 4)) {
+                aiPlayers.list().forEach(bot -> options.add(bot.name()));
+            } else if ("remove".equals(sub) && args.length == 2) {
                 options.add("all");
                 aiPlayers.list().forEach(bot -> options.add(bot.name()));
             } else if (("tp".equals(sub) || "migrate".equals(sub) || "forget".equals(sub) || "affinity".equals(sub)) && args.length == 2) {

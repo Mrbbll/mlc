@@ -30,7 +30,7 @@ final class AiCrafting {
         if (("NO_CRAFT_RECIPE_OR_MATERIAL".equals(outcome) || "CRAFT_UNKNOWN_ITEM".equals(outcome))
                 && ("PLANKS".equals(requested) || requested.endsWith("_PLANKS"))) {
             for (ItemStack item : adapter.player().getInventory().getStorageContents()) {
-                if (item == null || item.getType().isAir()) continue;
+                if (!AiItemPolicy.ordinary(item)) continue;
                 String name = item.getType().name();
                 if (!name.endsWith("_LOG") && !name.endsWith("_WOOD")) continue;
                 String candidate = name.replaceFirst("^STRIPPED_", "").replaceFirst("_(LOG|WOOD)$", "") + "_PLANKS";
@@ -177,7 +177,7 @@ final class AiCrafting {
             if (choices[index] == null) return search(index + 1);
             for (int slot = 0; slot < inventory.length; slot++) {
                 ItemStack item = inventory[slot];
-                if (item == null || item.getType().isAir() || used[slot] >= item.getAmount() || !choices[index].test(item)) continue;
+                if (!AiItemPolicy.ordinary(item) || used[slot] >= item.getAmount() || !choices[index].test(item)) continue;
                 used[slot]++; matrix[index] = item.clone(); matrix[index].setAmount(1);
                 if (search(index + 1)) return true;
                 used[slot]--; matrix[index] = null;
