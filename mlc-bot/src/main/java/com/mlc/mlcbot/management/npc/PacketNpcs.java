@@ -33,7 +33,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitTask;
+import com.mlc.mlcbot.management.DemandTicker;
 import org.bukkit.util.Vector;
 
 final class PacketNpcs implements Listener, AutoCloseable {
@@ -56,14 +56,14 @@ final class PacketNpcs implements Listener, AutoCloseable {
     private final Set<Actor> dirty = new HashSet<>();
     private final ArrayDeque<Actor> searchQueue = new ArrayDeque<>();
     private final LinkedHashMap<Leg, List<Cell>> cachedLegs = new LinkedHashMap<>(16, 0.75f, true);
-    private final BukkitTask task;
+    private final DemandTicker ticker;
     private long tick;
     private int cachedSteps;
     private int firstViewer;
 
     PacketNpcs(JavaPlugin plugin) {
         Bukkit.getPluginManager().registerEvents(this, plugin);
-        task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
+        ticker = new DemandTicker(plugin, this::tick);
     }
 
     void apply(String key, Npc definition) {
@@ -76,6 +76,7 @@ final class PacketNpcs implements Listener, AutoCloseable {
             actor = new Actor(definition);
             actors.put(key, actor);
             addToChunk(actor);
+            ticker.setActive(true);
             return;
         }
         Npc previous = actor.definition;
@@ -92,6 +93,11 @@ final class PacketNpcs implements Listener, AutoCloseable {
     void remove(String key) {
         Actor actor = actors.remove(key);
         if (actor == null) return;
+        if (actors.isEmpty()) {
+            ticker.setActive(false);
+            viewers.clear();
+            firstViewer = 0;
+        }
         removeFromChunk(actor);
         forgetVisual(actor);
         for (Viewer viewer : actor.watchers.values()) viewer.shown.remove(actor);
@@ -357,7 +363,7 @@ final class PacketNpcs implements Listener, AutoCloseable {
 
     @Override
     public void close() {
-        task.cancel();
+        ticker.close();
         HandlerList.unregisterAll(this);
         for (String key : List.copyOf(actors.keySet())) remove(key);
         viewers.clear();

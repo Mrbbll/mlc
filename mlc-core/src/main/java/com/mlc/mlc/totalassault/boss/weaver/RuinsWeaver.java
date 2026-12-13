@@ -1,0 +1,129 @@
+package com.mlc.mlc.totalassault.boss.weaver;
+
+import com.mlc.mlc.combat.CombatAttributes;
+import com.mlc.mlc.combat.CombatTypes;
+import com.mlc.mlc.totalassault.TaText;
+import com.mlc.mlc.totalassault.boss.AssaultBoss;
+import com.mlc.mlc.totalassault.boss.BossAttributes;
+import com.mlc.mlc.totalassault.boss.BossHandle;
+import kr.toxicity.model.api.BetterModel;
+import kr.toxicity.model.api.animation.AnimationIterator;
+import kr.toxicity.model.api.animation.AnimationModifier;
+import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
+import kr.toxicity.model.api.tracker.EntityTracker;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.entity.Mannequin;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+public final class RuinsWeaver implements AssaultBoss {
+    static final String MOTHER = "ruins_weaver";
+    static final String YOUNG = "ruins_hatchling";
+    static final String NAME = "远古遗迹蛛王";
+
+    @Override public String id() { return MOTHER; }
+    @Override public String displayName() { return NAME; }
+    @Override public Set<String> bannedModels() { return Set.of(); }
+    @Override public Set<Material> bannedMaterials() { return Set.of(); }
+    @Override public List<SkillInfo> skillInfo(String difficulty) { return WeaverDifficulty.of(difficulty).menu(); }
+    @Override public CombatTypes.Attack attackType(String difficulty) { return WeaverDifficulty.of(difficulty).attackType(); }
+
+    @Override public CombatAttributes.Defender combatAttributes(String difficulty) {
+        return new CombatAttributes.Defender(CombatTypes.Defense.HEAVY, WeaverDifficulty.of(difficulty).resistance());
+    }
+
+    @Override public BossAttributes attributes(String difficulty) {
+        return new BossAttributes(WeaverDifficulty.of(difficulty).health(), 0, 0);
+    }
+
+    @Override public void validate() {
+        if (!Bukkit.getPluginManager().isPluginEnabled("BetterModel")) {
+            throw new IllegalStateException("BetterModel 未启用，无法使用蛛王模型");
+        }
+        var required = new java.util.LinkedHashSet<>(List.of("idle", "walk", "stunned",
+                "wall_stop", "wall_idle", "wall_start"));
+        for (var skill : WeaverDifficulty.Skill.values()) required.add(skill.animation);
+        checkModel(MOTHER, required);
+        checkModel(YOUNG, List.of("spawn", "idle", "walk"));
+    }
+
+    private static void checkModel(String id, Iterable<String> animations) {
+        var renderer = BetterModel.model(id)
+                .orElseThrow(() -> new IllegalStateException("BetterModel 中未找到模型：" + id));
+        for (String name : animations) {
+            if (renderer.animation(name).isEmpty()) {
+                throw new IllegalStateException("BetterModel 模型 " + id + " 缺少动画：" + name);
+            }
+        }
+    }
+
+    @Override public BossHandle spawn(Location location, String difficulty, double health) {
+        var stats = WeaverDifficulty.of(difficulty);
+        if (!Double.isFinite(health) || health <= 0 || health > stats.health()) {
+            throw new IllegalArgumentException("蛛王血量无效");
+        }
+        validate();
+        return new WeaverSkills(new Body(location, stats.health(), health, false), stats);
+    }
+
+    /** BetterModel 只在实际生成时加载。母蛛和幼蛛各自拥有独立控制器。 */
+    static final class Body {
+        private static final AnimationModifier LOOP = AnimationModifier.builder().type(AnimationIterator.Type.LOOP).build();
+        final Mannequin entity;
+        private final EntityTracker tracker;
+        private final Set<String> missing = new HashSet<>();
+        private String current;
+
+        Body(Location at, double max, double health, boolean young) {
+            String model = young ? YOUNG : MOTHER;
+            entity = at.getWorld().spawn(at, Mannequin.class, mob -> {
+                Objects.requireNonNull(mob.getAttribute(Attribute.MAX_HEALTH)).setBaseValue(max);
+                mob.setHealth(health);
+                mob.setImmovable(true);
+                mob.setGravity(false);
+                mob.setPersistent(false);
+                mob.setInvulnerable(false);
+                mob.customName(TaText.line(young ? "<#90ad59>遗迹幼蛛" : "<#ebc35a><b>" + NAME));
+                mob.setCustomNameVisible(!young);
+            });
+            try {
+                tracker = BetterModel.model(model).orElseThrow().getOrCreate(BukkitAdapter.adapt(entity));
+            } catch (RuntimeException | LinkageError e) {
+                entity.remove();
+                throw e;
+            }
+            try {
+                play(young ? "spawn" : "idle");
+            } catch (RuntimeException | LinkageError e) {
+                close();
+                throw e;
+            }
+        }
+
+        void play(String animation) {
+            if (animation.equals(current)) return;
+            if (current != null) tracker.stopAnimation(current);
+            current = null;
+            var modifier = switch (animation) {
+                case "walk", "idle", "wall_idle", "wall_climb", "stunned" -> LOOP;
+                default -> AnimationModifier.DEFAULT;
+            };
+            if (tracker.animate(animation, modifier)) current = animation;
+            else if (missing.add(animation)) Bukkit.getLogger().warning("蛛王模型缺少动画：" + animation);
+        }
+
+        void close() {
+            try { tracker.close(); }
+            catch (RuntimeException | LinkageError failure) {
+                Bukkit.getLogger().log(java.util.logging.Level.WARNING, "释放蛛王模型失败", failure);
+            }
+            finally { entity.remove(); }
+        }
+    }
+}

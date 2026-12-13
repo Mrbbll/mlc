@@ -35,6 +35,13 @@ final class AiRestoreQueue {
         if (!key.equals(active)) pending.add(key);
     }
 
+    boolean hasWork() { return active != null || !pending.isEmpty(); }
+
+    void remove(String key) {
+        pending.remove(key);
+        if (key.equals(active)) finish();
+    }
+
     void clear() {
         pending.clear();
         finish();

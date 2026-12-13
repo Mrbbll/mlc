@@ -43,6 +43,7 @@ import io.papermc.paper.event.player.PlayerArmSwingEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import com.mlc.mlcbot.management.DemandTicker;
 
 /** Conversational AI attached to managed bot entities. All entity access stays on the server thread. */
 public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
@@ -62,7 +63,8 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
     private final AtomicLong memoryFailures = new AtomicLong();
     private final AtomicLong modelFailures = new AtomicLong();
     private final AtomicInteger activeDecisions = new AtomicInteger();
-    private final BukkitTask tickTask;
+    private final DemandTicker ticker;
+    private BukkitTask restoreRetry;
     private long tick;
     private final AiLlmClient llm = new AiLlmClient();
     private final Map<UUID, State> bots = new ConcurrentHashMap<>();
@@ -169,9 +171,9 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
             if (state != null) discard(state);
         });
         Bukkit.getPluginManager().registerEvents(this, plugin);
-        tickTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
+        ticker = new DemandTicker(plugin, this::tick);
         pruneExpiredEvents();
-        Bukkit.getScheduler().runTask(plugin, this::restorePersistent);
+        scheduleRestore(1L);
     }
     @Override public Player spawn(Player near, String name) {
         requireMainThread();
@@ -206,6 +208,7 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
             applySavedModes(state);
         }
         bots.put(bot.getUniqueId(), state);
+        updateTicker();
         state.nextIdle = nextIdleDeadline(System.currentTimeMillis());
         if (!restoring) { persistence.capture(bot, bot.getLocation()); persistence.save(); }
         queueAffinityRefresh(state);
@@ -232,7 +235,7 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
         for (State state : List.copyOf(bots.values())) {
             if (state.name.equalsIgnoreCase(name)) return remove(state.id);
         }
-        if (persistence.contains(name)) { persistence.remove(name); return true; }
+        if (persistence.contains(name)) { removeSaved(name); updateTicker(); return true; }
         return false;
     }
     @Override public int removeAll() {
@@ -241,7 +244,8 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
         for (UUID id : List.copyOf(bots.keySet())) {
             if (remove(id)) removed++;
         }
-        for (String key : persistence.names()) { persistence.remove(key); removed++; }
+        for (String key : persistence.names()) { removeSaved(key); removed++; }
+        updateTicker();
         return removed;
     }
     @Override public List<AiSummary> list() {
@@ -271,7 +275,7 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
         requireMainThread();
         State state = bots.get(entityId);
         if (state == null) return false;
-        persistence.remove(state.name);
+        removeSaved(state.name);
         discard(state);
         if (manager.aiHandle(entityId) == null) return false;
         state.body.stop();
@@ -390,6 +394,7 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
                     state.pending.clear(); state.pendingSocial.clear(); state.pendingSpeaker = null; state.pendingSpeakerName = null; state.pendingSpeakerAdmin = false;
                     if (manager.aiHandle(state.id) != null) state.body.stop();
                 }
+                restorePersistent();
                 sendCommandFeedback(requesterId, "AI 玩家配置已重载。", false);
             }); } catch (RuntimeException ignored) { }
         });
@@ -485,6 +490,7 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
     }
     @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
     public void chat(AsyncChatEvent event) {
+        if (closed || bots.isEmpty()) return;
         UUID sender = event.getPlayer().getUniqueId();
         String rawMessage = PlainTextComponentSerializer.plainText().serialize(event.message());
         State own = bots.get(sender);
@@ -1106,6 +1112,7 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
     }
     private void discard(State state) {
         if (!bots.remove(state.id, state)) return;
+        updateTicker();
         ++state.generation;
         cancelRequest(state);
         if (state.debounce != null) state.debounce.cancel();
@@ -1169,6 +1176,10 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
             restores.tick(this::restoreLocation, this::restoreOne);
         } catch (RuntimeException failure) {
             plugin.getLogger().warning("AI 恢复失败，下一轮检查时重试 " + failure);
+        }
+        if (bots.isEmpty()) {
+            if (!restores.hasWork()) updateTicker();
+            return;
         }
         if (tick % 600 == 0) { checkpoint(); restorePersistent(); }
         long now = System.currentTimeMillis();
@@ -2719,6 +2730,7 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
         }
     }
     private void checkpoint() {
+        if (bots.isEmpty()) return;
         for (State state : bots.values()) {
             Player player = bot(state);
             if (!state.dying && player != null && player.isValid() && !player.isDead()) {
@@ -2729,11 +2741,47 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
         }
         persistence.save();
     }
-    private void restorePersistent() {
-        if (closed || !config.getBoolean("module.enabled", true)) return;
-        for (String key : persistence.names()) {
-            if (restoreLocation(key) != null) restores.offer(key);
+    private void removeSaved(String name) {
+        restores.remove(name.toLowerCase(Locale.ROOT));
+        persistence.remove(name);
+    }
+
+    private void cancelRestoreRetry() {
+        if (restoreRetry != null) restoreRetry.cancel();
+        restoreRetry = null;
+    }
+
+    private void scheduleRestore(long delay) {
+        if (closed || !config.getBoolean("module.enabled", true) || persistence.names().isEmpty()) return;
+        if (restoreRetry != null) {
+            if (delay >= 600L) return;
+            cancelRestoreRetry();
         }
+        restoreRetry = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            restoreRetry = null;
+            restorePersistent();
+        }, delay);
+    }
+
+    private void updateTicker() {
+        if (closed) return;
+        boolean enabled = config.getBoolean("module.enabled", true);
+        if (!enabled) restores.clear();
+        boolean active = enabled && (!bots.isEmpty() || restores.hasWork());
+        ticker.setActive(active);
+        if (!enabled || persistence.names().isEmpty()) cancelRestoreRetry();
+        else if (!active) scheduleRestore(600L);
+    }
+
+    private void restorePersistent() {
+        if (closed) return;
+        cancelRestoreRetry();
+        if (config.getBoolean("module.enabled", true)) {
+            for (String key : persistence.names()) {
+                if (restoreLocation(key) != null) restores.offer(key);
+            }
+        }
+        updateTicker();
     }
 
     private Location restoreLocation(String key) {
@@ -2794,7 +2842,7 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
                 : attacker != null ? attacker.getType().name() : null;
         persistence.recordDeath(state.name, damage.getDamageType().getKey().getKey(), source, System.currentTimeMillis());
         persistence.save();
-        Bukkit.getScheduler().runTaskLater(plugin, this::restorePersistent, 2L);
+        scheduleRestore(2L);
     }
     private void queueAffinityRefresh(State state) {
         queueMemory(() -> { try { refreshAffinity(state); } catch (Exception e) { logMemory(e); } });
@@ -2886,7 +2934,8 @@ public final class AiPlayers implements Listener, AiPlayerModule, AiCommands {
     }
     @Override public void close() {
         checkpoint();
-        closed = true; HandlerList.unregisterAll(this); tickTask.cancel();
+        closed = true; HandlerList.unregisterAll(this); ticker.close();
+        cancelRestoreRetry();
         manager.setAiRemovalListener(null);
         for (State state : bots.values()) {
             ++state.generation;

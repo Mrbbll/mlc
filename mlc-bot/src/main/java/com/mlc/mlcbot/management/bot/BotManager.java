@@ -46,7 +46,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitTask;
+import com.mlc.mlcbot.management.DemandTicker;
 import org.bukkit.util.Vector;
 
 public final class BotManager implements BotService, BotControl, AiBotEntities, WildBotAccess, Listener, AutoCloseable {
@@ -56,7 +56,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
     private final Set<String> spawningNames = new HashSet<>();
     private final Map<UUID, ManagedBot> entities = new HashMap<>();
     private final SequencedMap<Long, ManagedBot> commandBots = new LinkedHashMap<>();
-    private final BukkitTask task;
+    private final DemandTicker ticker;
     private long tick;
     private long nextCommandId;
     private boolean closed;
@@ -72,7 +72,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
         this.plugin = plugin;
         nameIndex = new BotNameIndex(net.minecraft.server.MinecraftServer.getServer().getPlayerList());
         pvp = new PvpBotManager(plugin, this::combatSession, this, this::isClosed);
-        task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
+        ticker = new DemandTicker(plugin, this::tick);
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
@@ -237,6 +237,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
             spawningNames.remove(uniqueName);
         }
         entities.put(handle.getUUID(), bot);
+        ticker.setActive(true);
         if (owner != null) commandBots.put(bot.commandId(), bot);
         return bot;
     }
@@ -299,6 +300,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
         requireServerThread();
         ManagedBot bot = entities.remove(entityId);
         if (bot == null) return false;
+        ticker.setActive(!entities.isEmpty());
         if (bot.owner() != null) commandBots.remove(bot.commandId(), bot);
         destroy(bot);
         return true;
@@ -471,7 +473,7 @@ public final class BotManager implements BotService, BotControl, AiBotEntities, 
     @Override public void close() {
         if (closed) return;
         closed = true;
-        task.cancel();
+        ticker.close();
         HandlerList.unregisterAll(this);
         for (UUID id : new ArrayList<>(entities.keySet())) {
             try {

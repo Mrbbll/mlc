@@ -26,10 +26,12 @@ import java.util.List;
 
 /** 圣徒定义；使用假人承载 BetterModel 模型。 */
 public final class Saint implements AssaultBoss {
-    private static final String MODEL_ID = "saint";
-    /** 需要随血量一起保存的两条进度。 */
-    public record Progress(double ultimate, double stun) {}
-    @Override public String id() { return "saint"; }
+    static final String MODEL_ID = "saint";
+    /** 保留旧存档的两条进度，V2 另存阶段和轮换位置。 */
+    public record Progress(double ultimate, double stun, int phase, int rotation) {
+        public Progress(double ultimate, double stun) { this(ultimate, stun, 0, 0); }
+    }
+    @Override public String id() { return MODEL_ID; }
     @Override public String displayName() { return "圣徒"; }
     @Override
     public Optional<IntroConfig> intro() {
@@ -50,9 +52,11 @@ public final class Saint implements AssaultBoss {
     @Override
     public List<SkillInfo> skillInfo(String difficulty) {
         SaintDifficulty values = SaintDifficulty.of(difficulty);
+        boolean showRites = Bukkit.getServer() == null || (Bukkit.getPluginManager().isPluginEnabled("BetterModel")
+                && BetterModel.model(MODEL_ID).filter(m -> enhanced(m.animations().keySet())).isPresent());
         List<SkillInfo> result = new ArrayList<>();
         for (SaintDifficulty.Skill skill : SaintDifficulty.Skill.values()) {
-            if (!values.hasSkill(skill)) continue;
+            if (!values.hasSkill(skill) || (skill.isRite() && !showRites)) continue;
             List<String> details = new ArrayList<>();
             var settings = values.skills().get(skill);
             if (settings instanceof SaintDifficulty.AreaSkill area) {
@@ -66,10 +70,21 @@ public final class Saint implements AssaultBoss {
             } else if (settings instanceof SaintDifficulty.ProjectileSkill projectile) {
                 details.add("每发伤害：" + projectile.damage() + "　发射间隔：" + projectile.intervalTicks() + " 刻");
                 if (projectile.freezeTicks() > 0) details.add("霜冻：" + projectile.freezeTicks() + " 刻");
+            } else if (settings instanceof SaintDifficulty.RiteSkill rite) {
+                details.add("持续：" + rite.durationTicks() + " 刻　间隔：" + rite.recoveryTicks() + " 刻");
+                if (rite.damage() > 0) details.add("单次伤害：" + rite.damage());
             }
             result.add(new SkillInfo(skill.displayName(), skill.description(), List.copyOf(details)));
         }
         return List.copyOf(result);
+    }
+
+    /** 新旧模型共用 saint，按新增技能动画识别版本。 */
+    static boolean enhanced(Set<String> animations) {
+        for (var rite : SaintDifficulty.Skill.values()) {
+            if (rite.isRite() && animations.contains(rite.animation())) return true;
+        }
+        return false;
     }
 
     /** 在准备挑战和扣票前确认模型已经加载。 */
@@ -78,8 +93,13 @@ public final class Saint implements AssaultBoss {
         if (!Bukkit.getPluginManager().isPluginEnabled("BetterModel")) {
             throw new IllegalStateException("BetterModel 未启用，无法使用圣徒模型");
         }
-        if (BetterModel.model(MODEL_ID).isEmpty()) {
-            throw new IllegalStateException("BetterModel 中未找到圣徒模型：" + MODEL_ID);
+        var renderer = BetterModel.model(MODEL_ID)
+                .orElseThrow(() -> new IllegalStateException("BetterModel 中未找到圣徒模型：" + MODEL_ID));
+        if (!enhanced(renderer.animations().keySet())) return;
+        for (String animation : SaintRites.requiredAnimations()) {
+            if (renderer.animation(animation).isEmpty()) {
+                throw new IllegalStateException("圣徒模型 saint 缺少动画：" + animation);
+            }
         }
     }
 
@@ -124,18 +144,44 @@ public final class Saint implements AssaultBoss {
         private final EntityTracker tracker;
         private final Set<String> reportedFailures = new HashSet<>();
         private String currentAnimation;
+        final boolean enhanced;
+        private String resting = IDLE;
 
         Model(Mannequin entity) {
-            tracker = BetterModel.model(MODEL_ID)
-                    .orElseThrow(() -> new IllegalStateException("BetterModel 中未找到圣徒模型：" + MODEL_ID))
-                    .getOrCreate(BukkitAdapter.adapt(entity));
-            idle();
+            var renderer = BetterModel.model(MODEL_ID)
+                    .orElseThrow(() -> new IllegalStateException("BetterModel 中未找到圣徒模型：" + MODEL_ID));
+            enhanced = Saint.enhanced(renderer.animations().keySet());
+            tracker = renderer.getOrCreate(BukkitAdapter.adapt(entity));
+            try {
+                if (enhanced) play("intro");
+                else idle();
+            } catch (RuntimeException | LinkageError failure) {
+                tracker.close();
+                throw failure;
+            }
+        }
+
+        void phase(int phase) {
+            resting = switch (phase) {
+                case 1 -> "idle_phase2";
+                case 2 -> "idle_fallen";
+                case 3 -> "idle_final";
+                default -> IDLE;
+            };
+            if (phase < 2) return;
+            int color = phase == 2 ? 0xDB7BF6 : 0xFF476F;
+            for (var bone : tracker.bones()) {
+                if (bone.name().name().matches("(wing_.*|arc_.*|orbit|mandala|heart|range)")) {
+                    bone.tint(b -> true, color);
+                }
+            }
+            tracker.forceUpdate(true);
         }
 
         /** 技能结束后恢复待机；兼容模型文件中名称带前导制表符的旧动画。 */
         void idle() {
-            if (IDLE.equals(currentAnimation) || LEGACY_IDLE.equals(currentAnimation)) return;
-            if (switchAnimation(IDLE, IDLE_LOOP) || switchAnimation(LEGACY_IDLE, IDLE_LOOP)) return;
+            if (resting.equals(currentAnimation) || LEGACY_IDLE.equals(currentAnimation)) return;
+            if (switchAnimation(resting, IDLE_LOOP) || switchAnimation(LEGACY_IDLE, IDLE_LOOP)) return;
             stop();
             if (reportedFailures.add(IDLE)) {
                 Bukkit.getLogger().warning("圣徒待机动画无法播放，请检查 BetterModel 模型中的动画名称：idle");
@@ -144,7 +190,11 @@ public final class Saint implements AssaultBoss {
 
         /** 新技能会替换上一技能的动画，避免循环动画在技能结束后继续播放。 */
         void play(String animation) {
-            if (switchAnimation(animation, AnimationModifier.DEFAULT)) return;
+            var modifier = switch (animation) {
+                case "stunned", "walk", "move" -> IDLE_LOOP;
+                default -> AnimationModifier.DEFAULT;
+            };
+            if (switchAnimation(animation, modifier)) return;
             if (reportedFailures.add(animation)) {
                 Bukkit.getLogger().warning("圣徒动画无法播放，请检查 BetterModel 模型中的动画名称：" + animation);
             }

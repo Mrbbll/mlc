@@ -2,6 +2,7 @@ package com.mlc.mlc.totalassault.boss;
 
 import com.mlc.mlc.totalassault.boss.saint.Saint;
 import com.mlc.mlc.totalassault.boss.testboss.Testboss;
+import com.mlc.mlc.totalassault.boss.weaver.RuinsWeaver;
 
 import java.util.Map;
 import java.util.Optional;
@@ -13,7 +14,8 @@ public final class BossRegistry {
     public BossRegistry() {
         AssaultBoss testBoss = new Testboss();
         AssaultBoss saint = new Saint();
-        bosses = Map.of(testBoss.id(), testBoss, saint.id(), saint);
+        AssaultBoss weaver = new RuinsWeaver();
+        bosses = Map.of(testBoss.id(), testBoss, saint.id(), saint, weaver.id(), weaver);
     }
 
     public Optional<AssaultBoss> find(String id) {

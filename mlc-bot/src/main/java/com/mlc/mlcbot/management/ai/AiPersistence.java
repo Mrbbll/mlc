@@ -31,6 +31,9 @@ final class AiPersistence {
     private final Object writeLock = new Object();
     private record Pending(long sequence, String data) { }
     private Pending pendingSnapshot;
+    private String lastSubmitted;
+    private org.bukkit.scheduler.BukkitTask retry;
+    private boolean closed;
     private long issuedSequence, committedSequence;
     private final ExecutorService writes;
     private final boolean ownsExecutor;
@@ -70,6 +73,7 @@ final class AiPersistence {
                     }
                 }
             }
+            lastSubmitted = data.saveToString();
         } catch (Exception failure) {
             if (ownsExecutor) writes.shutdownNow();
             throw new IllegalStateException("无法读取或迁移 AI 玩家存档，已停止加载以保护原始数据", failure);
@@ -186,16 +190,44 @@ final class AiPersistence {
     void save() {
         String snapshot = data.saveToString();
         synchronized (writeLock) {
-            Pending next = new Pending(++issuedSequence, snapshot);
-            try {
-                writes.execute(() -> writeSnapshot(next));
-                pendingSnapshot = null;
-            } catch (java.util.concurrent.RejectedExecutionException failure) {
-                pendingSnapshot = next;
-                plugin.getLogger().warning("AI 存储队列已满，状态将在下一次检查点重试");
+            if (closed) return;
+            if (snapshot.equals(lastSubmitted)) {
+                if (pendingSnapshot != null) submit(pendingSnapshot);
+                return;
             }
+            lastSubmitted = snapshot;
+            submit(new Pending(++issuedSequence, snapshot));
         }
     }
+
+    // The shared writer is single threaded. Only the newest failed snapshot needs a retry.
+    private void submit(Pending next) {
+        pendingSnapshot = null;
+        try {
+            writes.execute(() -> writeSnapshot(next));
+        } catch (java.util.concurrent.RejectedExecutionException failure) {
+            failed(next);
+            plugin.getLogger().warning("AI 存储队列已满，最新状态尚未写入");
+        }
+    }
+
+    private void failed(Pending snapshot) {
+        if (snapshot.sequence() != issuedSequence || snapshot.sequence() <= committedSequence) return;
+        pendingSnapshot = snapshot;
+        if (closed || retry != null || !plugin.isEnabled()) return;
+        // The final removal may have stopped all entity ticks before this asynchronous write failed.
+        try {
+            retry = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                synchronized (writeLock) {
+                    retry = null;
+                    if (!closed && pendingSnapshot != null) submit(pendingSnapshot);
+                }
+            }, 600L);
+        } catch (org.bukkit.plugin.IllegalPluginAccessException ignored) {
+            // Plugin shutdown will flush pendingSnapshot.
+        }
+    }
+
     private void writeSnapshot(Pending snapshot) {
         try (Connection connection = open()) {
             store(connection, snapshot.data());
@@ -206,13 +238,15 @@ final class AiPersistence {
         } catch (Exception failure) {
             plugin.getLogger().log(java.util.logging.Level.SEVERE, "保存 AI 玩家 SQLite 状态失败", failure);
             synchronized (writeLock) {
-                if (snapshot.sequence() > committedSequence && (pendingSnapshot == null || pendingSnapshot.sequence() < snapshot.sequence()))
-                    pendingSnapshot = snapshot;
+                failed(snapshot);
             }
         }
     }
     void close() {
         synchronized (writeLock) {
+            closed = true;
+            if (retry != null) retry.cancel();
+            retry = null;
             if (pendingSnapshot != null) {
                 Pending snapshot = pendingSnapshot;
                 try { writes.execute(() -> writeSnapshot(snapshot)); pendingSnapshot = null; }

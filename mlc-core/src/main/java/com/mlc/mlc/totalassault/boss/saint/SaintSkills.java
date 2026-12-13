@@ -106,6 +106,11 @@ final class SaintSkills implements BossHandle {
     private final List<Bullet> bullets = new ArrayList<>();
     private final List<HazardZone> zones = new ArrayList<>();
     private Player player;
+    private JavaPlugin plugin;
+    private SaintRites rites;
+    private double previousHealth;
+    private long gestureUntil;
+    private boolean recovering;
     private BukkitTask task;
     private AssaultBossBar bossBar;
     private double ultimate;
@@ -185,13 +190,23 @@ final class SaintSkills implements BossHandle {
     }
     @Override public UUID entityId() { return entity.getUniqueId(); }
     @Override public double health() { return entity.getHealth(); }
-    @Override public String saveStateJson() { return GSON.toJson(new Saint.Progress(ultimate, stun)); }
+    @Override public String saveStateJson() {
+        return GSON.toJson(rites == null ? new Saint.Progress(ultimate, stun)
+                : new Saint.Progress(ultimate, stun, rites.stage(), rites.rotation()));
+    }
 
     @Override
     public void start(JavaPlugin plugin, Player player, String savedStateJson) {
         if (task != null) throw new IllegalStateException("圣徒控制器已经启动");
         this.player = player;
+        this.plugin = plugin;
         Saint.Progress progress = parseProgress(savedStateJson);
+        previousHealth = entity.getHealth();
+        if (model.enhanced) {
+            rites = new SaintRites(entity, player, model, difficulty, progress);
+            model.play("taunt");
+            gestureUntil = System.nanoTime() + 1_800_000_000L;
+        }
         this.ultimate = Math.max(0, Math.min(FULL, progress.ultimate()));
         this.stun = Math.max(0, Math.min(FULL, progress.stun()));
         this.lastTime = System.nanoTime();
@@ -208,7 +223,7 @@ final class SaintSkills implements BossHandle {
 
     @Override
     public void onCritical() {
-        if (task == null || waitingActivation || stunnedUntil > System.nanoTime() || pendingStun) return;
+        if (task == null || waitingActivation || recovering || stunnedUntil > System.nanoTime() || pendingStun) return;
         stun = Math.min(FULL, stun + SaintDifficulty.STUN_PER_CRITICAL);
         if (stun < FULL) return;
         stun = 0;
@@ -218,7 +233,16 @@ final class SaintSkills implements BossHandle {
             finishSkill(now);
             // 眩晕生效时打断蓄力；之后仍按原规则重新累计。
             ultimate = 0;
-            stunnedUntil = now + 5_000_000_000L;
+            startStun(now);
+        }
+    }
+
+    private void startStun(long now) {
+        stunnedUntil = now + 5_000_000_000L;
+        if (rites != null) {
+            rites.cancel();
+            gestureUntil = 0;
+            model.play("stunned");
         }
     }
 
@@ -228,6 +252,12 @@ final class SaintSkills implements BossHandle {
         // 持续朝向玩家；已锁定的范围技能方向仍沿用施法开始时的方向。
         facePlayer();
         long now = System.nanoTime();
+        boolean hurt = entity.getHealth() < previousHealth;
+        previousHealth = entity.getHealth();
+        if (gestureUntil > 0 && now >= gestureUntil) {
+            gestureUntil = 0;
+            model.idle();
+        }
         if (now < activeAt) {
             // 等待激活期间 Boss 保持无敌，技能和大招进度都不运行。
             lastTime = now;
@@ -249,7 +279,25 @@ final class SaintSkills implements BossHandle {
         if (task == null) return;
         tickZones(now);
         if (task == null) return;
+        if (rites != null && stunnedUntil > 0 && !recovering && now >= stunnedUntil - 1_200_000_000L) {
+            recovering = true;
+            model.play("recover");
+        }
         if (now < stunnedUntil) return;
+        if (recovering) {
+            recovering = false;
+            stunnedUntil = 0;
+            model.idle();
+        }
+        // 追加施法与原有技能互斥，避免蓄力满时残留镜像或护盾。
+        if (rites != null && rites.active()) {
+            if (rites.advance(now) && task != null) {
+                nextSkillAt = now + rites.recoveryTicks() * 50_000_000L;
+                rites.cancel();
+                model.idle();
+            }
+            return;
+        }
         // 大招充满后立即打断普通技能；眩晕期间则等待眩晕结束。
         if (ultimate >= FULL && current != 3 && difficulty.hasSkill(SaintDifficulty.Skill.ULTIMATE)) {
             ultimate = 0;
@@ -278,11 +326,18 @@ final class SaintSkills implements BossHandle {
                 pendingStun = false;
                 // 大招施放期间积满眩晕时，等施放结束才清空充能并触发眩晕。
                 ultimate = 0;
-                stunnedUntil = now + 5_000_000_000L;
+                startStun(now);
             }
             return;
         }
-        if (now < nextSkillAt) return;
+        if (now < nextSkillAt) {
+            if (rites != null && hurt && gestureUntil == 0 && nextSkillAt - now > 400_000_000L) {
+                model.play("hurt");
+                gestureUntil = now + 400_000_000L;
+            }
+            return;
+        }
+        if (rites != null && rites.beginIfReady(now)) return;
         facePlayer();
         double distance = entity.getLocation().distanceSquared(player.getLocation());
         for (int i = 0; i < ROTATION.length; i++) {
@@ -321,6 +376,7 @@ final class SaintSkills implements BossHandle {
         if (finished == 3 || (finished == 4 && movePoint < movePoints.size())) {
             returnToGround();
         }
+        if (rites != null && finished >= 0 && finished != 3) rites.afterOrdinary();
         model.idle();
         current = -1;
     }
@@ -335,6 +391,7 @@ final class SaintSkills implements BossHandle {
     }
 
     private void begin(int skill, long now) {
+        gestureUntil = 0;
         current = skill;
         strikes = 0;
         previewTicks = 0;
@@ -735,6 +792,8 @@ final class SaintSkills implements BossHandle {
     private void tickContinuous(long now) {
         if (current == 4) {
             SaintDifficulty.ProjectileSkill settings = difficulty.projectile(SaintDifficulty.Skill.MOVE);
+            if (rites != null && movePoint == 0 && previewTicks == 0) model.play("walk");
+            if (rites != null && movePoint == 1 && previewTicks == 0) model.play("move");
             double progress = Math.min(1, (now - skillStart) / (settings.durationTicks() * 50_000_000.0));
             Vector offset = moveEnd.toVector().subtract(moveStart.toVector()).multiply(progress);
             Location next = moveStart.clone().add(offset);
@@ -756,6 +815,7 @@ final class SaintSkills implements BossHandle {
             if (progress >= 1) {
                 spawnMoveNodeRing(entity.getLocation());
                 movePoint++;
+                previewTicks = 0;
                 if (movePoint >= movePoints.size()) {
                     finishSkill(now);
                 } else {
@@ -926,6 +986,19 @@ final class SaintSkills implements BossHandle {
         bullets.forEach(Bullet::remove);
         bullets.clear();
         zones.clear();
-        try { model.close(); } finally { entity.remove(); }
+        try {
+            if (rites != null) {
+                rites.cancel();
+                if (entity.isDead() || entity.getHealth() <= 0) {
+                    try {
+                        rites.death(plugin);
+                    } catch (RuntimeException | LinkageError failure) {
+                        plugin.getLogger().log(java.util.logging.Level.WARNING, "圣徒退场演出失败", failure);
+                    }
+                }
+            }
+        } finally {
+            try { model.close(); } finally { entity.remove(); }
+        }
     }
 }
