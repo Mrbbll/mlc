@@ -1,5 +1,6 @@
 package com.mlc.mlc.totalassault.boss.weaver;
 
+import com.mlc.mlc.totalassault.boss.BossTelegraph;
 import com.google.gson.Gson;
 import com.mlc.mlc.totalassault.TaText;
 import com.mlc.mlc.totalassault.boss.AssaultBossBar;
@@ -31,7 +32,6 @@ import static com.mlc.mlc.totalassault.boss.weaver.WeaverDifficulty.Skill.*;
 final class WeaverSkills implements BossHandle {
     private static final Gson GSON = new Gson();
     private static final Particle.DustOptions WARNING = new Particle.DustOptions(Color.fromRGB(255, 145, 56), 1.25f);
-    private static final Particle.DustOptions SILVER = new Particle.DustOptions(Color.fromRGB(199, 244, 255), 1.1f);
     private static final List<Skill> ROTATION = List.of(SILK, DASH, BITE, SLAM, SUMMON, PULL, STAB, WALL, BURROW, BLOOM);
     private final List<Skill> rotation;
     private record Field(Location center, Skill kind, int expires) {}
@@ -160,6 +160,8 @@ final class WeaverSkills implements BossHandle {
 
     private void begin(Skill next) {
         skill = next;
+        String title = next == BURROW ? next.title + " (" + (eruptions + 1) + "/3)" : next.title;
+        BossTelegraph.cast(player, RuinsWeaver.NAME, title);
         elapsed = 0;
         ramHit = false;
         origin = boss.getLocation();
@@ -186,7 +188,7 @@ final class WeaverSkills implements BossHandle {
                 track.setY(origin.getY());
                 if (safe(track)) target = track;
             }
-            if (t >= 12 && t % 2 == 0) ring(target, skill.radius);
+            if (t >= 12 && t % 3 == 0) ring(target, skill.radius);
             if (t == skill.duration) {
                 if (!safe(target) || !boss.teleport(target)) target = origin;
                 skill = EMERGE;
@@ -206,12 +208,12 @@ final class WeaverSkills implements BossHandle {
         } else if (skill == RAGE) {
             if (t == skill.impact) sound("minecraft:entity.ravager.roar", .85f);
         } else if (skill == BLOOM) {
-            if (t < skill.impact && t % 2 == 0) ring(target, skill.radius);
+            if (t < skill.impact && t % 3 == 0) ring(target, skill.radius);
             if (t == skill.impact) fields.add(new Field(target, BLOOM, age + 160));
         } else if (skill == SUMMON) {
             if (t == 19 || t == 28) summon(t == 19 ? (stats.broodSize() + 1) / 2 : stats.broodSize() / 2);
         } else if (skill == DASH) {
-            if (t <= 8) lane();
+            if (t <= 8 && t % 2 == 1) lane();
             if (t >= 8 && t <= 14) {
                 boss.teleport(between(origin, target, (t - 7) / 7.0));
                 if (!ramHit && near(boss.getLocation(), skill.radius)) {
@@ -220,7 +222,7 @@ final class WeaverSkills implements BossHandle {
                 }
             }
         } else if (skill == SILK || skill == PULL) {
-            if (t <= skill.impact && t % 2 == 0) lane();
+            if (t <= skill.impact && t % 3 == 0) lane();
             if (t == skill.impact && inLane(origin, target, player.getLocation(), skill.radius)
                     && boss.hasLineOfSight(player)) {
                 if (skill == PULL) {
@@ -238,7 +240,7 @@ final class WeaverSkills implements BossHandle {
             };
             int repeat = skill == STAB ? 7 : 10;
             int last = skill.impact + (skill == STAB ? 3 * repeat : 0);
-            if (t <= last && t % 2 == 0) ring(center, skill.radius);
+            if (t <= last && t % 3 == 0) ring(center, skill.radius);
             if (t >= skill.impact && t <= last && (t - skill.impact) % repeat == 0) {
                 burst(center);
                 if (near(center, skill.radius) && (skill != BITE || facingPlayer())) {
@@ -311,27 +313,48 @@ final class WeaverSkills implements BossHandle {
 
     private void lane() {
         Vector delta = target.toVector().subtract(origin.toVector()).setY(0);
-        if (delta.lengthSquared() < .001) return;
+        if (delta.lengthSquared() < .001) {
+            BossTelegraph.ring(player, origin, skill.radius, BossTelegraph.DANGER);
+            return;
+        }
         double length = skill == DASH ? delta.length() : 24;
         Vector forward = delta.normalize();
         Vector edge = new Vector(-forward.getZ(), 0, forward.getX()).multiply(skill.radius);
-        for (double i = 0; i <= length; i += .65) {
-            Location center = origin.clone().add(forward.clone().multiply(i)).add(0, .15, 0);
-            dust(center.clone().add(edge), SILVER);
-            dust(center.subtract(edge), SILVER);
+        Location end = origin.clone().add(forward.clone().multiply(length));
+        Location start = origin;
+        if (skill == DASH) {
+            // 第一次碰撞检测在冲刺路径的 1/7 处。
+            start = between(origin, end, 1.0 / 7);
+            double angle = Math.atan2(forward.getZ(), forward.getX());
+            BossTelegraph.arc(player, start, skill.radius, angle + Math.PI / 2, Math.PI, BossTelegraph.DANGER);
+            BossTelegraph.arc(player, end, skill.radius, angle - Math.PI / 2, Math.PI, BossTelegraph.DANGER);
+        } else {
+            for (Location point : List.of(origin, end)) {
+                BossTelegraph.line(player, point.clone().subtract(edge), point.clone().add(edge), BossTelegraph.DANGER);
+            }
+        }
+        for (int sign : new int[]{-1, 1}) {
+            Vector offset = edge.clone().multiply(sign);
+            BossTelegraph.line(player, start.clone().add(offset), end.clone().add(offset), BossTelegraph.DANGER);
         }
     }
 
     private void ring(Location at, double radius) {
-        int count = Math.max(24, (int) (radius * 9));
-        for (int i = 0; i < count; i++) {
-            double angle = Math.PI * 2 * i / count;
-            dust(at.clone().add(radius * Math.cos(angle), .16, radius * Math.sin(angle)), WARNING);
+        if (skill == BITE) {
+            Vector forward = origin.getDirection().setY(0);
+            double start = Math.atan2(forward.getZ(), forward.getX()) - Math.PI / 2;
+            Vector side = new Vector(Math.cos(start), 0, Math.sin(start)).multiply(radius);
+            BossTelegraph.arc(player, at, radius, start, Math.PI, BossTelegraph.DANGER);
+            BossTelegraph.line(player, at.clone().subtract(side), at.clone().add(side), BossTelegraph.DANGER);
+        } else if (skill == AWAKEN) {
+            for (int i = 0; i < 8; i++) {
+                double a = i * Math.PI / 4;
+                Location base = at.clone().add(radius * Math.cos(a), 0, radius * Math.sin(a));
+                BossTelegraph.ring(player, base.getBlock().getLocation().add(.5, 0, .5), .65, WARNING);
+            }
+        } else {
+            BossTelegraph.ring(player, at, radius, BossTelegraph.DANGER);
         }
-    }
-
-    private void dust(Location at, Particle.DustOptions color) {
-        player.spawnParticle(Particle.DUST, at, 1, 0, 0, 0, 0, color);
     }
 
     private void sound(String key, float pitch) {
@@ -384,16 +407,22 @@ final class WeaverSkills implements BossHandle {
         if (t == 21) body.play("wall_climb");
         if (t >= 21 && t <= 44) boss.teleport(wall.clone().add(0, (t - 20) / 6.0, 0));
         if (t == 45) body.play("wall_stop");
-        if (t == 51) body.play("wall_idle");
+        if (t == 51) {
+            body.play("wall_idle");
+            BossTelegraph.cast(player, RuinsWeaver.NAME, WALL.title);
+        }
         if (t >= 61 && t <= 125) {
             int shot = (t - 61) % 23;
             if (shot == 0) {
                 target = player.getLocation();
                 target.setY(wall.getY());
             }
-            if (shot < 18 && shot % 2 == 0) ring(target, WALL.radius);
+            if (shot < 18 && shot % 3 == 0) ring(target, WALL.radius);
             if (shot == 18) {
-                for (int i = 0; i < 36; i++) dust(between(boss.getLocation(), target, i / 36.0), SILVER);
+                for (int i = 0; i < 12; i++) {
+                    player.spawnParticle(Particle.SMALL_GUST, between(boss.getLocation(), target, i / 12.0),
+                            1, 0, 0, 0, 0);
+                }
                 fields.add(new Field(target, WALL, age + 120));
                 if (near(target, WALL.radius)) hurt(WALL);
             }
@@ -416,7 +445,8 @@ final class WeaverSkills implements BossHandle {
         for (Field field : fields) {
             boolean web = field.kind == WALL;
             if (age % 5 == 0) {
-                ring(field.center, field.kind.radius);
+                BossTelegraph.ring(player, field.center, field.kind.radius,
+                        web ? BossTelegraph.WEB : BossTelegraph.SPORES);
                 player.spawnParticle(web ? Particle.WHITE_ASH : Particle.SPORE_BLOSSOM_AIR,
                         field.center.clone().add(0, .65, 0), 32, 1.5, .4, 1.5, 0);
             }

@@ -16,17 +16,16 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
         SHOCKWAVE("裂空之息", "向目标方向释放扇形冲击波。"),
         MOVE("幻影追魂", "依次移动到固定点位，并发射追踪弹，ins及以上难度会额外霜冻效果。", ProjectileSkill.class),
         BARRAGE("星陨天幕", "在上方持续生成射向玩家的弹幕。", ProjectileSkill.class),
-        ULTIMATE("终焉·万象归墟", "蓄力满后攻击全场，进入三个绿色安全圈之一避难。"),
-        JUDGMENT("圣光裁决", "三排光柱依次扫过，沿交错缺口躲避。", RiteSkill.class),
+        ULTIMATE("终焉·万象归墟", "蓄力满后攻击全场，无法通过走位躲避。"),
         HOLY_PRISON("神圣囚笼", "预警结束后圈内目标被困在光柱内。", RiteSkill.class),
-        MIRROR_SPLIT("镜像分身", "生命降至 35% 时，两道镜像依次模仿本体，分别重新锁定目标。", RiteSkill.class),
+        MIRROR_SPLIT("镜像分身", "生命降至 60% 时召唤两个可击杀的分身，独立移动并交替释放落雷和扇形冲击。", MirrorSkill.class),
         SANCTUARY("圣域庇护", "六翼合拢，施法期间获得抗性提升 III。", RiteSkill.class),
-        STAR_RING("星环爆破", "依次引爆半径 4、8、12 格的光环。", RiteSkill.class),
+        STAR_RING("星环爆破", "半径 4、8、12 格的星环逐个出现，变金时即将引爆。", RiteSkill.class),
         BLINK("瞬身降临", "向目标身旁瞬移，短暂预警后震击周围 3 格。", RiteSkill.class),
         CROSS_BURST("神罚十字", "以锁定点为中心引爆十字形光带。", RiteSkill.class),
         GRAVITY_PULL("万象牵引", "将目标拉向法阵中心，随后引爆内圈。", RiteSkill.class),
         AWAKEN("圣痕觉醒", "生命降至 70% 时展开六翼，普通技能伤害永久提高 25%。", RiteSkill.class),
-        LAST_PRAYER("最后的祈祷", "生命降至 10% 时获得最大生命 3% 的护盾，4 秒内未击破则回复最大生命的 8%。", RiteSkill.class);
+        LAST_PRAYER("最后的祈祷", "生命降至 30% 时获得最大生命 3% 的护盾，4 秒内未击破则回复最大生命的 20%。", RiteSkill.class);
 
         private final String displayName;
         private final String description;
@@ -42,7 +41,7 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
             this.settingsType = settingsType;
         }
 
-        public boolean isRite() { return settingsType == RiteSkill.class; }
+        public boolean isRite() { return Ritual.class.isAssignableFrom(settingsType); }
         public String animation() { return name().toLowerCase(Locale.ROOT); }
         public String displayName() { return displayName; }
         public String description() { return description; }
@@ -96,10 +95,27 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
             new Point(24, 71, 92)
     );
 
-    public sealed interface SkillSettings permits AreaSkill, ProjectileSkill, RiteSkill {}
+    public sealed interface SkillSettings permits AreaSkill, ProjectileSkill, Ritual {}
+
+    public sealed interface Ritual extends SkillSettings permits RiteSkill, MirrorSkill {
+        double damage();
+        int durationTicks();
+        int recoveryTicks();
+    }
+
+    /** 每只分身的生命、单次伤害、两次施法之间的冷却、本体召唤动作时长、本体后摇（时间均为刻）。 */
+    public record MirrorSkill(double health, double damage, int cooldownTicks, int durationTicks,
+                              int recoveryTicks) implements Ritual {
+        public MirrorSkill {
+            if (!Double.isFinite(health) || health <= 0 || !Double.isFinite(damage) || damage <= 0
+                    || cooldownTicks <= 0 || durationTicks <= 0 || recoveryTicks < 0) {
+                throw new IllegalArgumentException("圣徒镜像分身参数无效");
+            }
+        }
+    }
 
     /** 追加技能：单次伤害、动画持续刻数、结束后的技能间隔刻数。 */
-    public record RiteSkill(double damage, int durationTicks, int recoveryTicks) implements SkillSettings {
+    public record RiteSkill(double damage, int durationTicks, int recoveryTicks) implements Ritual {
         public RiteSkill {
             if (!Double.isFinite(damage) || damage < 0 || durationTicks <= 0 || recoveryTicks < 0) {
                 throw new IllegalArgumentException("圣徒追加技能参数无效");
@@ -156,7 +172,7 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
     public AreaSkill area(Skill skill) { return (AreaSkill) skills.get(skill); }
     public ProjectileSkill projectile(Skill skill) { return (ProjectileSkill) skills.get(skill); }
 
-    public RiteSkill rite(Skill skill) { return (RiteSkill) skills.get(skill); }
+    public Ritual rite(Skill skill) { return (Ritual) skills.get(skill); }
 
     public static SaintDifficulty of(String id) {
         return switch (id) {
@@ -170,15 +186,13 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
                     Map.entry(Skill.LIGHTNING, new AreaSkill(6, 3, 180, 30, 12, 1, 0, 60, 0, 0, 1.2, 80, 4)), // 落雷 + 持续伤害区
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(7, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(10, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
-                    Map.entry(Skill.JUDGMENT, new RiteSkill(4.25, 48, 18)), // 圣光裁决
                     Map.entry(Skill.ULTIMATE, new AreaSkill(20, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "hardcore" -> new SaintDifficulty(300, Map.ofEntries(
                     Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(10, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
                     Map.entry(Skill.LIGHTNING, new AreaSkill(15, 3, 180, 30, 12, 1, 0, 60, 0, 0, 1.6, 100, 4)), // 落雷 + 持续伤害区
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(20, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(10, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
-                    Map.entry(Skill.JUDGMENT, new RiteSkill(8.5, 48, 18)), // 圣光裁决
-                    Map.entry(Skill.STAR_RING, new RiteSkill(11.5, 56, 18)), // 星环爆破
+                    Map.entry(Skill.STAR_RING, new RiteSkill(11.5, SaintLightShow.DURATION, 18)), // 星环爆破
                     Map.entry(Skill.CROSS_BURST, new RiteSkill(14.5, 40, 18)), // 神罚十字
                     Map.entry(Skill.ULTIMATE, new AreaSkill(48, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "ex" -> new SaintDifficulty(500, Map.ofEntries(
@@ -187,8 +201,7 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(30, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(20, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
                     Map.entry(Skill.BARRAGE, new ProjectileSkill(19.2, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
-                    Map.entry(Skill.JUDGMENT, new RiteSkill(17, 48, 18)), // 圣光裁决
-                    Map.entry(Skill.STAR_RING, new RiteSkill(23, 56, 18)), // 星环爆破
+                    Map.entry(Skill.STAR_RING, new RiteSkill(23, SaintLightShow.DURATION, 18)), // 星环爆破
                     Map.entry(Skill.CROSS_BURST, new RiteSkill(29, 40, 18)), // 神罚十字
                     Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 18)), // 圣痕觉醒
                     Map.entry(Skill.ULTIMATE, new AreaSkill(78, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
@@ -198,10 +211,9 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(82, 12, 45, 40, 16, 1, 0, 56, 60, 0)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(42, 18, 0.32, 10, 40, 1, 0.75, 0.5, 56, 140)), // 移动追踪弹
                     Map.entry(Skill.BARRAGE, new ProjectileSkill(34, 20, 0.48, 5, 80, 2.5, 0.75, 0.5, 56)), // 头顶弹幕
-                    Map.entry(Skill.JUDGMENT, new RiteSkill(34, 48, 18)), // 圣光裁决
                     Map.entry(Skill.HOLY_PRISON, new RiteSkill(32, 52, 18)), // 神圣囚笼
-                    Map.entry(Skill.MIRROR_SPLIT, new RiteSkill(56, 50, 18)), // 镜像分身
-                    Map.entry(Skill.STAR_RING, new RiteSkill(46, 56, 18)), // 星环爆破
+                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(60, 56, 120, 50, 18)), // 镜像分身
+                    Map.entry(Skill.STAR_RING, new RiteSkill(46, SaintLightShow.DURATION, 18)), // 星环爆破
                     Map.entry(Skill.CROSS_BURST, new RiteSkill(58, 40, 18)), // 神罚十字
                     Map.entry(Skill.GRAVITY_PULL, new RiteSkill(60, 48, 18)), // 万象牵引
                     Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 18)), // 圣痕觉醒
@@ -212,11 +224,10 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(114, 12, 45, 36, 15, 1, 0, 50, 80, 0)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(58, 16, 0.34, 9, 40, 1, 0.75, 0.5, 50, 160)), // 移动追踪弹
                     Map.entry(Skill.BARRAGE, new ProjectileSkill(50, 18, 0.50, 5, 85, 2.5, 0.75, 0.5, 50)), // 头顶弹幕
-                    Map.entry(Skill.JUDGMENT, new RiteSkill(38.25, 48, 18)), // 圣光裁决
                     Map.entry(Skill.HOLY_PRISON, new RiteSkill(36, 52, 18)), // 神圣囚笼
-                    Map.entry(Skill.MIRROR_SPLIT, new RiteSkill(63, 50, 18)), // 镜像分身
+                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(120, 63, 110, 50, 18)), // 镜像分身
                     Map.entry(Skill.SANCTUARY, new RiteSkill(0, 60, 18)), // 圣域庇护
-                    Map.entry(Skill.STAR_RING, new RiteSkill(51.75, 56, 18)), // 星环爆破
+                    Map.entry(Skill.STAR_RING, new RiteSkill(51.75, SaintLightShow.DURATION, 18)), // 星环爆破
                     Map.entry(Skill.BLINK, new RiteSkill(56.25, 24, 18)), // 瞬身降临
                     Map.entry(Skill.CROSS_BURST, new RiteSkill(65.25, 40, 18)), // 神罚十字
                     Map.entry(Skill.GRAVITY_PULL, new RiteSkill(67.5, 48, 18)), // 万象牵引
@@ -228,11 +239,10 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
                     Map.entry(Skill.SHOCKWAVE, new AreaSkill(156, 13, 48, 34, 14, 1, 0, 44, 100, 1)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(82, 15, 0.36, 8, 40, 1, 0.75, 0.5, 44, 180)), // 移动追踪弹
                     Map.entry(Skill.BARRAGE, new ProjectileSkill(74, 16, 0.52, 4, 90, 2.5, 0.75, 0.5, 44)), // 头顶弹幕
-                    Map.entry(Skill.JUDGMENT, new RiteSkill(42.5, 48, 18)), // 圣光裁决
                     Map.entry(Skill.HOLY_PRISON, new RiteSkill(40, 52, 18)), // 神圣囚笼
-                    Map.entry(Skill.MIRROR_SPLIT, new RiteSkill(70, 50, 18)), // 镜像分身
+                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(200, 70, 100, 50, 18)), // 镜像分身
                     Map.entry(Skill.SANCTUARY, new RiteSkill(0, 60, 18)), // 圣域庇护
-                    Map.entry(Skill.STAR_RING, new RiteSkill(57.5, 56, 18)), // 星环爆破
+                    Map.entry(Skill.STAR_RING, new RiteSkill(57.5, SaintLightShow.DURATION, 18)), // 星环爆破
                     Map.entry(Skill.BLINK, new RiteSkill(62.5, 24, 18)), // 瞬身降临
                     Map.entry(Skill.CROSS_BURST, new RiteSkill(72.5, 40, 18)), // 神罚十字
                     Map.entry(Skill.GRAVITY_PULL, new RiteSkill(75, 48, 18)), // 万象牵引

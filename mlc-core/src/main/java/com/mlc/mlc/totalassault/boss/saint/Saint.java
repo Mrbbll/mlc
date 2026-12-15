@@ -71,6 +71,10 @@ public final class Saint implements AssaultBoss {
             } else if (settings instanceof SaintDifficulty.ProjectileSkill projectile) {
                 details.add("每发伤害：" + projectile.damage() + "　发射间隔：" + projectile.intervalTicks() + " 刻");
                 if (projectile.freezeTicks() > 0) details.add("霜冻：" + projectile.freezeTicks() + " 刻");
+            } else if (settings instanceof SaintDifficulty.MirrorSkill mirror) {
+                details.add("每只生命：" + mirror.health() + "　数量：2");
+                details.add("单次伤害：" + mirror.damage() + "　冷却：" + mirror.cooldownTicks() + " 刻");
+                details.add("分身存活至被击杀或本次出战结束");
             } else if (settings instanceof SaintDifficulty.RiteSkill rite) {
                 details.add("持续：" + rite.durationTicks() + " 刻　间隔：" + rite.recoveryTicks() + " 刻");
                 if (rite.damage() > 0) details.add("单次伤害：" + rite.damage());
@@ -149,12 +153,19 @@ public final class Saint implements AssaultBoss {
         private String resting = IDLE;
 
         Model(Mannequin entity) {
+            this(entity, false);
+        }
+
+        Model(Mannequin entity, boolean mirror) {
             var renderer = BetterModel.model(MODEL_ID)
                     .orElseThrow(() -> new IllegalStateException("BetterModel 中未找到圣徒模型：" + MODEL_ID));
             enhanced = Saint.enhanced(renderer.animations().keySet());
             tracker = renderer.getOrCreate(BukkitAdapter.adapt(entity));
             try {
-                if (enhanced) play("intro");
+                if (mirror) {
+                    tint(0x74E3FF);
+                    play("mirror_split");
+                } else if (enhanced) play("intro");
                 else idle();
             } catch (RuntimeException | LinkageError failure) {
                 tracker.close();
@@ -170,7 +181,10 @@ public final class Saint implements AssaultBoss {
                 default -> IDLE;
             };
             if (phase < 2) return;
-            int color = phase == 2 ? 0xDB7BF6 : 0xFF476F;
+            tint(phase == 2 ? 0xDB7BF6 : 0xFF476F);
+        }
+
+        private void tint(int color) {
             for (var bone : tracker.bones()) {
                 if (bone.name().name().matches("(wing_.*|arc_.*|orbit|mandala|heart|range)")) {
                     bone.tint(b -> true, color);

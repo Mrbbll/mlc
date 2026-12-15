@@ -1,5 +1,6 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
+import com.mlc.mlc.totalassault.boss.BossTelegraph;
 import com.mlc.mlc.totalassault.boss.saint.SaintDifficulty.Skill;
 import kr.toxicity.model.api.BetterModel;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
@@ -29,10 +30,14 @@ final class SaintRites {
     }
 
     static int phase(double fraction) {
-        return fraction <= .10 ? 3 : fraction <= .35 ? 2 : fraction <= .70 ? 1 : 0;
+        return fraction <= .30 ? 3 : fraction <= .60 ? 2 : fraction <= .70 ? 1 : 0;
     }
 
-    private static final List<Skill> ORDER = List.of(Skill.JUDGMENT, Skill.CROSS_BURST, Skill.HOLY_PRISON,
+    static double prayerHealth(double current, double maximum) {
+        return Math.min(maximum, current + maximum * .20);
+    }
+
+    private static final List<Skill> ORDER = List.of(Skill.CROSS_BURST, Skill.HOLY_PRISON,
             Skill.STAR_RING, Skill.GRAVITY_PULL, Skill.BLINK, Skill.SANCTUARY);
     static List<Skill> rotationFor(SaintDifficulty difficulty) {
         return ORDER.stream().filter(difficulty::hasSkill).toList();
@@ -53,15 +58,15 @@ final class SaintRites {
     private final Player player;
     private final Saint.Model model;
     private final SaintDifficulty difficulty;
-    private final List<DummyTracker> echoes = new ArrayList<>();
-    private final List<Location> origins = new ArrayList<>();
+    private final SaintMirror[] mirrors = new SaintMirror[2];
+    private final Location arena;
     private Skill casting;
     private Location center, target;
     private int last, cursor, stage;
     private long started;
     private boolean trapped;
+    private final SaintLightShow lights;
     private double originalAbsorptionCap;
-    private final Location[] locks = new Location[3];
 
     double ordinaryDamage(double damage) {
         return stage >= 1 && difficulty.hasSkill(Skill.AWAKEN) ? damage * 1.25 : damage;
@@ -70,6 +75,8 @@ final class SaintRites {
 
     SaintRites(Mannequin boss, Player player, Saint.Model model, SaintDifficulty difficulty, Saint.Progress progress) {
         this.boss = boss;
+        arena = boss.getLocation();
+        lights = new SaintLightShow(player);
         this.player = player;
         this.model = model;
         this.difficulty = difficulty;
@@ -102,6 +109,7 @@ final class SaintRites {
         last = -1;
         center = boss.getLocation();
         target = player.getLocation();
+        BossTelegraph.cast(player, "圣徒", casting.displayName());
         model.play(casting.animation());
         player.playSound(center, "minecraft:block.amethyst_block.chime", 1, .7f);
         if (casting == Skill.LAST_PRAYER) {
@@ -117,13 +125,13 @@ final class SaintRites {
             boss.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, difficulty.rite(casting).durationTicks(), 2, false, false));
         }
         if (casting == Skill.MIRROR_SPLIT) {
-            Vector side = center.getDirection().setY(0).rotateAroundY(Math.PI / 2).multiply(4);
-            origins.add(center);
-            for (int sign : new int[]{-1, 1}) {
-                Location at = center.clone().add(side.clone().multiply(sign));
-                origins.add(at);
-                DummyTracker copy = image(at, player, "mirror_split");
-                if (copy != null) echoes.add(copy);
+            var settings = (SaintDifficulty.MirrorSkill) difficulty.rite(casting);
+            for (int i = 0; i < mirrors.length; i++) {
+                try {
+                    mirrors[i] = new SaintMirror(boss, player, arena, settings, i == 0 ? -1 : 1);
+                } catch (RuntimeException | LinkageError failure) {
+                    boss.getServer().getLogger().log(java.util.logging.Level.WARNING, "圣徒分身生成失败", failure);
+                }
             }
         }
         return true;
@@ -159,9 +167,28 @@ final class SaintRites {
         }
         casting = null;
         trapped = false;
-        origins.clear();
-        echoes.forEach(DummyTracker::close);
-        echoes.clear();
+    }
+
+    // 分身与本体的施法、眩晕相互独立，只有退场时才统一销毁。
+    void tickMirrors() {
+        for (int i = 0; i < mirrors.length; i++) {
+            SaintMirror mirror = mirrors[i];
+            if (mirror == null) continue;
+            if (!mirror.tick()) {
+                mirrors[i] = null;
+                mirror.close();
+            }
+            // 伤害可同步触发玩家死亡和本场清理。
+            if (player.isDead() || !boss.isValid()) return;
+        }
+    }
+
+    void close() {
+        for (int i = 0; i < mirrors.length; i++) {
+            if (mirrors[i] != null) mirrors[i].close();
+            mirrors[i] = null;
+        }
+        cancel();
     }
 
     /** 跨过命中刻时也只结算一次，不依赖正好命中某个系统时间。 */
@@ -169,28 +196,14 @@ final class SaintRites {
 
     boolean advance(long now) {
         var settings = difficulty.rite(casting);
-        int t = (int) Math.min(settings.durationTicks(), (now - started) / 50_000_000L);
+        // 星环按服务器刻推进，避免跳过预警和两环之间的空档。
+        int t = casting == Skill.STAR_RING ? last + 1
+                : (int) Math.min(settings.durationTicks(), (now - started) / 50_000_000L);
         if (t <= last) return false;
-        boolean draw = t % 2 == 0;
+        boolean draw = last < 0 || t / 3 != last / 3;
         boolean hit = false;
         Location here = player.getLocation();
         switch (casting) {
-            case JUDGMENT -> {
-                // 固定三排落点，交错留出通道，预警与命中共用同一组坐标。
-                for (int row = 0; row < 3; row++) {
-                    int mark = 18 + row * 13;
-                    boolean impact = crossed(t, mark);
-                    if (!impact && (!draw || t > mark || t < mark - 18)) continue;
-                    for (int x = -12; x <= 12; x += 2) {
-                        if (Math.abs(x - (row == 1 ? 2 : -2)) <= 1) continue;
-                        Location at = target.clone().add(x, 0, (row - 1) * 3);
-                        if (impact) {
-                            pillar(at);
-                            hit |= within(here, at, 1.65);
-                        } else dot(at);
-                    }
-                }
-            }
             case HOLY_PRISON -> {
                 if (crossed(t, 20)) {
                     trapped = within(here, target, 3);
@@ -202,34 +215,9 @@ final class SaintRites {
                 }
                 if (trapped && !within(here, target, 2.45)) pull(target, .65);
             }
-            case MIRROR_SPLIT -> {
-                // 本体先施放连环，两个镜像各自重新瞄准并延迟复现。
-                for (int i = 0; i < origins.size(); i++) {
-                    int start = 8 + 12 * i;
-                    if (crossed(t, start)) {
-                        locks[i] = here.clone();
-                        if (i == 0) model.play("normal_attack");
-                        else if (i <= echoes.size()) echoes.get(i - 1).animate("normal_attack");
-                        Location source = origins.get(i);
-                        Vector step = here.toVector().subtract(source.toVector()).multiply(.05);
-                        for (int j = 0; j < 20; j++) dot(source.clone().add(step.clone().multiply(j)));
-                    }
-                    if (t < start) continue;
-                    if (draw && t < start + 16) circle(locks[i], 2.5);
-                    if (crossed(t, start + 16)) {
-                        pillar(locks[i]);
-                        hit |= within(here, locks[i], 2.5);
-                    }
-                }
-            }
+            case MIRROR_SPLIT -> { /* 本体只播放召唤动作，分身独立结算。 */ }
             case SANCTUARY -> { if (draw) circle(center, 2); }
-            case STAR_RING -> {
-                for (int i = 1; i <= 3; i++) {
-                    int mark = i * 16;
-                    if (draw && t >= mark - 16 && t <= mark) circle(center, 4 * i);
-                    if (crossed(t, mark)) hit |= Math.abs(horizontal(here, center) - 4 * i) <= 1.25;
-                }
-            }
+            case STAR_RING -> hit = lights.ring(t, center, here);
             case BLINK -> {
                 if (crossed(t, 10)) {
                     Location at = target.clone().subtract(target.getDirection().setY(0).multiply(2));
@@ -241,9 +229,16 @@ final class SaintRites {
                 hit = crossed(t, 22) && within(here, center, 3);
             }
             case CROSS_BURST -> {
-                if (draw && t <= 30) for (int i = -12; i <= 12; i++) {
-                    dot(target.clone().add(i, 0, 0));
-                    dot(target.clone().add(0, 0, i));
+                if (draw && t <= 30) {
+                    for (int sign : new int[]{-1, 1}) {
+                        double end = sign * 12, edge = sign * 1.4;
+                        for (double w : new double[]{-1.4, 1.4}) {
+                            border(edge, w, end, w);
+                            border(w, edge, w, end);
+                        }
+                        border(end, -1.4, end, 1.4);
+                        border(-1.4, end, 1.4, end);
+                    }
                 }
                 hit = crossed(t, 30) && onCross(here.getX() - target.getX(), here.getZ() - target.getZ());
             }
@@ -254,7 +249,7 @@ final class SaintRites {
                 if (boss.getAbsorptionAmount() <= 0) return true;
                 if (draw) circle(center, 3.0 * (1 - (double) t / settings.durationTicks()));
                 if (crossed(t, settings.durationTicks())) {
-                    boss.setHealth(Math.min(difficulty.health(), boss.getHealth() + difficulty.health() * .08));
+                    boss.setHealth(prayerHealth(boss.getHealth(), difficulty.health()));
                     player.spawnParticle(Particle.HEART, center.clone().add(0, 2, 0), 16, .6, .5, .6);
                 }
             }
@@ -276,6 +271,8 @@ final class SaintRites {
         }
         return casting != null && t >= settings.durationTicks();
     }
+
+    private static final Particle.DustOptions GOLD = new Particle.DustOptions(Color.fromRGB(255, 185, 45), 1.65f);
 
     static boolean onCross(double dx, double dz) {
         return Math.min(Math.abs(dx), Math.abs(dz)) <= 1.4 && Math.max(Math.abs(dx), Math.abs(dz)) <= 12;
@@ -299,16 +296,18 @@ final class SaintRites {
     }
 
     private void pillar(Location at) {
-        player.spawnParticle(Particle.END_ROD, at.clone().add(0, 2, 0), 18, .08, 1.6, .08, .01);
+        player.spawnParticle(Particle.END_ROD, at.clone().add(0, 2, 0), 7, .08, 1.6, .08, .01);
     }
 
     private void circle(Location at, double radius) {
-        int count = Math.max(24, (int) (radius * 8));
-        for (int i = 0; i < count; i++) dot(radial(at, radius, i * 2 * Math.PI / count));
+        BossTelegraph.ring(player, at, radius, switch (casting) {
+            case AWAKEN, SANCTUARY, LAST_PRAYER -> GOLD;
+            default -> BossTelegraph.DANGER;
+        });
     }
 
-    private void dot(Location at) {
-        player.spawnParticle(Particle.DUST, at.add(0, .18, 0), 1, 0, 0, 0, 0,
-                new Particle.DustOptions(stage >= 2 ? Color.fromRGB(255, 77, 154) : Color.fromRGB(255, 215, 110), 1.2f));
+    private void border(double x, double z, double endX, double endZ) {
+        BossTelegraph.line(player, target.clone().add(x, 0, z), target.clone().add(endX, 0, endZ),
+                BossTelegraph.DANGER);
     }
 }
