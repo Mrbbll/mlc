@@ -60,7 +60,8 @@ public final class Saint implements AssaultBoss {
             List<String> details = new ArrayList<>();
             var settings = values.skills().get(skill);
             if (settings instanceof SaintDifficulty.AreaSkill area) {
-                details.add("伤害：" + area.damage() + "　范围：" + area.radius() + " 格");
+                details.add("伤害：" + area.damage() + (skill == SaintDifficulty.Skill.ULTIMATE
+                        ? "　范围：全场" : "　范围：" + area.radius() + " 格"));
                 details.add("预警：" + area.warningTicks() + " 刻　攻击次数：" + area.strikes());
                 if (area.zoneDurationTicks() > 0 && area.zoneIntervalTicks() > 0) {
                     details.add("持续伤害区：每 " + area.zoneIntervalTicks() + " 刻 " + area.zoneDamage()

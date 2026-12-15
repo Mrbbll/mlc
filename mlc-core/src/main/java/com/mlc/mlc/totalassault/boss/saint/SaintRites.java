@@ -1,11 +1,11 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
-import com.mlc.mlc.totalassault.TaText;
 import com.mlc.mlc.totalassault.boss.saint.SaintDifficulty.Skill;
 import kr.toxicity.model.api.BetterModel;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
 import kr.toxicity.model.api.tracker.DummyTracker;
 import org.bukkit.Color;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.entity.Mannequin;
@@ -33,7 +33,7 @@ final class SaintRites {
     }
 
     private static final List<Skill> ORDER = List.of(Skill.JUDGMENT, Skill.CROSS_BURST, Skill.HOLY_PRISON,
-            Skill.STAR_RING, Skill.MIRROR_SPLIT, Skill.GRAVITY_PULL, Skill.BLINK, Skill.SANCTUARY);
+            Skill.STAR_RING, Skill.GRAVITY_PULL, Skill.BLINK, Skill.SANCTUARY);
     static List<Skill> rotationFor(SaintDifficulty difficulty) {
         return ORDER.stream().filter(difficulty::hasSkill).toList();
     }
@@ -60,6 +60,12 @@ final class SaintRites {
     private int last, cursor, stage;
     private long started;
     private boolean trapped;
+    private double originalAbsorptionCap;
+    private final Location[] locks = new Location[3];
+
+    double ordinaryDamage(double damage) {
+        return stage >= 1 && difficulty.hasSkill(Skill.AWAKEN) ? damage * 1.25 : damage;
+    }
     private boolean due;
 
     SaintRites(Mannequin boss, Player player, Saint.Model model, SaintDifficulty difficulty, Saint.Progress progress) {
@@ -67,7 +73,8 @@ final class SaintRites {
         this.player = player;
         this.model = model;
         this.difficulty = difficulty;
-        stage = Math.clamp(progress.phase(), 0, phase(boss.getHealth() / difficulty.health()));
+        // 祈祷回血后重进仍保留最高阶段，避免重复触发。
+        stage = Math.clamp(progress.phase(), 0, 3);
         rotation = rotationFor(difficulty);
         cursor = rotation.isEmpty() ? 0 : Math.floorMod(progress.rotation(), rotation.size());
         model.phase(stage);
@@ -96,8 +103,16 @@ final class SaintRites {
         center = boss.getLocation();
         target = player.getLocation();
         model.play(casting.animation());
-        player.sendActionBar(TaText.line("<#ffcb74>✦ " + casting.displayName()));
         player.playSound(center, "minecraft:block.amethyst_block.chime", 1, .7f);
+        if (casting == Skill.LAST_PRAYER) {
+            var cap = boss.getAttribute(Attribute.MAX_ABSORPTION);
+            if (cap != null) {
+                originalAbsorptionCap = cap.getBaseValue();
+                double shield = difficulty.health() * .03;
+                cap.setBaseValue(Math.max(originalAbsorptionCap, shield));
+                boss.setAbsorptionAmount(shield);
+            }
+        }
         if (casting == Skill.SANCTUARY) {
             boss.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, difficulty.rite(casting).durationTicks(), 2, false, false));
         }
@@ -137,6 +152,11 @@ final class SaintRites {
 
     void cancel() {
         if (casting == Skill.SANCTUARY) boss.removePotionEffect(PotionEffectType.RESISTANCE);
+        if (casting == Skill.LAST_PRAYER) {
+            boss.setAbsorptionAmount(0);
+            var cap = boss.getAttribute(Attribute.MAX_ABSORPTION);
+            if (cap != null) cap.setBaseValue(originalAbsorptionCap);
+        }
         casting = null;
         trapped = false;
         origins.clear();
@@ -156,12 +176,19 @@ final class SaintRites {
         Location here = player.getLocation();
         switch (casting) {
             case JUDGMENT -> {
-                if (draw) circle(target, 2.5);
-                for (int mark : new int[]{12, 25, 38}) {
-                    if (!crossed(t, mark)) continue;
-                    pillar(target);
-                    hit |= within(here, target, 2.5);
-                    target = here;
+                // 固定三排落点，交错留出通道，预警与命中共用同一组坐标。
+                for (int row = 0; row < 3; row++) {
+                    int mark = 18 + row * 13;
+                    boolean impact = crossed(t, mark);
+                    if (!impact && (!draw || t > mark || t < mark - 18)) continue;
+                    for (int x = -12; x <= 12; x += 2) {
+                        if (Math.abs(x - (row == 1 ? 2 : -2)) <= 1) continue;
+                        Location at = target.clone().add(x, 0, (row - 1) * 3);
+                        if (impact) {
+                            pillar(at);
+                            hit |= within(here, at, 1.65);
+                        } else dot(at);
+                    }
                 }
             }
             case HOLY_PRISON -> {
@@ -176,14 +203,23 @@ final class SaintRites {
                 if (trapped && !within(here, target, 2.45)) pull(target, .65);
             }
             case MIRROR_SPLIT -> {
-                for (var source : origins) {
-                    Vector line = target.toVector().subtract(source.toVector()).setY(0);
-                    if (line.lengthSquared() < .001) line = new Vector(0, 0, 1);
-                    line.normalize();
-                    if (draw && t <= 34) {
-                        for (int j = 0; j < 24; j++) dot(source.clone().add(line.clone().multiply(j)));
+                // 本体先施放连环，两个镜像各自重新瞄准并延迟复现。
+                for (int i = 0; i < origins.size(); i++) {
+                    int start = 8 + 12 * i;
+                    if (crossed(t, start)) {
+                        locks[i] = here.clone();
+                        if (i == 0) model.play("normal_attack");
+                        else if (i <= echoes.size()) echoes.get(i - 1).animate("normal_attack");
+                        Location source = origins.get(i);
+                        Vector step = here.toVector().subtract(source.toVector()).multiply(.05);
+                        for (int j = 0; j < 20; j++) dot(source.clone().add(step.clone().multiply(j)));
                     }
-                    if (crossed(t, 34)) hit |= onBeam(here.toVector().subtract(source.toVector()), line);
+                    if (t < start) continue;
+                    if (draw && t < start + 16) circle(locks[i], 2.5);
+                    if (crossed(t, start + 16)) {
+                        pillar(locks[i]);
+                        hit |= within(here, locks[i], 2.5);
+                    }
                 }
             }
             case SANCTUARY -> { if (draw) circle(center, 2); }
@@ -211,11 +247,22 @@ final class SaintRites {
                 }
                 hit = crossed(t, 30) && onCross(here.getX() - target.getX(), here.getZ() - target.getZ());
             }
-            case GRAVITY_PULL, AWAKEN, LAST_PRAYER -> {
-                double radius = casting == Skill.GRAVITY_PULL ? 4 : casting == Skill.AWAKEN ? 8 : 15;
+            case AWAKEN -> {
+                if (draw) circle(center, 1 + 3.0 * t / settings.durationTicks());
+            }
+            case LAST_PRAYER -> {
+                if (boss.getAbsorptionAmount() <= 0) return true;
+                if (draw) circle(center, 3.0 * (1 - (double) t / settings.durationTicks()));
+                if (crossed(t, settings.durationTicks())) {
+                    boss.setHealth(Math.min(difficulty.health(), boss.getHealth() + difficulty.health() * .08));
+                    player.spawnParticle(Particle.HEART, center.clone().add(0, 2, 0), 16, .6, .5, .6);
+                }
+            }
+            case GRAVITY_PULL -> {
+                double radius = 4;
                 int mark = settings.durationTicks() - 10;
                 if (draw && t <= mark) circle(center, radius);
-                if (casting == Skill.GRAVITY_PULL && t < 29 && t % 4 == 0) pull(center, .48);
+                if (t < 29 && t % 4 == 0) pull(center, .48);
                 if (crossed(t, mark)) {
                     hit = within(here, center, radius);
                     player.spawnParticle(Particle.END_ROD, center, 90, radius / 2, 1, radius / 2, .08);
@@ -232,11 +279,6 @@ final class SaintRites {
 
     static boolean onCross(double dx, double dz) {
         return Math.min(Math.abs(dx), Math.abs(dz)) <= 1.4 && Math.max(Math.abs(dx), Math.abs(dz)) <= 12;
-    }
-
-    static boolean onBeam(Vector delta, Vector direction) {
-        double along = delta.setY(0).dot(direction);
-        return along >= 0 && along <= 24 && delta.subtract(direction.clone().multiply(along)).lengthSquared() <= 1.44;
     }
 
     private static double horizontal(Location a, Location b) {

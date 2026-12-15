@@ -29,7 +29,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * 普通攻击：在玩家当前位置生成圆形预警，多次攻击时每次重新锁定位置。
  * 落雷：锁定玩家当前位置，预警后对圆形区域造成伤害。
  * 冲击波：向玩家方向释放扇形攻击。
- * 大招：战斗期间持续积攒进度，满值时释放范围攻击。
+ * 大招：战斗期间持续积攒进度，满值时攻击安全区外的玩家。
  * 移动追踪弹：每次施放依次经过难度表指定的全部固定点，途中发射追踪弹；未配置点位时跳过。
  * 头顶弹幕：在圣徒上方随机偏移的位置持续发射弹幕，弹幕沿发射时的方向飞行。
  *
@@ -90,8 +90,6 @@ final class SaintSkills implements BossHandle {
     private static final Particle.DustOptions BARRAGE_TRAIL_COLOR = new Particle.DustOptions(Color.fromRGB(255, 230, 140), 0.85f);
     private static final Particle.DustOptions ULTIMATE_OUTER_COLOR = new Particle.DustOptions(Color.fromRGB(199, 125, 255), 1.8f);
     private static final Particle.DustOptions ULTIMATE_CHARGE_COLOR = new Particle.DustOptions(Color.fromRGB(255, 209, 102), 1.6f);
-    private static final Particle.DustOptions ULTIMATE_CRITICAL_COLOR = new Particle.DustOptions(Color.fromRGB(255, 93, 143), 1.9f);
-    private static final Particle.DustOptions ULTIMATE_PILLAR_COLOR = new Particle.DustOptions(Color.fromRGB(226, 210, 240), 1.4f);
     /** 普通技能的轮换顺序；大招由进度单独触发。 */
     private static final SaintDifficulty.Skill[] ROTATION = {
             SaintDifficulty.Skill.NORMAL_ATTACK, SaintDifficulty.Skill.LIGHTNING, SaintDifficulty.Skill.SHOCKWAVE,
@@ -108,6 +106,9 @@ final class SaintSkills implements BossHandle {
     private Player player;
     private JavaPlugin plugin;
     private SaintRites rites;
+    private final List<Location> refuges = new ArrayList<>(3);
+    private static final double REFUGE_RADIUS = 2.25;
+    private static final Particle.DustOptions REFUGE_COLOR = new Particle.DustOptions(Color.fromRGB(55, 255, 165), 1.6f);
     private double previousHealth;
     private long gestureUntil;
     private boolean recovering;
@@ -400,6 +401,7 @@ final class SaintSkills implements BossHandle {
         facePlayer();
         target = player.getLocation().clone();
         direction = entity.getLocation().getDirection().setY(0).normalize();
+        if (skill == 3) chooseRefuges();
         if (skill <= 3) hitAt = now + areaSkill(skill).warningTicks() * 50_000_000L;
         if (skill == 4) {
             moveStart = entity.getLocation().clone();
@@ -467,7 +469,7 @@ final class SaintSkills implements BossHandle {
         double half = Math.toRadians(settings.halfAngleDegrees());
         double base = settings.halfAngleDegrees() < 180 ? Math.atan2(direction.getZ(), direction.getX()) : 0;
         if (current == 3) {
-            previewUltimate(center, radius, settings.warningTicks());
+            previewUltimate(center, settings.warningTicks());
             return;
         }
         if (current == 2) {
@@ -545,46 +547,58 @@ final class SaintSkills implements BossHandle {
         world.spawnParticle(Particle.TRIAL_SPAWNER_DETECTION_OMINOUS, center.clone().add(0, 0.4, 0), 4, 0.7, 0.3, 0.7, 0.02);
     }
 
-    /** 大招「终焉·万象归墟」蓄力粒子：外圈紫金法阵、向内收缩倒计时环、旋转光柱与中心螺旋升天。 */
-    private void previewUltimate(Location center, double radius, int warningTicks) {
+    private void chooseRefuges() {
+        refuges.clear();
+        double start = ThreadLocalRandom.current().nextDouble(Math.PI * 2);
+        // 从玩家附近向外搜索，避免在空中、墙内或同一位置生成多个圈。
+        for (int r : new int[]{6, 4, 8, 10}) {
+            for (int i = 0; i < 24 && refuges.size() < 3; i++) {
+                double angle = start + (i % 3) * Math.PI * 2 / 3 + (i / 3) * Math.PI / 12;
+                Location at = target.clone().add(r * Math.cos(angle), 0, r * Math.sin(angle));
+                if (refuges.stream().anyMatch(p -> horizontalDistance(p, at) < 5)) continue;
+                for (int dy : new int[]{0, -1, 1, -2, -3}) {
+                    Location ground = at.clone().add(0, dy, 0);
+                    if (ground.getBlock().isPassable() && ground.clone().add(0, 1, 0).getBlock().isPassable()
+                            && ground.clone().subtract(0, 1, 0).getBlock().getType().isSolid()
+                            && clearApproach(target, ground)) {
+                        refuges.add(ground);
+                        break;
+                    }
+                }
+            }
+        }
+        if (refuges.isEmpty()) refuges.add(target.clone());
+    }
+
+    private static boolean clearApproach(Location from, Location ground) {
+        Location eye = from.clone().add(0, 1.5, 0);
+        Vector path = ground.clone().add(0, 1.5, 0).subtract(eye).toVector();
+        return eye.getWorld().rayTraceBlocks(eye, path, path.length(), org.bukkit.FluidCollisionMode.NEVER, true) == null;
+    }
+
+    private static double horizontalDistance(Location a, Location b) {
+        return Math.hypot(a.getX() - b.getX(), a.getZ() - b.getZ());
+    }
+
+    private double ordinaryDamage(double base) {
+        return rites == null ? base : rites.ordinaryDamage(base);
+    }
+
+    private void previewUltimate(Location center, int warningTicks) {
         int tick = previewTicks++;
         if (tick % 2 != 0) return;
         var world = entity.getWorld();
-        double progress = Math.min(1.0, (double) tick / Math.max(1, warningTicks));
-        double spin = tick * 0.08;
-
-        // 1. 20 格大招外圈紫金边界
-        for (int i = 0; i < 72; i++) {
-            double angle = 2 * Math.PI * i / 72 + spin * 0.25;
-            Location point = center.clone().add(Math.cos(angle) * radius, 0.25, Math.sin(angle) * radius);
-            world.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, ULTIMATE_OUTER_COLOR);
-            if (i % 6 == 0) {
-                world.spawnParticle(Particle.END_ROD, point.clone().add(0, 0.4, 0), 1, 0, 0.15, 0, 0.02);
+        double spin = tick * .08;
+        for (Location at : refuges) {
+            for (int i = 0; i < 32; i++) {
+                double angle = i * Math.PI / 16;
+                Location edge = at.clone().add(REFUGE_RADIUS * Math.cos(angle), .18, REFUGE_RADIUS * Math.sin(angle));
+                player.spawnParticle(Particle.DUST, edge, 1, 0, 0, 0, 0, REFUGE_COLOR);
             }
+            double height = 3 * Math.max(0, 1 - (double) tick / warningTicks);
+            player.spawnParticle(Particle.END_ROD, at.clone().add(0, height, 0), 4, .2, .1, .2, .01);
         }
-
-        // 2. 向中心收缩的倒计时蓄力环（临近爆发由金色转为绯红色）
-        double innerRadius = Math.max(1.0, radius * (1.0 - progress));
-        Particle.DustOptions chargeColor = progress >= 0.75 ? ULTIMATE_CRITICAL_COLOR : ULTIMATE_CHARGE_COLOR;
-        for (int i = 0; i < 48; i++) {
-            double angle = 2 * Math.PI * i / 48 - spin * 0.5;
-            Location point = center.clone().add(Math.cos(angle) * innerRadius, 0.35 + progress * 0.6, Math.sin(angle) * innerRadius);
-            world.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, chargeColor);
-        }
-
-        // 3. 6 道随时间向内收拢并旋转的天幕光柱
-        double pillarRadius = radius * (0.65 - 0.35 * progress);
-        double pillarHeight = 3.0 + progress * 7.0;
-        for (int p = 0; p < 6; p++) {
-            double angle = 2 * Math.PI * p / 6 + spin;
-            double px = Math.cos(angle) * pillarRadius;
-            double pz = Math.sin(angle) * pillarRadius;
-            for (double y = 0.4; y <= pillarHeight; y += 1.0) {
-                world.spawnParticle(Particle.DUST, center.clone().add(px, y, pz), 1, 0, 0, 0, 0, ULTIMATE_PILLAR_COLOR);
-            }
-        }
-
-        // 4. 圣徒周身双螺旋星尘升腾与虚空坍缩粒子
+        // 圣徒周身双螺旋星尘升腾与虚空坍缩粒子
         for (int arm = 0; arm < 2; arm++) {
             double armOffset = arm * Math.PI;
             for (int step = 0; step < 8; step++) {
@@ -665,7 +679,7 @@ final class SaintSkills implements BossHandle {
                 zones.add(new HazardZone(
                         center.clone(),
                         settings.radius(),
-                        settings.zoneDamage(),
+                        ordinaryDamage(settings.zoneDamage()),
                         settings.zoneIntervalTicks() * 50_000_000L,
                         now,
                         settings.zoneDurationTicks() * 50_000_000L
@@ -678,10 +692,17 @@ final class SaintSkills implements BossHandle {
         }
         // 即使玩家成功躲开，也能听到技能落下的声音。
         playSound(center, sounds(current).hit());
+        if (current == 3) {
+            Location here = player.getLocation();
+            if (refuges.stream().noneMatch(p -> horizontalDistance(p, here) <= REFUGE_RADIUS)) {
+                player.damage(settings.damage(), entity);
+            }
+            return;
+        }
         Vector delta = player.getLocation().toVector().subtract(center.toVector());
         double radius = settings.radius();
-        // 落雷（苍雷神罚）与 20 格全屏大招无视 Y 轴高度差。
-        if (current != 1 && current != 3 && Math.abs(delta.getY()) > 3) return;
+        // 落雷（苍雷神罚）无视 Y 轴高度差。
+        if (current != 1 && Math.abs(delta.getY()) > 3) return;
         delta.setY(0);
         if (delta.lengthSquared() > radius * radius) return;
         if (settings.halfAngleDegrees() < 180 && delta.lengthSquared() > 0.0001) {
@@ -690,10 +711,10 @@ final class SaintSkills implements BossHandle {
         if (current == 0) {
             // 只抵消普通攻击造成的速度变化，保留玩家受击前已有的移动速度。
             Vector previousVelocity = player.getVelocity().clone();
-            player.damage(settings.damage(), entity);
+            player.damage(ordinaryDamage(settings.damage()), entity);
             if (player.isValid() && !player.isDead()) player.setVelocity(previousVelocity);
         } else {
-            player.damage(settings.damage(), entity);
+            player.damage(ordinaryDamage(settings.damage()), entity);
         }
         if (settings.slownessTicks() > 0 && !player.isDead()) {
             player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, settings.slownessTicks(), settings.slownessAmplifier()));
@@ -903,7 +924,7 @@ final class SaintSkills implements BossHandle {
                 block.setTransformation(transformation);
             });
         }
-        bullets.add(new Bullet(start, aim.normalize().multiply(settings.speed()), tracking, settings.damage(), settings.speed(),
+        bullets.add(new Bullet(start, aim.normalize().multiply(settings.speed()), tracking, ordinaryDamage(settings.damage()), settings.speed(),
                 settings.freezeTicks(), display));
     }
 
