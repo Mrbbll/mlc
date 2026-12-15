@@ -31,7 +31,7 @@ final class SaintMirror {
     private double angle;
     private int shownHealth = -1;
 
-    SaintMirror(Mannequin boss, Player player, Location arena, SaintDifficulty.MirrorSkill settings, int side) {
+    SaintMirror(Mannequin boss, Player player, Location arena, SaintDifficulty.MirrorSkill settings, int side, Location at) {
         this.boss = boss;
         this.player = player;
         this.settings = settings;
@@ -39,7 +39,7 @@ final class SaintMirror {
         this.side = side;
         bolt = side < 0;
         cooldown = side < 0 ? 30 : 70;
-        Location at = spawnPoint();
+        if (!safe(at, arena)) at = spawnPoint(boss.getLocation(), player, arena, side);
         entity = at.getWorld().spawn(at, Mannequin.class, mob -> {
             Objects.requireNonNull(mob.getAttribute(Attribute.MAX_HEALTH)).setBaseValue(settings.health());
             mob.setHealth(settings.health());
@@ -65,22 +65,21 @@ final class SaintMirror {
         entity.customName(TaText.line("<#74e3ff>圣徒镜像 " + (side < 0 ? "Ⅰ" : "Ⅱ") + " <white>" + health + " ♥"));
     }
 
-    private Location spawnPoint() {
-        Location origin = boss.getLocation();
+    static Location spawnPoint(Location origin, Player player, Location arena, int side) {
         Vector offset = forward(origin, player.getLocation()).rotateAroundY(side * Math.PI / 2);
         for (Location base : new Location[]{origin, arena}) {
             for (int distance = 4; distance >= 1; distance--) {
                 Location at = base.clone().add(offset.clone().multiply(distance));
                 for (int dy = 0; dy >= -4; dy--) {
                     Location ground = at.clone().add(0, dy, 0);
-                    if (safe(ground)) return ground;
+                    if (safe(ground, arena)) return ground;
                 }
             }
         }
         return arena.clone();
     }
 
-    private boolean safe(Location at) {
+    private static boolean safe(Location at, Location arena) {
         if (arena.distanceSquared(at) > 32 * 32) return false;
         var block = at.getBlock();
         return block.isPassable() && !block.isLiquid() && block.getRelative(BlockFace.UP).isPassable()
@@ -124,7 +123,7 @@ final class SaintMirror {
         boolean moved = false;
         for (double rotation : new double[]{side * turn, -side * turn, side * Math.PI / 2}) {
             Location next = from.clone().add(facing.clone().rotateAroundY(rotation).multiply(.14));
-            if (safe(next) && entity.teleport(next)) {
+            if (safe(next, arena) && entity.teleport(next)) {
                 moved = true;
                 break;
             }

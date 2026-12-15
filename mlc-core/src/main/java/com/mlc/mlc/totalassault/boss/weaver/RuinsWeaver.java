@@ -16,6 +16,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Mannequin;
+import org.bukkit.entity.Player;
 
 import java.util.HashSet;
 import java.util.List;
@@ -82,17 +83,20 @@ public final class RuinsWeaver implements AssaultBoss {
 
         Body(Location at, double max, double health, boolean young) {
             String model = young ? YOUNG : MOTHER;
+            if (!young && !at.getChunk().load()) throw new IllegalStateException("Cannot load ruins_weaver chunk at " + at);
             entity = at.getWorld().spawn(at, Mannequin.class, mob -> {
                 Objects.requireNonNull(mob.getAttribute(Attribute.MAX_HEALTH)).setBaseValue(max);
                 mob.setHealth(health);
-                mob.setImmovable(true);
-                mob.setGravity(false);
+                mob.setImmovable(false);
+                mob.setGravity(true);
+                Objects.requireNonNull(mob.getAttribute(Attribute.KNOCKBACK_RESISTANCE)).setBaseValue(1);
                 mob.setPersistent(false);
                 mob.setInvulnerable(false);
                 mob.customName(TaText.line(young ? "<#90ad59>遗迹幼蛛" : "<#ebc35a><b>" + NAME));
                 mob.setCustomNameVisible(!young);
             });
             try {
+                if (!entity.isValid()) throw new IllegalStateException(model + " spawn rejected at " + at);
                 tracker = BetterModel.model(model).orElseThrow().getOrCreate(BukkitAdapter.adapt(entity));
             } catch (RuntimeException | LinkageError e) {
                 entity.remove();
@@ -104,6 +108,31 @@ public final class RuinsWeaver implements AssaultBoss {
                 close();
                 throw e;
             }
+        }
+
+        boolean ensureVisible(Player player) {
+            if (tracker.isClosed()) return false;
+            var id = player.getUniqueId();
+            if (!tracker.isSpawned(id)) tracker.registry().spawnIfNotSpawned(BukkitAdapter.adapt(player));
+            return tracker.isSpawned(id);
+        }
+
+        Location bonePoint(String name, Location fallback) {
+            for (var bone : tracker.bones()) {
+                if (!bone.name().name().equals(name)) continue;
+                var offset = bone.worldPosition();
+                return entity.getLocation().add(offset.x(), offset.y(), offset.z());
+            }
+            return fallback;
+        }
+
+        void enrage() {
+            for (var bone : tracker.bones()) {
+                if (bone.name().name().matches(".*(flower|petal|bloom|bud|pollen|corolla).*")) {
+                    bone.tint(part -> true, 0xFF773F);
+                }
+            }
+            tracker.forceUpdate(true);
         }
 
         void play(String animation) {

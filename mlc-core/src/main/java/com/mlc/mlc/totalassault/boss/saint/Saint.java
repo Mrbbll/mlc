@@ -76,7 +76,13 @@ public final class Saint implements AssaultBoss {
                 details.add("单次伤害：" + mirror.damage() + "　冷却：" + mirror.cooldownTicks() + " 刻");
                 details.add("分身存活至被击杀或本次出战结束");
             } else if (settings instanceof SaintDifficulty.RiteSkill rite) {
-                details.add("持续：" + rite.durationTicks() + " 刻　间隔：" + rite.recoveryTicks() + " 刻");
+                if (skill == SaintDifficulty.Skill.HOLY_PRISON) {
+                    details.add("预警：" + SaintRites.PRISON_WARNING + " 刻　封锁："
+                            + (rite.durationTicks() - SaintRites.PRISON_WARNING) + " 刻");
+                    details.add("间隔：" + rite.recoveryTicks() + " 刻");
+                } else {
+                    details.add("持续：" + rite.durationTicks() + " 刻　间隔：" + rite.recoveryTicks() + " 刻");
+                }
                 if (rite.damage() > 0) details.add("单次伤害：" + rite.damage());
             }
             result.add(new SkillInfo(skill.displayName(), skill.description(), List.copyOf(details)));

@@ -17,12 +17,12 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
         MOVE("幻影追魂", "依次移动到固定点位，并发射追踪弹，ins及以上难度会额外霜冻效果。", ProjectileSkill.class),
         BARRAGE("星陨天幕", "在上方持续生成射向玩家的弹幕。", ProjectileSkill.class),
         ULTIMATE("终焉·万象归墟", "蓄力满后攻击全场，无法通过走位躲避。"),
-        HOLY_PRISON("神圣囚笼", "预警结束后圈内目标被困在光柱内。", RiteSkill.class),
+        HOLY_PRISON("神圣囚笼", "预警后对圈内目标造成一次伤害，半径 3 格的光柱阻止双向穿越。", RiteSkill.class),
         MIRROR_SPLIT("镜像分身", "生命降至 60% 时召唤两个可击杀的分身，独立移动并交替释放落雷和扇形冲击。", MirrorSkill.class),
         SANCTUARY("圣域庇护", "六翼合拢，施法期间获得抗性提升 III。", RiteSkill.class),
         STAR_RING("星环爆破", "半径 4、8、12 格的星环逐个出现，变金时即将引爆。", RiteSkill.class),
         BLINK("瞬身降临", "向目标身旁瞬移，短暂预警后震击周围 3 格。", RiteSkill.class),
-        CROSS_BURST("神罚十字", "以锁定点为中心引爆十字形光带。", RiteSkill.class),
+        CROSS_BURST("神罚十字", "金光从四端汇聚，1.5 秒后引爆十字光带。每臂长 15 格、宽 4 格，可向斜角躲避。", RiteSkill.class),
         GRAVITY_PULL("万象牵引", "将目标拉向法阵中心，随后引爆内圈。", RiteSkill.class),
         AWAKEN("圣痕觉醒", "生命降至 70% 时展开六翼，普通技能伤害永久提高 25%。", RiteSkill.class),
         LAST_PRAYER("最后的祈祷", "生命降至 30% 时获得最大生命 3% 的护盾，4 秒内未击破则回复最大生命的 20%。", RiteSkill.class);
@@ -206,48 +206,48 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
                     Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 18)), // 圣痕觉醒
                     Map.entry(Skill.ULTIMATE, new AreaSkill(78, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "ins" -> new SaintDifficulty(1500, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(40, 3, 180, 20, 8, 5, 12, 56)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(88, 3, 180, 30, 12, 1, 0, 56, 60, 0, 4.2, 120, 4)), // 落雷：迟缓 60 刻，一级 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(82, 12, 45, 40, 16, 1, 0, 56, 60, 0)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(42, 18, 0.32, 10, 40, 1, 0.75, 0.5, 56, 140)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(34, 20, 0.48, 5, 80, 2.5, 0.75, 0.5, 56)), // 头顶弹幕
-                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(32, 52, 18)), // 神圣囚笼
-                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(60, 56, 120, 50, 18)), // 镜像分身
-                    Map.entry(Skill.STAR_RING, new RiteSkill(46, SaintLightShow.DURATION, 18)), // 星环爆破
-                    Map.entry(Skill.CROSS_BURST, new RiteSkill(58, 40, 18)), // 神罚十字
-                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(60, 48, 18)), // 万象牵引
-                    Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 18)), // 圣痕觉醒
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(40, 3, 180, 20, 8, 5, 12, 62)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(88, 3, 180, 30, 12, 1, 0, 62, 60, 0, 4.2, 120, 4)), // 落雷：迟缓 60 刻，一级 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(82, 12, 45, 40, 16, 1, 0, 62, 60, 0)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(42, 18, 0.32, 10, 40, 1, 0.75, 0.5, 62, 140)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(34, 20, 0.48, 5, 80, 2.5, 0.75, 0.5, 62)), // 头顶弹幕
+                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(32, 120, 24)), // 神圣囚笼
+                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(60, 56, 120, 50, 24)), // 镜像分身
+                    Map.entry(Skill.STAR_RING, new RiteSkill(46, SaintLightShow.DURATION, 24)), // 星环爆破
+                    Map.entry(Skill.CROSS_BURST, new RiteSkill(58, 40, 24)), // 神罚十字
+                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(60, 48, 24)), // 万象牵引
+                    Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 24)), // 圣痕觉醒
                     Map.entry(Skill.ULTIMATE, new AreaSkill(138, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "tm" -> new SaintDifficulty(4000, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(45, 3, 180, 18, 7, 5, 11, 50)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(120, 3, 180, 28, 11, 1, 0, 50, 120, 1, 5.8, 120, 4)), // 落雷：迟缓 120 刻，二级 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(114, 12, 45, 36, 15, 1, 0, 50, 80, 0)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(58, 16, 0.34, 9, 40, 1, 0.75, 0.5, 50, 160)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(50, 18, 0.50, 5, 85, 2.5, 0.75, 0.5, 50)), // 头顶弹幕
-                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(36, 52, 18)), // 神圣囚笼
-                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(120, 63, 110, 50, 18)), // 镜像分身
-                    Map.entry(Skill.SANCTUARY, new RiteSkill(0, 60, 18)), // 圣域庇护
-                    Map.entry(Skill.STAR_RING, new RiteSkill(51.75, SaintLightShow.DURATION, 18)), // 星环爆破
-                    Map.entry(Skill.BLINK, new RiteSkill(56.25, 24, 18)), // 瞬身降临
-                    Map.entry(Skill.CROSS_BURST, new RiteSkill(65.25, 40, 18)), // 神罚十字
-                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(67.5, 48, 18)), // 万象牵引
-                    Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 18)), // 圣痕觉醒
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(45, 3, 180, 18, 7, 5, 11, 56)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(120, 3, 180, 28, 11, 1, 0, 56, 120, 1, 5.8, 120, 4)), // 落雷：迟缓 120 刻，二级 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(114, 12, 45, 36, 15, 1, 0, 56, 80, 0)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(58, 16, 0.34, 9, 40, 1, 0.75, 0.5, 56, 160)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(50, 18, 0.50, 5, 85, 2.5, 0.75, 0.5, 56)), // 头顶弹幕
+                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(36, 120, 24)), // 神圣囚笼
+                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(120, 63, 110, 50, 24)), // 镜像分身
+                    Map.entry(Skill.SANCTUARY, new RiteSkill(0, 60, 24)), // 圣域庇护
+                    Map.entry(Skill.STAR_RING, new RiteSkill(51.75, SaintLightShow.DURATION, 24)), // 星环爆破
+                    Map.entry(Skill.BLINK, new RiteSkill(56.25, 24, 24)), // 瞬身降临
+                    Map.entry(Skill.CROSS_BURST, new RiteSkill(65.25, 40, 24)), // 神罚十字
+                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(67.5, 48, 24)), // 万象牵引
+                    Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 24)), // 圣痕觉醒
                     Map.entry(Skill.ULTIMATE, new AreaSkill(186, 20, 180, 56, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "lu" -> new SaintDifficulty(8000, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(50, 3.2, 180, 16, 6, 5, 10, 44)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(162, 3.2, 180, 26, 10, 1, 0, 44, 180, 1, 8.0, 140, 4)), // 落雷：迟缓 180 刻，二级 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(156, 13, 48, 34, 14, 1, 0, 44, 100, 1)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(82, 15, 0.36, 8, 40, 1, 0.75, 0.5, 44, 180)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(74, 16, 0.52, 4, 90, 2.5, 0.75, 0.5, 44)), // 头顶弹幕
-                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(40, 52, 18)), // 神圣囚笼
-                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(200, 70, 100, 50, 18)), // 镜像分身
-                    Map.entry(Skill.SANCTUARY, new RiteSkill(0, 60, 18)), // 圣域庇护
-                    Map.entry(Skill.STAR_RING, new RiteSkill(57.5, SaintLightShow.DURATION, 18)), // 星环爆破
-                    Map.entry(Skill.BLINK, new RiteSkill(62.5, 24, 18)), // 瞬身降临
-                    Map.entry(Skill.CROSS_BURST, new RiteSkill(72.5, 40, 18)), // 神罚十字
-                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(75, 48, 18)), // 万象牵引
-                    Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 18)), // 圣痕觉醒
-                    Map.entry(Skill.LAST_PRAYER, new RiteSkill(0, 80, 18)), // 最后的祈祷
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(50, 3.2, 180, 16, 6, 5, 10, 50)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(162, 3.2, 180, 26, 10, 1, 0, 50, 180, 1, 8.0, 140, 4)), // 落雷：迟缓 180 刻，二级 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(156, 13, 48, 34, 14, 1, 0, 50, 100, 1)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(82, 15, 0.36, 8, 40, 1, 0.75, 0.5, 50, 180)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(74, 16, 0.52, 4, 90, 2.5, 0.75, 0.5, 50)), // 头顶弹幕
+                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(40, 120, 24)), // 神圣囚笼
+                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(200, 70, 100, 50, 24)), // 镜像分身
+                    Map.entry(Skill.SANCTUARY, new RiteSkill(0, 60, 24)), // 圣域庇护
+                    Map.entry(Skill.STAR_RING, new RiteSkill(57.5, SaintLightShow.DURATION, 24)), // 星环爆破
+                    Map.entry(Skill.BLINK, new RiteSkill(62.5, 24, 24)), // 瞬身降临
+                    Map.entry(Skill.CROSS_BURST, new RiteSkill(72.5, 40, 24)), // 神罚十字
+                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(75, 48, 24)), // 万象牵引
+                    Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 24)), // 圣痕觉醒
+                    Map.entry(Skill.LAST_PRAYER, new RiteSkill(0, 80, 24)), // 最后的祈祷
                     Map.entry(Skill.ULTIMATE, new AreaSkill(240, 20, 180, 52, 0, 1, 0, 0)))); // 大招，进度满时触发
             default -> throw new IllegalArgumentException("未知圣徒难度：" + id);
         };

@@ -117,6 +117,9 @@ final class SaintSkills implements BossHandle {
     private long hitAt;
     private Location target;
     private Vector direction;
+    private record Wind(Location center, double radius, double base, double half) {}
+    private Wind wind;
+    private int windAge;
     private Location moveStart;
     private Location moveEnd;
     private long skillStart;
@@ -195,6 +198,9 @@ final class SaintSkills implements BossHandle {
         previousHealth = entity.getHealth();
         if (model.enhanced) {
             rites = new SaintRites(entity, player, model, difficulty, progress);
+            if (difficulty.hasSkill(SaintDifficulty.Skill.HOLY_PRISON)) {
+                plugin.getServer().getPluginManager().registerEvents(rites, plugin);
+            }
             model.play("taunt");
             gestureUntil = System.nanoTime() + 1_800_000_000L;
         }
@@ -267,6 +273,10 @@ final class SaintSkills implements BossHandle {
         lastTime = now;
         if (rites != null) rites.tickMirrors();
         if (task == null) return;
+        if (wind != null && ++windAge % 2 == 0) {
+            windLayer(wind, 1 + windAge / 2);
+            if (windAge == 4) wind = null;
+        }
         tickBullets();
         // 弹幕伤害可能同步触发死亡和出战结束，此时控制器已经被清理。
         if (task == null) return;
@@ -662,19 +672,25 @@ final class SaintSkills implements BossHandle {
         Location front = center.clone().add(direction.clone().multiply(2.0)).add(0, 1.2, 0);
         world.spawnParticle(Particle.SONIC_BOOM, front, 1, 0, 0, 0, 0);
         world.spawnParticle(Particle.GUST, front, 1, 0, 0, 0, 0);
-        for (int layer = 1; layer <= 3; layer++) {
-            double dist = radius * layer / 3.0;
-            int count = 8 + layer * 4;
-            for (int i = 0; i <= count; i++) {
-                double angle = baseAngle - half + 2 * half * i / count;
-                Location point = center.clone().add(Math.cos(angle) * dist, 0.8, Math.sin(angle) * dist);
-                world.spawnParticle(Particle.SMALL_GUST, point, 1, 0.1, 0.1, 0.1, 0.02);
-                if (i % 2 == 0) {
-                    world.spawnParticle(Particle.END_ROD, point, 1, 0.1, 0.2, 0.1, 0.08);
-                }
-                if (layer == 2 && i % 3 == 0) {
-                    world.spawnParticle(Particle.SWEEP_ATTACK, point, 1, 0, 0, 0, 0);
-                }
+        wind = new Wind(center.clone(), radius, baseAngle, half);
+        windAge = 0;
+        windLayer(wind, 1);
+    }
+
+    // 伤害仍只结算一次，外两段气浪在第 2、4 刻跟进。
+    private void windLayer(Wind wave, int layer) {
+        var world = wave.center.getWorld();
+        double dist = wave.radius * layer / 3.0;
+        int count = 8 + layer * 4;
+        for (int i = 0; i <= count; i++) {
+            double angle = wave.base - wave.half + 2 * wave.half * i / count;
+            Location point = wave.center.clone().add(Math.cos(angle) * dist, 0.8, Math.sin(angle) * dist);
+            world.spawnParticle(Particle.SMALL_GUST, point, 1, 0.1, 0.1, 0.1, 0.02);
+            if (i % 2 == 0) {
+                world.spawnParticle(Particle.END_ROD, point, 1, 0.1, 0.2, 0.1, 0.08);
+            }
+            if (layer == 2 && i % 3 == 0) {
+                world.spawnParticle(Particle.SWEEP_ATTACK, point, 1, 0, 0, 0, 0);
             }
         }
     }
@@ -827,8 +843,8 @@ final class SaintSkills implements BossHandle {
                 block.setBlock(Material.ICE.createBlockData());
                 block.setPersistent(false);
                 var transformation = block.getTransformation();
-                transformation.getScale().set(0.1f, 0.1f, 0.1f);
-                transformation.getTranslation().set(-0.05f, -0.05f, -0.05f);
+                transformation.getScale().set(.16f, .16f, .16f);
+                transformation.getTranslation().set(-.08f, -.08f, -.08f);
                 block.setTransformation(transformation);
             });
         }
@@ -913,6 +929,7 @@ final class SaintSkills implements BossHandle {
         if (bossBar != null) { bossBar.remove(); bossBar = null; }
         bullets.forEach(Bullet::remove);
         bullets.clear();
+        wind = null;
         zones.clear();
         try {
             if (rites != null) {
