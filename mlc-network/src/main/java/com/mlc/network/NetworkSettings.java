@@ -273,7 +273,7 @@ record NetworkSettings(Chunks chunks, Culling culling, Dynamic dynamic, Afk afk,
         return Map.copyOf(result);
     }
 
-    private static EntityType entityType(String name) {
+    static EntityType entityType(String name) {
         NamespacedKey key = NamespacedKey.fromString(name);
         EntityType type = key == null ? null : Registry.ENTITY_TYPE.get(key);
         if (type == null) throw new IllegalArgumentException("未知的实体类型 " + name);

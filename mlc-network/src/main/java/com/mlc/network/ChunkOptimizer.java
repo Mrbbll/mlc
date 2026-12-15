@@ -269,8 +269,9 @@ final class ChunkOptimizer {
                 fillId = fill.getGlobalId();
             }
             replacement[section] = compactHidden(states, start, candidates, fillId,
-                config.enhancedAntiXray(), original);
-            rewritten |= replacement[section] != null;
+                config.enhancedAntiXray(), original, classify);
+            if (replacement[section] == null) continue;
+            rewritten = true;
             for (int i = candidates.nextSetBit(0); i >= 0; i = candidates.nextSetBit(i + 1)) {
                 hidden.set(start + i);
             }
@@ -397,18 +398,22 @@ final class ChunkOptimizer {
     /** Replaces candidates without increasing the palette width needed by visible states.
      * The candidate set is reduced to positions whose original state actually changed. */
     static DataPalette compactHidden(int[] states, int start, BitSet candidates, int fill,
-                                     boolean enhanced, DataPalette original) {
+                                     boolean enhanced, DataPalette original, IntPredicate opaque) {
+        if (!opaque.test(fill)) {
+            candidates.clear();
+            return null;
+        }
         if (candidates.cardinality() == 4096) {
             clearUnchanged(states, start, candidates, fill);
             return singletonReplacement(original, fill);
         }
         if (original.palette instanceof GlobalPalette) {
-            // An already global section keeps its registry IDs. Zero-filled positions compress well.
-            clearUnchanged(states, start, candidates, 0);
+            // Global entries are registry IDs, so leaving an entry at zero sends air.
+            clearUnchanged(states, start, candidates, fill);
             if (candidates.isEmpty()) return null;
             var storage = new BitStorage(original.storage.getBitsPerEntry(), 4096);
             for (int i = 0; i < 4096; i++) {
-                if (!candidates.get(i)) storage.set(i, states[start + i]);
+                storage.set(i, candidates.get(i) ? fill : states[start + i]);
             }
             return new DataPalette(original.palette, storage, original.paletteType);
         }
@@ -424,8 +429,15 @@ final class ChunkOptimizer {
             .mapToInt(Map.Entry::getKey).toArray();
         int count = ordered.length;
         int bits = Math.max(4, Integer.SIZE - Integer.numberOfLeadingZeros(count - 1));
-        boolean addFill = enhanced && count > 1 && count < (1 << bits);
-        int substitute = addFill ? fill : ordered[0];
+        boolean addFill = enhanced && count > 1 && count < (1 << bits) && visible.getOrDefault(fill, 0) == 0;
+        int substitute = fill;
+        if (!addFill && (!enhanced || visible.getOrDefault(fill, 0) == 0)) {
+            substitute = Arrays.stream(ordered).filter(opaque).findFirst().orElse(-1);
+            if (substitute < 0) {
+                candidates.clear();
+                return null;
+            }
+        }
         if (count == 1) {
             clearUnchanged(states, start, candidates, substitute);
             return singletonReplacement(original, substitute);
@@ -433,12 +445,13 @@ final class ChunkOptimizer {
         int offset = addFill ? 1 : 0;
         int[] palette = new int[count + offset];
         System.arraycopy(ordered, 0, palette, offset, count);
-        palette[0] = substitute;
+        if (addFill) palette[0] = substitute;
         Map<Integer, Integer> ids = new HashMap<>();
-        for (int i = offset; i < palette.length; i++) ids.put(palette[i], i);
+        for (int i = 0; i < palette.length; i++) ids.put(palette[i], i);
+        int substituteId = ids.get(substitute);
         var storage = new BitStorage(bits, 4096);
         for (int i = 0; i < 4096; i++) {
-            if (!candidates.get(i)) storage.set(i, ids.get(states[start + i]));
+            storage.set(i, candidates.get(i) ? substituteId : ids.get(states[start + i]));
         }
         clearUnchanged(states, start, candidates, substitute);
         if (candidates.isEmpty() && original.storage instanceof BitStorage oldStorage

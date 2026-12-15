@@ -14,7 +14,7 @@ chunk-data:
     world_the_end: [end_stone]
   # 这些方块不作为遮挡物；会降低压缩率。
   non-invisible-blocks-overrides: []
-  # 仅在不增加调色板位宽时引入假矿，否则使用可见方块中最常见的状态。
+  # 仅在不增加调色板位宽时引入假矿，否则使用可见方块中最常见的遮挡方块。无安全替代时保留原区段。
   enhanced-anti-xray: true
   block-update:
     update-distance: 2
@@ -35,8 +35,12 @@ chunk-data:
     lava-pool: true
 
 portal-mob-ai:
+  # mlc.op 管理员潜行右键紫色门面即可设置入口规则，空手或手持任意物品均可。
+  # 独立规则和未设置门的默认行为保存在 mlc-portals.yml。下方总开关及排除列表优先。
+  # 设为 false 可停用。重载后仅影响后续穿门，不会恢复已关闭的 AI。
   enabled: true
   # 通过下界传送门时关闭敌对生物自主 AI（保留物理、水流与实体挤压移动）；已命名、已驯服或带乘客的生物除外。
+  # 例：excluded-types: [zombie, skeleton]
   excluded-types: []
 
 spawner-mob-ai:

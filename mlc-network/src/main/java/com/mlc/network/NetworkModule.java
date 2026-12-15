@@ -84,6 +84,7 @@ public final class NetworkModule implements Listener, AutoCloseable {
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
 
     private volatile NetworkSettings settings;
+    private PortalRules portals;
     private ServerTracking tracking;
     private ServerTracking.ChunkRate chunkRate;
     private ServerTracking.SendDistance sendDistance;
@@ -138,6 +139,8 @@ public final class NetworkModule implements Listener, AutoCloseable {
         var yaml = new YamlConfiguration();
         yaml.load(file);
         NetworkSettings next = NetworkSettings.read(yaml);
+        PortalRules nextPortals = new PortalRules(new File(plugin.getDataFolder(), "mlc-portals.yml"),
+            plugin.getLogger(), next.portalMobAi().enabled());
 
         ServerTracking nextTracking = next.tracking().enabled() ? new ServerTracking() : null;
         ServerTracking.ChunkRate nextRate = next.dynamic().enabled() ? new ServerTracking.ChunkRate() : null;
@@ -162,6 +165,8 @@ public final class NetworkModule implements Listener, AutoCloseable {
         trafficMonitor.setForceRecord(dynamicEnabled);
         pipeline.configure(dynamicEnabled, this::onPlayerTrafficSpike);
         settings = next;
+        if (portals != null) portals.close();
+        portals = nextPortals;
 
         lastSample = System.nanoTime();
         lastLatencySample = lastSample - TimeUnit.SECONDS.toNanos(15);
@@ -269,6 +274,11 @@ public final class NetworkModule implements Listener, AutoCloseable {
         });
     }
 
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void managePortal(PlayerInteractEvent event) {
+        portals.interact(event);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void entityPortal(EntityPortalEvent event) {
         var config = settings.portalMobAi();
@@ -276,7 +286,8 @@ public final class NetworkModule implements Listener, AutoCloseable {
         if (!config.enabled() || event.getPortalType() != PortalType.NETHER
                 || !(entity instanceof Enemy enemy) || entity.customName() != null
                 || entity instanceof Tameable tameable && tameable.isTamed()
-                || !entity.getPassengers().isEmpty() || config.excluded().contains(entity.getType())) return;
+                || !entity.getPassengers().isEmpty() || config.excluded().contains(entity.getType())
+                || !portals.shouldDisableAi(entity)) return;
         if (entity instanceof Mob mob) {
             mob.setTarget(null);
             mob.setAware(false);
@@ -1003,6 +1014,7 @@ public final class NetworkModule implements Listener, AutoCloseable {
 
     @Override
     public void close() {
+        if (portals != null) portals.close();
         if (loop == null) return;
         loop.cancel();
         loop = null;
