@@ -31,12 +31,12 @@ public final class Maillistener implements Listener {
             if (!player.isOnline() || player.getOpenInventory().getTopInventory().getHolder() != menu) return;
             int page = menu.page;
             try {
-                if (slot == Mailgui.PREV) page--;
-                else if (slot == Mailgui.NEXT) page++;
-                else if (slot == Mailgui.ALL) claimAll(player);
+                if (slot == Mailgui.PREV && page > 0) page--;
+                else if (slot == Mailgui.NEXT && page + 1 < menu.pages) page++;
+                else if (slot == Mailgui.ALL && menu.count > 0) claimAll(player);
                 else if (slot < Mailgui.SIZE && menu.id(slot) != 0) {
                     if (!MailService.claim(player, menu.id(slot))) player.sendMessage("背包空间不足或附件已领取");
-                } else return;
+                } else if (slot != Mailgui.REFRESH) return;
                 Mailgui.open(player, page);
             } catch (IOException | RuntimeException e) {
                 failure(player, e);

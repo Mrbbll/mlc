@@ -2,7 +2,8 @@ package com.mlc.mlc.mlcmain.mail.mailgui;
 
 import com.mlc.mlc.mlcmain.mail.MailService;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -18,7 +19,12 @@ import java.util.logging.Level;
 import static com.mlc.mlc.Mlc.instance;
 
 public final class Mailgui implements InventoryHolder {
-    public static final int SIZE = 45, PREV = 45, ALL = 49, NEXT = 53;
+    public static final int SIZE = 45, PREV = 45, ALL = 49, REFRESH = 51, NEXT = 53;
+    private static final TextColor MINT = TextColor.color(0xB8FFDE);
+    private static final TextColor GOLD = TextColor.color(0xFFD580);
+    private static final TextColor MUTED = TextColor.color(0xA0AEA9);
+    private static final TextColor LIGHT = TextColor.color(0xE4F3EE);
+    public final int count;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
             .withZone(ZoneId.systemDefault());
     private final Inventory inventory;
@@ -29,11 +35,12 @@ public final class Mailgui implements InventoryHolder {
 
     private Mailgui(UUID owner, int requested) throws IOException {
         this.owner = owner;
-        int count = MailService.getUnreadCount(owner);
+        count = MailService.getUnreadCount(owner);
         pages = Math.max(1, (count + SIZE - 1) / SIZE);
         page = Math.clamp(requested, 0, pages - 1);
-        inventory = Bukkit.createInventory(this, 54, Component.text(
-                "邮箱 · " + (page + 1) + "/" + pages + " · " + count + " 个附件", NamedTextColor.GREEN));
+        inventory = Bukkit.createInventory(this, 54, line("我的邮箱", TextColor.color(0x246451))
+                .append(line("  ·  " + (page + 1) + "/" + pages, TextColor.color(0x53655F)))
+                .append(line("  ·  待领 " + count, TextColor.color(0x80521B))));
         int slot = 0;
         for (var entry : MailService.page(owner, page * SIZE, SIZE)) {
             ItemStack icon = entry.item();
@@ -41,23 +48,58 @@ public final class Mailgui implements InventoryHolder {
             icon.editMeta(meta -> {
                 var original = meta.lore();
                 List<Component> lore = original == null ? new ArrayList<>() : new ArrayList<>(original);
+                if (!lore.isEmpty()) lore.add(Component.empty());
+                lore.add(line("◆ " + entry.title(), GOLD));
+                lore.add(line("来自  ", MUTED).append(line(entry.sender(), LIGHT)));
+                lore.add(line("时间  " + TIME.format(Instant.ofEpochMilli(entry.created())), MUTED));
+                if (!entry.body().isBlank()) {
+                    lore.add(Component.empty());
+                    for (String paragraph : entry.body().split("\\R")) {
+                        int remaining = paragraph.codePointCount(0, paragraph.length());
+                        for (int start = 0; remaining > 0; remaining -= 20) {
+                            int end = paragraph.offsetByCodePoints(start, Math.min(20, remaining));
+                            lore.add(line(paragraph.substring(start, end), LIGHT));
+                            start = end;
+                        }
+                    }
+                }
                 lore.add(Component.empty());
-                lore.add(Component.text(entry.title() + " · " + entry.sender(), NamedTextColor.GOLD));
-                if (!entry.body().isBlank()) lore.add(Component.text(entry.body(), NamedTextColor.WHITE));
-                lore.add(Component.text(TIME.format(Instant.ofEpochMilli(entry.created())), NamedTextColor.GRAY));
-                lore.add(Component.text("点击领取", NamedTextColor.GREEN));
+                lore.add(line("点击领取此附件", MINT));
                 meta.lore(lore);
             });
             inventory.setItem(slot++, icon);
         }
-        if (page > 0) button(PREV, Material.ARROW, "上一页");
-        button(ALL, Material.CHEST, "一键领取所有页面 · 放不下的附件将保留");
-        if (page + 1 < pages) button(NEXT, Material.ARROW, "下一页");
+        if (count == 0) {
+            button(22, Material.PAPER, line("暂无待领附件", MINT), line("收到邮件后，点击下方时钟刷新", MUTED));
+        }
+        for (int index : new int[]{46, 48, 50, 52}) {
+            button(index, Material.GRAY_STAINED_GLASS_PANE, Component.empty());
+        }
+        if (page > 0) button(PREV, Material.SPECTRAL_ARROW, line("← 上一页", MINT),
+                line("前往第 " + page + " 页", MUTED));
+        else button(PREV, Material.GRAY_DYE, line("已是首页", MUTED));
+        button(47, Material.WRITABLE_BOOK, line("邮箱概览", MINT),
+                line("本页  " + slot + " 个附件", LIGHT), line("全部  " + count + " 个附件", GOLD),
+                Component.empty(), line("悬停查看邮件，点击领取附件", MUTED));
+        if (count > 0) button(ALL, Material.CHEST, line("一键领取", GOLD),
+                line("领取所有页面的 " + count + " 个附件", LIGHT), line("背包装不下的附件会留在邮箱", MUTED));
+        else button(ALL, Material.HOPPER, line("没有可领取的附件", MUTED));
+        button(REFRESH, Material.CLOCK, line("刷新邮箱", MINT), line("在当前页查看最新状态", MUTED));
+        if (page + 1 < pages) button(NEXT, Material.SPECTRAL_ARROW, line("下一页 →", MINT),
+                line("前往第 " + (page + 2) + " 页", MUTED));
+        else button(NEXT, Material.GRAY_DYE, line("已是末页", MUTED));
     }
 
-    private void button(int slot, Material type, String text) {
+    private static Component line(String text, TextColor color) {
+        return Component.text(text, color).decoration(TextDecoration.ITALIC, false);
+    }
+
+    private void button(int slot, Material type, Component name, Component... lore) {
         ItemStack icon = new ItemStack(type);
-        icon.editMeta(meta -> meta.displayName(Component.text(text, NamedTextColor.YELLOW)));
+        icon.editMeta(meta -> {
+            meta.displayName(name);
+            if (lore.length > 0) meta.lore(List.of(lore));
+        });
         inventory.setItem(slot, icon);
     }
 
