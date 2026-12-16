@@ -1,5 +1,6 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
+import com.mlc.mlc.totalassault.boss.BossArea;
 import com.mlc.mlc.totalassault.boss.BossTelegraph;
 import com.mlc.mlc.totalassault.boss.saint.SaintDifficulty.Skill;
 import kr.toxicity.model.api.BetterModel;
@@ -75,6 +76,7 @@ final class SaintRites implements Listener {
     private long started;
     private boolean prisonClosed, insidePrison;
     private final SaintLightShow lights;
+    private final BossArea area = new BossArea();
     private double originalAbsorptionCap;
 
     double ordinaryDamage(double damage) {
@@ -171,6 +173,8 @@ final class SaintRites implements Listener {
             var cap = boss.getAttribute(Attribute.MAX_ABSORPTION);
             if (cap != null) cap.setBaseValue(originalAbsorptionCap);
         }
+        lights.clearSigil();
+        area.clear();
         lights.clearPrison();
         casting = null;
         prisonClosed = false;
@@ -285,8 +289,9 @@ final class SaintRites implements Listener {
                             && at.clone().subtract(0, 1, 0).getBlock().getType().isSolid()) boss.teleport(at);
                     center = boss.getLocation();
                 }
-                if (t >= 10 && draw) circle(center, 3);
+                if (t >= 10 && t < 22 && draw) circle(center, 3);
                 if (crossed(t, 22)) {
+                    area.clear();
                     lights.blinkImpact(center);
                     hit = within(here, center, 3);
                 }
@@ -294,6 +299,7 @@ final class SaintRites implements Listener {
             case CROSS_BURST -> {
                 if (draw && t < SaintLightShow.CROSS_IMPACT) lights.crossWarning(t, target);
                 if (crossed(t, SaintLightShow.CROSS_IMPACT)) {
+                    lights.clearSigil();
                     lights.crossBurst(target);
                     hit = onCross(here.getX() - target.getX(), here.getZ() - target.getZ());
                 }
@@ -328,6 +334,7 @@ final class SaintRites implements Listener {
                 }
                 if (t < 29 && t % 4 == 0) pull(center, .48);
                 if (crossed(t, mark)) {
+                    area.clear();
                     hit = within(here, center, radius);
                     player.spawnParticle(Particle.END_ROD, center, 90, radius / 2, 1, radius / 2, .08);
                 }
@@ -362,9 +369,8 @@ final class SaintRites implements Listener {
     }
 
     private void circle(Location at, double radius) {
-        BossTelegraph.ring(player, at, radius, switch (casting) {
-            case AWAKEN, SANCTUARY, LAST_PRAYER -> GOLD;
-            default -> BossTelegraph.DANGER;
-        });
+        boolean gold = casting == Skill.AWAKEN || casting == Skill.SANCTUARY || casting == Skill.LAST_PRAYER;
+        if (!area.circle(at, radius, gold ? BossArea.Circle.HOLY : BossArea.Circle.DANGER))
+            BossTelegraph.ring(player, at, radius, gold ? GOLD : BossTelegraph.DANGER);
     }
 }

@@ -1,95 +1,72 @@
 package com.mlc.mlc.mlcmain.mail.listener;
 
+import com.mlc.mlc.mlcmain.mail.MailService;
 import com.mlc.mlc.mlcmain.mail.mailgui.Mailgui;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextColor;
-import net.kyori.adventure.text.format.TextDecoration;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
-import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
+import org.bukkit.event.*;
+import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.inventory.InventoryView;
-import org.bukkit.inventory.ItemStack;
 
-import java.io.File;
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.logging.Level;
 
 import static com.mlc.mlc.Mlc.instance;
 
-public class Maillistener implements Listener {
-    public static Map<UUID,Integer> mailnum = new HashMap<>();
-
+public final class Maillistener implements Listener {
     @EventHandler
-    //邮箱事件监听
-        public void onInventoryClick(org.bukkit.event.inventory.InventoryClickEvent e) throws IOException {
-        Player player = (Player) e.getWhoClicked();
-        InventoryView inv = player.getOpenInventory();
-        if(inv.title().equals(Component.text("邮箱", TextColor.fromHexString("#66ee1d"), TextDecoration.BOLD))){
-        e.setCancelled(true);
-        ItemStack itemStack =e.getCurrentItem();
-        if(e.getRawSlot()<0||e.getRawSlot()>=e.getInventory().getSize())
-        {
-            return;
-        };
-        if(itemStack==null)
-        {
-            return;
-        }
-        else{
-            player.give(itemStack);
-            int slot = e.getRawSlot();
-            String string = player.getUniqueId() + ".yml";
-            File mailDir = new File(instance.getDataFolder(), "mail");
-            File file = new File(mailDir, string);
-            FileConfiguration fileConfiguration = YamlConfiguration.loadConfiguration(file);
-            ConfigurationSection configurationSection = fileConfiguration.getConfigurationSection("item");
-            List<String> items = null;
-            if (configurationSection != null) {
-                items = configurationSection.getKeys(false).stream().toList();
-            }
-            if (items != null) {
-                configurationSection.set(items.get(slot),null);
-            }
-            mailnum.put(player.getUniqueId(),mailnum.getOrDefault(player.getUniqueId(),0)-1);
-            fileConfiguration.save(file);
-
-            Mailgui.open(player,file);
-            }
-        }
+    public void drag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof Mailgui) event.setCancelled(true);
     }
+
     @EventHandler
-    public void onjion(PlayerJoinEvent join){
-
-        if (haveunreadmail(join.getPlayer())) return;
-
-        File mailDir = new File(instance.getDataFolder(), "mail");
-        String string = join.getPlayer().getUniqueId() + ".yml";
-        File file = new File(mailDir,string);
-        FileConfiguration fileConfiguration = YamlConfiguration.loadConfiguration(file);
-        ConfigurationSection configurationSection = fileConfiguration.getConfigurationSection("item");
-        if (configurationSection != null && !configurationSection.getKeys(false).isEmpty()) {
-            for(String key : configurationSection.getKeys(false)){
-                mailnum.put(join.getPlayer().getUniqueId(),mailnum.getOrDefault(join.getPlayer().getUniqueId(),0)+1);
+    public void click(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof Mailgui menu)) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player) || !menu.owner.equals(player.getUniqueId())) return;
+        int slot = event.getRawSlot();
+        if (slot < 0 || slot >= 54 || event.getCurrentItem() == null) return;
+        if (event.getClick() != ClickType.LEFT && event.getClick() != ClickType.RIGHT) return;
+        Bukkit.getScheduler().runTask(instance, () -> {
+            if (!player.isOnline() || player.getOpenInventory().getTopInventory().getHolder() != menu) return;
+            int page = menu.page;
+            try {
+                if (slot == Mailgui.PREV) page--;
+                else if (slot == Mailgui.NEXT) page++;
+                else if (slot == Mailgui.ALL) claimAll(player);
+                else if (slot < Mailgui.SIZE && menu.id(slot) != 0) {
+                    if (!MailService.claim(player, menu.id(slot))) player.sendMessage("背包空间不足或附件已领取");
+                } else return;
+                Mailgui.open(player, page);
+            } catch (IOException | RuntimeException e) {
+                failure(player, e);
             }
-            haveunreadmail(join.getPlayer());
+        });
+    }
+
+    public static void claimAll(Player player) {
+        try {
+            int count = MailService.claimAll(player);
+            int left = MailService.getUnreadCount(player.getUniqueId());
+            player.sendMessage("已领取 " + count + " 个附件" + (left > 0 ? "，邮箱还剩 " + left + " 个附件" : ""));
+        } catch (IOException | RuntimeException e) {
+            failure(player, e);
         }
     }
 
-    private static boolean haveunreadmail(Player player) {
-        if(mailnum.containsKey(player.getUniqueId())){
-            player.sendMessage(Component.text("你有" + mailnum.get(player.getUniqueId()) + "封信未读")
-                    .color(TextColor.fromHexString("#7cff4d"))
-                    .decoration(TextDecoration.BOLD,true)
-            );
-            return true;
+    private static void failure(Player player, Exception e) {
+        instance.getLogger().log(Level.SEVERE, "领取失败 " + player.getUniqueId(), e);
+        player.sendMessage("领取异常，请联系管理员核查");
+    }
+
+    @EventHandler
+    public void join(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        try {
+            int count = MailService.getUnreadCount(player.getUniqueId());
+            if (count > 0) player.sendMessage("你有 " + count + " 个附件待领取，输入 /mail 查看");
+        } catch (IOException e) {
+            instance.getLogger().log(Level.WARNING, "读取邮箱数量失败", e);
         }
-        return false;
     }
 }

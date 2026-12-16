@@ -1,5 +1,6 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
+import com.mlc.mlc.totalassault.boss.BossArea;
 import com.mlc.mlc.totalassault.boss.BossVisual;
 import org.bukkit.Color;
 import org.bukkit.Material;
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.Particle;
+import org.bukkit.SoundCategory;
 import org.bukkit.entity.Player;
 
 /** 只向挑战者发射短时轨迹，所有坐标和伤害共用同一个施法时钟。 */
@@ -23,6 +25,9 @@ final class SaintLightShow {
     private static final int PERIOD = ACTIVE_TICKS + 3;
     static final int DURATION = 3 * PERIOD - 1;
     private final Player player;
+    private final BossArea sigil = new BossArea();
+
+    void clearSigil() { sigil.clear(); }
 
     SaintLightShow(Player player) {
         this.player = player;
@@ -163,21 +168,28 @@ final class SaintLightShow {
         };
     }
 
+    private void cue(String sound, float volume, float pitch) {
+        player.playSound(player.getLocation(), sound, SoundCategory.HOSTILE, volume, pitch);
+    }
+
     void crossWarning(int tick, Location center) {
+        boolean textured = sigil.show(center, "saint/cross_burst/sigil", 2 * CROSS_LENGTH, 0);
         int life = Math.min(3, CROSS_IMPACT - tick);
         double front = CROSS_LENGTH * (1 - tick / (double) CROSS_IMPACT);
         double next = CROSS_LENGTH * (1 - (tick + life) / (double) CROSS_IMPACT);
         for (int side = 0; side < 4; side++) {
-            // 两侧金线贴地流向内角，端点封口，四个斜角留空。
-            for (int sign = -1; sign <= 1; sign += 2) {
-                int edge = sign * CROSS_HALF_WIDTH;
-                for (int r = CROSS_LENGTH; r > CROSS_HALF_WIDTH; r--) {
-                    trail(arm(center, side, r, edge, .18), arm(center, side, r - 1, edge, .18), GOLD, life);
+            if (!textured) {
+                // 两侧金线贴地流向内角，端点封口，四个斜角留空。
+                for (int sign = -1; sign <= 1; sign += 2) {
+                    int edge = sign * CROSS_HALF_WIDTH;
+                    for (int r = CROSS_LENGTH; r > CROSS_HALF_WIDTH; r--) {
+                        trail(arm(center, side, r, edge, .18), arm(center, side, r - 1, edge, .18), GOLD, life);
+                    }
                 }
-            }
-            for (int w = -CROSS_HALF_WIDTH; w < CROSS_HALF_WIDTH; w++) {
-                trail(arm(center, side, CROSS_LENGTH, w, .18),
-                        arm(center, side, CROSS_LENGTH, w + 1, .18), IVORY, life);
+                for (int w = -CROSS_HALF_WIDTH; w < CROSS_HALF_WIDTH; w++) {
+                    trail(arm(center, side, CROSS_LENGTH, w, .18),
+                            arm(center, side, CROSS_LENGTH, w + 1, .18), IVORY, life);
+                }
             }
             // 白色箭头在引爆瞬间抵达中心。
             for (int i = -3; i <= 3; i++) {
@@ -189,21 +201,26 @@ final class SaintLightShow {
     }
 
     void crossBurst(Location center) {
-        player.playSound(center, "minecraft:block.bell.resonate", 1, 1.4f);
-        player.playSound(center, "minecraft:entity.lightning_bolt.impact", .7f, 1.6f);
+        cue("minecraft:block.bell.resonate", 1, .85f);
+        cue("minecraft:entity.lightning_bolt.impact", 1, .78f);
+        cue("minecraft:entity.generic.explode", .65f, .92f);
         for (int side = 0; side < 4; side++) {
             for (int r = 1; r <= CROSS_LENGTH; r++) {
-                double height = r % 5 == 0 ? 3.8 : 1.6;
+                double height = r % 5 == 0 ? 6.5 : 3.0;
                 Location foot = arm(center, side, r, 0, .15);
-                trail(foot, foot.clone().add(0, height, 0), IVORY, 6);
+                trail(foot, foot.clone().add(0, height, 0), IVORY, 9);
+                if (r % 5 == 0) {
+                    player.spawnParticle(Particle.GUST, foot.clone().add(0, .5, 0), 1, 0, 0, 0, 0);
+                    player.spawnParticle(Particle.FIREWORK, foot, 0, 0, 1, 0, .55);
+                }
                 for (int sign = -1; sign <= 1; sign += 2) {
-                    trail(foot, arm(center, side, r, sign * CROSS_HALF_WIDTH, .8), GOLD, 4);
+                    trail(foot, arm(center, side, r, sign * CROSS_HALF_WIDTH, 1.45), GOLD, 6);
                 }
             }
         }
         player.spawnParticle(Particle.END_ROD, center.clone().add(0, .6, 0), 16, .22, .45, .22, .12);
         for (int i = 0; i < 8; i++) {
-            trail(radial(center, .65, i * Math.PI / 4, .15), center.clone().add(0, 5, 0), GOLD, 7);
+            trail(radial(center, .65, i * Math.PI / 4, .15), center.clone().add(0, 8, 0), GOLD, 10);
         }
     }
 
@@ -215,9 +232,13 @@ final class SaintLightShow {
         int radius = ringRadius(tick);
         if (radius == 0) return false;
         int age = tick % PERIOD;
+        if (age == 0) cue("minecraft:block.amethyst_block.chime", .9f, .7f + radius * .05f);
+        boolean textured = sigil.show(center, "saint/star_ring/orbit_" + radius, 2 * (radius + HALF_BAND), 0);
+        if (age == 1) sigil.rotate(radius == 8 ? -.95f : .95f, ACTIVE_TICKS - 5);
+        if (age == ACTIVE_TICKS - 4) sigil.replace("saint/star_ring/flare_" + radius);
         // 两侧星点沿边界反向转动，最后三刻向环心线收束，随后留三刻空档。
         if (age % 4 == 0) {
-            int count = 3 * (radius * 3 + 4);
+            int count = textured ? radius + 8 : 2 * (radius * 3 + 4);
             double step = 2 * Math.PI / count;
             boolean flare = age == ACTIVE_TICKS - 4;
             for (int i = 0; i < count; i++) {
@@ -225,15 +246,27 @@ final class SaintLightShow {
                     double angle = (i + sign * age / 4.0) * step;
                     double edge = radius + sign * HALF_BAND;
                     Location start = radial(center, edge, angle, .2);
-                    Location end = flare ? radial(center, radius, angle, .8)
+                    Location end = flare ? radial(center, radius, angle, 1.6)
                             : radial(center, edge, angle + sign * step, .2);
                     trail(start, end, flare ? GOLD : LILAC, flare ? 3 : 4);
                 }
             }
-            if (flare) player.playSound(center, "minecraft:block.amethyst_cluster.hit", 1, 1 + radius / 20f);
+            if (flare) cue("minecraft:block.amethyst_cluster.hit", 1, 1 + radius / 20f);
         }
         if (age != ACTIVE_TICKS - 1) return false;
-        player.playSound(center, "minecraft:block.amethyst_cluster.break", 1, .9f);
+        sigil.clear();
+        cue("minecraft:block.amethyst_cluster.break", 1, .85f);
+        cue("minecraft:entity.generic.explode", .85f, 1.15f - radius * .04f);
+        // 引爆光束在环间的三刻空档内收尾，保持下一环的轮廓清晰。
+        int rays = radius * 3;
+        for (int i = 0; i < rays; i++) {
+            double a = TAU * i / rays;
+            Location base = radial(center, radius, a, .18);
+            trail(base, radial(center, radius, a, i % 2 == 0 ? 4.2 : 2.5), IVORY, 3);
+            for (int sign = -1; sign <= 1; sign += 2) {
+                trail(base, radial(center, radius + sign * HALF_BAND, a, 1.4), GOLD, 3);
+            }
+        }
         return Math.abs(Math.hypot(here.getX() - center.getX(), here.getZ() - center.getZ()) - radius) <= HALF_BAND;
     }
 

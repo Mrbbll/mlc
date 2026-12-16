@@ -35,6 +35,7 @@ import com.mlc.mlc.mlcmain.Joinlistener.*;
 import com.mlc.mlc.mlcmain.lobby.LobbyWorld;
 import com.mlc.mlc.mlcmain.mail.command.MailCommand;
 import com.mlc.mlc.mlcmain.mail.listener.Maillistener;
+import com.mlc.mlc.mlcmain.mail.MailService;
 import com.mlc.mlc.mlcmain.menu.Mlcmenu;
 import com.mlc.mlc.mlcmain.menu.RecipeMenu;
 import com.mlc.mlc.mlcmain.cosmetics.CosmeticCommand;
@@ -92,6 +93,7 @@ public class Task {
     }
 
     public static void shutdown() {
+        MailService.shutdown();
         if (fishingService != null) {
             fishingService.shutdown();
             fishingService = null;
@@ -157,6 +159,7 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(new EnchantUpgradeMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new com.mlc.mlc.combat.AttributeCoreAnvilListener(), instance);
         Bukkit.getPluginManager().registerEvents(new Sleeplistener(), instance);
+        MailService.init();
         Bukkit.getPluginManager().registerEvents(new Maillistener(), instance);
         Bukkit.getPluginManager().registerEvents(new ServerJoinListener(), instance);
         Bukkit.getPluginManager().registerEvents(new DropmoneyListener(), instance);
@@ -195,7 +198,7 @@ public class Task {
             commands.register("back", "回到上个路径点", new ExecutorCommand("back", "回到上个路径点", new back()));
             commands.register("mail", "打开邮箱、发送邮件或给所有人发送邮件",
                     new ExecutorCommand("mail", "打开邮箱、发送邮件或给所有人发送邮件",
-                            "/mail 或 /mail send <玩家名> 或 /mail sendtoall", null, new MailCommand()));
+                            "/mail 或 /mail claimall 或 /mail send <玩家名> 或 /mail sendtoall", null, new MailCommand()));
             commands.register("mlcitem", "打开mlc物品菜单",
                     new ExecutorCommand("mlcitem", "打开mlc物品菜单", "", "mlc.op", new mlcitemgui()));
             commands.register("tpa", "请求传送", new ExecutorCommand("tpa", "请求传送", new tpa()));

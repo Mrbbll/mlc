@@ -42,9 +42,12 @@ public class sendmail implements CommandExecutor {
                 .decoration(TextDecoration.BOLD, true)
                 .color(TextColor.fromHexString("#7cff4d"));
         try {
-            MailService.sendItems(target.getUniqueId(), List.of(item.clone()), notice);
+            if (MailService.deliver(target.getUniqueId(), List.of(item.clone()), player.getName(),
+                    "玩家邮件", "", notice) == 0) return true;
         } catch (IOException e) {
-            throw new RuntimeException(e);
+            Bukkit.getLogger().log(java.util.logging.Level.SEVERE, "邮件发送失败", e);
+            player.sendMessage("发送失败，物品已保留");
+            return true;
         }
         // 删除手上物品
         player.getInventory().getItemInMainHand().setAmount(0);
@@ -52,7 +55,7 @@ public class sendmail implements CommandExecutor {
         return true;
     }
 
-    // 保留旧签名，统一委托给 MailService 写入邮箱文件。
+    // 保留旧签名。
     public void savetomailgui(ItemStack item, String player) throws IOException {
         OfflinePlayer target = Bukkit.getOfflinePlayer(player);
         MailService.sendItems(target.getUniqueId(), List.of(item), null);

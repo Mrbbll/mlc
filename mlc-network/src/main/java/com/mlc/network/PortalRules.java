@@ -9,6 +9,7 @@ import io.papermc.paper.registry.data.dialog.input.DialogInput;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.BlockUtil;
@@ -81,7 +82,7 @@ final class PortalRules {
     private final Logger logger;
     private final File file;
     private final boolean enabled;
-    private boolean defaultDisable;
+    private final boolean defaultDisable;
     private final Map<Door, Rule> rules = new LinkedHashMap<>();
     private final Map<Cell, Door> entries = new HashMap<>();
     private int revision;
@@ -153,12 +154,11 @@ final class PortalRules {
         show(player, door);
     }
 
-    private void show(Player player, Door door) {
+    private ActionButton ruleButton(Player player, Door door, boolean delete) {
         UUID owner = player.getUniqueId();
         int opened = revision;
-        Rule current = rules.getOrDefault(door, new Rule("", defaultDisable, Set.of()));
         var options = ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(3)).build();
-        var save = ActionButton.builder(Component.text("保存设置"))
+        return ActionButton.builder(delete ? Component.text("删除此门规则", NamedTextColor.RED) : Component.text("保存设置"))
             .action(DialogAction.customClick((response, audience) -> {
                 if (closed || !(audience instanceof Player p) || !owner.equals(p.getUniqueId())
                         || !p.hasPermission("mlc.op")) return;
@@ -166,18 +166,20 @@ final class PortalRules {
                     p.sendMessage("传送门设置已更新，请重新打开菜单。");
                     return;
                 }
-                String name = response.getText("name");
-                String excluded = response.getText("excluded");
-                Boolean disable = response.getBoolean("disable");
-                Boolean defaults = response.getBoolean("defaults");
-                Boolean reset = response.getBoolean("reset");
-                if (name == null || excluded == null || disable == null || defaults == null || reset == null
-                        || name.length() > 32 || excluded.length() > 512) return;
                 try {
-                    Rule rule = reset ? null : new Rule(name.strip(), disable, parseTypes(excluded));
-                    update(door, rule, defaults);
-                    p.sendMessage((reset ? "已恢复默认设置" : "已保存入口规则") + "，此门将"
-                        + ((reset ? defaults : disable) ? "关闭符合条件的生物 AI。" : "保留生物 AI。"));
+                    if (delete) {
+                        update(door, null);
+                        p.sendMessage("已删除此门规则，此门将跟随全服默认设置。");
+                        return;
+                    }
+                    String name = response.getText("name");
+                    String excluded = response.getText("excluded");
+                    Boolean disable = response.getBoolean("disable");
+                    if (name == null || excluded == null || disable == null
+                            || name.length() > 32 || excluded.length() > 512) return;
+                    update(door, new Rule(name.strip(), disable, parseTypes(excluded)));
+                    p.sendMessage("已保存入口规则，此门将"
+                        + (disable ? "关闭符合条件的生物 AI。" : "保留生物 AI。"));
                 } catch (IllegalArgumentException error) {
                     p.sendMessage("未保存：" + error.getMessage());
                 } catch (IOException error) {
@@ -185,6 +187,15 @@ final class PortalRules {
                     p.sendMessage("保存失败，原设置未更改。");
                 }
             }, options)).build();
+    }
+
+    private void show(Player player, Door door) {
+        Rule current = rules.getOrDefault(door, new Rule("", defaultDisable, Set.of()));
+        var save = ruleButton(player, door, false);
+        var cancel = ActionButton.builder(Component.text("取消")).build();
+        DialogType actions = rules.containsKey(door)
+            ? DialogType.multiAction(List.of(save, ruleButton(player, door, true))).columns(2).exitAction(cancel).build()
+            : DialogType.confirmation(save, cancel);
         String location = player.getWorld().getName() + "  " + door.x + ", " + door.y + ", " + door.z
             + "  ·  " + door.width + " × " + door.height + (rules.containsKey(door) ? "  ·  独立规则" : "  ·  跟随默认");
         player.showDialog(Dialog.create(factory -> factory.empty()
@@ -196,14 +207,12 @@ final class PortalRules {
                     DialogInput.text("name", Component.text("名称")).initial(current.name).maxLength(32).build(),
                     DialogInput.bool("disable", Component.text("此门关闭生物 AI")).initial(current.disable).build(),
                     DialogInput.text("excluded", Component.text("额外排除（如 zombie, skeleton）"))
-                        .initial(types(current)).maxLength(512).width(280).build(),
-                    DialogInput.bool("reset", Component.text("删除此门规则，恢复默认")).initial(false).build(),
-                    DialogInput.bool("defaults", Component.text("全服未单独设置的门关闭 AI")).initial(defaultDisable).build()))
+                        .initial(types(current)).maxLength(512).width(280).build()))
                 .build())
-            .type(DialogType.confirmation(save, ActionButton.builder(Component.text("取消")).build()))));
+            .type(actions)));
     }
 
-    void update(Door door, Rule rule, boolean defaults) throws IOException {
+    void update(Door door, Rule rule) throws IOException {
         List<Cell> cells = door.cells();
         for (Cell cell : cells) {
             Door existing = entries.get(cell);
@@ -214,7 +223,7 @@ final class PortalRules {
         if (rule == null) next.remove(door);
         else next.put(door, rule);
         var yaml = new YamlConfiguration();
-        yaml.set("default-disable-ai", defaults);
+        yaml.set("default-disable-ai", defaultDisable);
         next.forEach((key, value) -> {
             String path = "portals." + key.key();
             yaml.set(path + ".name", value.name);
@@ -234,7 +243,6 @@ final class PortalRules {
             if (rule == null) entries.remove(cell);
             else entries.put(cell, door);
         }
-        defaultDisable = defaults;
         revision++;
     }
 

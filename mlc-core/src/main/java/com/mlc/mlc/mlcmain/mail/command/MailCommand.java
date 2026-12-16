@@ -1,6 +1,7 @@
 package com.mlc.mlc.mlcmain.mail.command;
 
 import com.mlc.mlc.mlcmain.mail.mailgui.Mailgui;
+import com.mlc.mlc.mlcmain.mail.listener.Maillistener;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -35,6 +36,10 @@ public final class MailCommand implements CommandExecutor, TabCompleter {
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "claimall" -> {
+                if (args.length == 1) Maillistener.claimAll(player);
+                else error(sender, "用法: /mail claimall");
+            }
             case "send" -> {
                 if (args.length != 2) {
                     error(sender, "用法: /mail send <玩家名>");
@@ -53,7 +58,7 @@ public final class MailCommand implements CommandExecutor, TabCompleter {
                 }
                 sendToAll.onCommand(sender, command, label, new String[0]);
             }
-            default -> error(sender, "用法: /mail、/mail send <玩家名>、/mail sendtoall");
+            default -> error(sender, "用法: /mail、/mail claimall、/mail send <玩家名>、/mail sendtoall");
         }
         return true;
     }
@@ -65,7 +70,7 @@ public final class MailCommand implements CommandExecutor, TabCompleter {
             return List.of();
         }
         if (args.length == 1) {
-            List<String> subcommands = new ArrayList<>(List.of("send"));
+            List<String> subcommands = new ArrayList<>(List.of("send", "claimall"));
             if (sender.hasPermission("mlc.op")) {
                 subcommands.add("sendtoall");
             }

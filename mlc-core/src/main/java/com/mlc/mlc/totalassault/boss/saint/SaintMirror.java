@@ -1,5 +1,6 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
+import com.mlc.mlc.totalassault.boss.BossArea;
 import com.mlc.mlc.totalassault.TaText;
 import com.mlc.mlc.totalassault.boss.BossTelegraph;
 import org.bukkit.Location;
@@ -25,6 +26,7 @@ final class SaintMirror {
     private final SaintDifficulty.MirrorSkill settings;
     private final Location arena;
     private final int side;
+    private final BossArea warning = new BossArea();
     private int cooldown, windup, age;
     private boolean bolt, walking;
     private Location target;
@@ -136,9 +138,11 @@ final class SaintMirror {
 
     private void preview() {
         if (bolt) {
-            BossTelegraph.ring(player, target, BOLT_RADIUS, BossTelegraph.DANGER);
+            if (!warning.circle(target, BOLT_RADIUS, BossArea.Circle.DANGER))
+                BossTelegraph.ring(player, target, BOLT_RADIUS, BossTelegraph.DANGER);
             player.spawnParticle(Particle.ELECTRIC_SPARK, target.clone().add(0, 1, 0), 5, .15, .6, .15, .01);
         } else {
+            if (warning.fan(target, FAN_RADIUS, angle, 90)) return;
             BossTelegraph.arc(player, target, FAN_RADIUS, angle - HALF_ANGLE, 2 * HALF_ANGLE, BossTelegraph.DANGER);
             for (double a : new double[]{angle - HALF_ANGLE, angle + HALF_ANGLE}) {
                 Location end = target.clone().add(Math.cos(a) * FAN_RADIUS, 0, Math.sin(a) * FAN_RADIUS);
@@ -155,6 +159,7 @@ final class SaintMirror {
     }
 
     private void resolve() {
+        warning.clear();
         Location delta = player.getLocation().subtract(target);
         boolean hit = inArea(bolt, delta.getX(), delta.getY(), delta.getZ(), angle) && entity.hasLineOfSight(player);
         if (bolt) {
@@ -175,6 +180,7 @@ final class SaintMirror {
     }
 
     void close() {
+        warning.clear();
         try {
             model.close();
         } catch (RuntimeException | LinkageError failure) {

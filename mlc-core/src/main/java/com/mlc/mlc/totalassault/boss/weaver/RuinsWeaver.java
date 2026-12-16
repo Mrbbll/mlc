@@ -11,6 +11,7 @@ import kr.toxicity.model.api.animation.AnimationIterator;
 import kr.toxicity.model.api.animation.AnimationModifier;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
 import kr.toxicity.model.api.tracker.EntityTracker;
+import kr.toxicity.model.api.tracker.ModelRotation;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -80,6 +81,8 @@ public final class RuinsWeaver implements AssaultBoss {
         private final EntityTracker tracker;
         private final Set<String> missing = new HashSet<>();
         private String current;
+        // 渲染线程只读取主线程写入的角度，不查询 Bukkit 实体。
+        private volatile ModelRotation facing;
 
         Body(Location at, double max, double health, boolean young) {
             String model = young ? YOUNG : MOTHER;
@@ -103,11 +106,26 @@ public final class RuinsWeaver implements AssaultBoss {
                 throw e;
             }
             try {
+                facing = new ModelRotation(0, entity.getYaw());
+                tracker.rotation(() -> facing);
                 play(young ? "spawn" : "idle");
             } catch (RuntimeException | LinkageError e) {
                 close();
                 throw e;
             }
+        }
+
+        void face(Location target) {
+            Location here = entity.getLocation();
+            double dx = target.getX() - here.getX(), dz = target.getZ() - here.getZ();
+            if (dx * dx + dz * dz < .001) return;
+            turn((float) Math.toDegrees(Math.atan2(-dx, dz)));
+        }
+
+        void turn(float yaw) {
+            entity.setRotation(yaw, 0);
+            entity.setBodyYaw(yaw);
+            facing = new ModelRotation(0, yaw);
         }
 
         boolean ensureVisible(Player player) {

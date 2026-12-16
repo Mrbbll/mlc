@@ -1,5 +1,6 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
+import com.mlc.mlc.totalassault.boss.BossArea;
 import com.mlc.mlc.totalassault.boss.BossTelegraph;
 import com.google.gson.Gson;
 import com.mlc.mlc.totalassault.boss.BossHandle;
@@ -65,8 +66,8 @@ final class SaintSkills implements BossHandle {
             new SoundCue("minecraft:block.beacon.ambient", 0.8f, 1.5f),
             new SoundCue("minecraft:entity.lightning_bolt.thunder", 0.8f, 1.3f));
     private static final SkillSounds SHOCKWAVE_SOUNDS = new SkillSounds(
-            new SoundCue("minecraft:entity.warden.sonic_charge", 0.9f, 1.2f),
-            new SoundCue("minecraft:entity.warden.sonic_boom", 1.0f, 1.2f));
+            new SoundCue("minecraft:entity.warden.sonic_charge", 1f, .9f),
+            new SoundCue("minecraft:entity.warden.sonic_boom", 1f, .78f));
     private static final SkillSounds ULTIMATE_SOUNDS = new SkillSounds(
             new SoundCue("minecraft:entity.ender_dragon.growl", 0.9f, 0.8f),
             new SoundCue("minecraft:entity.generic.explode", 1.0f, 0.8f));
@@ -118,6 +119,7 @@ final class SaintSkills implements BossHandle {
     private Location target;
     private Vector direction;
     private record Wind(Location center, double radius, double base, double half) {}
+    private final BossArea warning = new BossArea();
     private Wind wind;
     private int windAge;
     private Location moveStart;
@@ -164,6 +166,7 @@ final class SaintSkills implements BossHandle {
         private final long expiresAt;
         private long nextDamageAt;
         private int particleTicks;
+        private final BossArea area = new BossArea();
 
         private HazardZone(Location center, double radius, double damage, long intervalNanos, long now, long durationNanos) {
             this.center = center;
@@ -314,6 +317,7 @@ final class SaintSkills implements BossHandle {
             }
             preview();
             if (now < hitAt) return;
+            warning.clear();
             hit(now);
             if (task == null) return;
             SaintDifficulty.AreaSkill settings = areaSkill(current);
@@ -368,6 +372,7 @@ final class SaintSkills implements BossHandle {
 
     /** 普通技能结束后等待该技能设置的间隔；大招仍由进度条独立触发。 */
     private void finishSkill(long now) {
+        warning.clear();
         int finished = current;
         int recoveryTicks = switch (finished) {
             case 0, 1, 2 -> areaSkill(finished).recoveryTicks();
@@ -394,6 +399,7 @@ final class SaintSkills implements BossHandle {
     }
 
     private void begin(int skill, long now) {
+        warning.clear();
         gestureUntil = 0;
         current = skill;
         strikes = 0;
@@ -477,6 +483,17 @@ final class SaintSkills implements BossHandle {
         }
         if (current == 2) {
             if (previewTicks++ % 3 != 0) return;
+            int degrees = (int) Math.round(settings.halfAngleDegrees() * 2);
+            if ((degrees == 90 || degrees == 96) && warning.show(center, "saint/shockwave/fan_" + degrees, 2 * radius, base)) {
+                for (int i = -2; i <= 2; i++) {
+                    double a = base + half * i / 2;
+                    Location from = center.clone().add(Math.cos(a), .22, Math.sin(a));
+                    Location to = center.clone().add(radius * Math.cos(a), .32, radius * Math.sin(a));
+                    player.spawnParticle(Particle.TRAIL, from, 1, 0, 0, 0, 0,
+                            new Particle.Trail(to, Color.fromRGB(164, 240, 255), 9));
+                }
+                return;
+            }
             BossTelegraph.arc(player, center, radius, base - half, 2 * half, BossTelegraph.DANGER);
             for (double angle : new double[]{base - half, base + half}) {
                 Location end = center.clone().add(radius * Math.cos(angle), 0, radius * Math.sin(angle));
@@ -501,7 +518,8 @@ final class SaintSkills implements BossHandle {
         var world = entity.getWorld();
         double progress = Math.min(1.0, (double) tick / Math.max(1, totalTicks));
         double innerRadius = Math.max(0.4, radius * (1.0 - progress));
-        BossTelegraph.ring(player, center, radius, BossTelegraph.DANGER);
+        if (!warning.circle(center, radius, BossArea.Circle.DANGER))
+            BossTelegraph.ring(player, center, radius, BossTelegraph.DANGER);
         for (int i = 0; i < 8; i++) {
             double angle = 2 * Math.PI * i / 8 + tick * 0.15;
             Location inner = center.clone().add(Math.cos(angle) * innerRadius, 0.25, Math.sin(angle) * innerRadius);
@@ -517,7 +535,8 @@ final class SaintSkills implements BossHandle {
         var world = entity.getWorld();
         double progress = Math.min(1.0, (double) tick / Math.max(1, warningTicks));
         double innerRadius = Math.max(0.4, radius * (1.0 - progress));
-        BossTelegraph.ring(player, center, radius, BossTelegraph.DANGER);
+        if (!warning.circle(center, radius, BossArea.Circle.DANGER))
+            BossTelegraph.ring(player, center, radius, BossTelegraph.DANGER);
         for (int i = 0; i < 8; i++) {
             double angle = 2 * Math.PI * i / 8 - tick * 0.18;
             Location inner = center.clone().add(Math.cos(angle) * innerRadius, 0.25, Math.sin(angle) * innerRadius);
@@ -666,12 +685,11 @@ final class SaintSkills implements BossHandle {
 
     /** 裂空之息爆发粒子：音爆 + 1.21 烈风气浪沿 90° 扇形横扫。 */
     private void spawnShockwaveBurst(Location center, double radius, double halfAngleDegrees) {
-        var world = entity.getWorld();
         double baseAngle = Math.atan2(direction.getZ(), direction.getX());
         double half = Math.toRadians(halfAngleDegrees);
         Location front = center.clone().add(direction.clone().multiply(2.0)).add(0, 1.2, 0);
-        world.spawnParticle(Particle.SONIC_BOOM, front, 1, 0, 0, 0, 0);
-        world.spawnParticle(Particle.GUST, front, 1, 0, 0, 0, 0);
+        player.spawnParticle(Particle.SONIC_BOOM, front, 1, 0, 0, 0, 0);
+        player.spawnParticle(Particle.GUST, front, 1, 0, 0, 0, 0);
         wind = new Wind(center.clone(), radius, baseAngle, half);
         windAge = 0;
         windLayer(wind, 1);
@@ -679,18 +697,26 @@ final class SaintSkills implements BossHandle {
 
     // 伤害仍只结算一次，外两段气浪在第 2、4 刻跟进。
     private void windLayer(Wind wave, int layer) {
-        var world = wave.center.getWorld();
+        if (layer == 1 || layer == 3) {
+            player.playSound(player.getLocation(), "minecraft:entity.breeze.wind_burst",
+                    SoundCategory.HOSTILE, layer == 1 ? .7f : 1f, layer == 1 ? .85f : .65f);
+        }
         double dist = wave.radius * layer / 3.0;
         int count = 8 + layer * 4;
         for (int i = 0; i <= count; i++) {
             double angle = wave.base - wave.half + 2 * wave.half * i / count;
             Location point = wave.center.clone().add(Math.cos(angle) * dist, 0.8, Math.sin(angle) * dist);
-            world.spawnParticle(Particle.SMALL_GUST, point, 1, 0.1, 0.1, 0.1, 0.02);
+            player.spawnParticle(i % 4 == 2 ? Particle.GUST : Particle.SMALL_GUST,
+                    point, 1, .1, .1, .1, .02);
             if (i % 2 == 0) {
-                world.spawnParticle(Particle.END_ROD, point, 1, 0.1, 0.2, 0.1, 0.08);
+                Location start = point.clone().add(-Math.cos(angle) * wave.radius / 3, -.5,
+                        -Math.sin(angle) * wave.radius / 3);
+                Location crest = point.clone().add(0, .4 * layer, 0);
+                player.spawnParticle(Particle.TRAIL, start, 1, 0, 0, 0, 0,
+                        new Particle.Trail(crest, Color.fromRGB(195, 240, 255), 4));
             }
             if (layer == 2 && i % 3 == 0) {
-                world.spawnParticle(Particle.SWEEP_ATTACK, point, 1, 0, 0, 0, 0);
+                player.spawnParticle(Particle.SWEEP_ATTACK, point, 1, 0, 0, 0, 0);
             }
         }
     }
@@ -701,6 +727,7 @@ final class SaintSkills implements BossHandle {
         while (iterator.hasNext()) {
             HazardZone zone = iterator.next();
             if (now >= zone.expiresAt || player.isDead()) {
+                zone.area.clear();
                 iterator.remove();
                 continue;
             }
@@ -720,7 +747,8 @@ final class SaintSkills implements BossHandle {
 
     private void drawHazardZone(HazardZone zone) {
         var world = entity.getWorld();
-        BossTelegraph.ring(player, zone.center, zone.radius, LIGHTNING_ZONE_COLOR);
+        if (!zone.area.circle(zone.center, zone.radius, BossArea.Circle.LIGHTNING))
+            BossTelegraph.ring(player, zone.center, zone.radius, LIGHTNING_ZONE_COLOR);
         ThreadLocalRandom random = ThreadLocalRandom.current();
         for (int i = 0; i < 5; i++) {
             double angle = random.nextDouble(0, 2 * Math.PI);
@@ -930,6 +958,8 @@ final class SaintSkills implements BossHandle {
         bullets.forEach(Bullet::remove);
         bullets.clear();
         wind = null;
+        warning.clear();
+        zones.forEach(zone -> zone.area.clear());
         zones.clear();
         try {
             if (rites != null) {
