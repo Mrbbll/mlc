@@ -1,6 +1,7 @@
 package com.mlc.mlc.mlcmain.menu;
 
 import com.mlc.mlc.mlcmain.hook.economy.Moneyfilemanager;
+import com.mlc.mlc.mlcmain.dialog.ExperienceMode;
 import net.kyori.adventure.text.Component;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import org.bukkit.Bukkit;
@@ -62,23 +63,37 @@ public class Mlcmenu {
     private static final String MENU_TITLE = "<!shadow><font:mlc:menu><white>\uE000\uE001</white></font>";
 
     public static void open(Player player) {
+        boolean technical = ExperienceMode.get(player.getUniqueId()) == ExperienceMode.TECHNICAL;
         MenuHolder holder = new MenuHolder();
         Inventory inventory = Bukkit.createInventory(holder, menuinv.getSize(),
-                miniMessage.deserialize(MENU_TITLE));
+                miniMessage.deserialize(technical ? "<#246451>快捷菜单 · 纯生电" : MENU_TITLE));
         holder.inventory = inventory;
         for (int slot = 0; slot < menuinv.getSize(); slot++) {
+            if (technical && !technicalSlot(slot)) continue;
             ItemStack item = menuinv.getItem(slot);
             if (item != null) inventory.setItem(slot, item.clone());
         }
 
 
-        inventory.setItem(SLOT_HEAD,createSkullItem(
+        if (technical) {
+            inventory.setItem(SLOT_HEAD, createSkullItem("<!i><#b8ffde>" + player.getName(),
+                    player.getUniqueId().toString(), "mlc:icon/player_head",
+                    "<!i><#ffd166>纯生电 · 精简菜单", "<!i><#aab8b0>重新登录可切换体验"));
+        } else inventory.setItem(SLOT_HEAD,createSkullItem(
                 "<!i><#b8ffde>" + player.getName(),
                 player.getUniqueId().toString(),
                 "mlc:icon/player_head",
                 "<!i><!shadow><white><sprite:items:\"mlc:item/crystal_coin\"> "+Moneyfilemanager.getPlayerMoney(player.getUniqueId())
         ));
         player.openInventory(inventory);
+    }
+
+    private static boolean technicalSlot(int slot) {
+        return switch (slot) {
+            case SLOT_HEAD, SLOT_LOBBY, SLOT_WEBSITE, SLOT_TPA, SLOT_RTP, SLOT_MAIL,
+                    SLOT_ITEMSHOW, SLOT_RECIPE, SLOT_BOT -> true;
+            default -> false;
+        };
     }
 
     public static void initmenuinv() {

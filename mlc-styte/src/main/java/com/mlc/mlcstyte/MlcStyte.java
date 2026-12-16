@@ -34,13 +34,17 @@ public final class MlcStyte {
      * @param plugin the MLC plugin instance
      */
     public static void init(JavaPlugin plugin) {
+        init(plugin, id -> true);
+    }
+
+    public static void init(JavaPlugin plugin, java.util.function.Predicate<java.util.UUID> effectsAllowed) {
         instance = plugin;
         instance.getLogger().info("mlc-styte 模块加载中...");
 
         refreshVault();
 
         // Register chat listener
-        chatEffects = new formattermanager(plugin);
+        chatEffects = new formattermanager(plugin, effectsAllowed);
         Bukkit.getPluginManager().registerEvents(new StyteChatListener(chatEffects), instance);
 
         instance.getLogger().info("mlc-styte 模块加载成功");

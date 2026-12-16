@@ -149,7 +149,7 @@ public final class Mlc extends JavaPlugin {
         com.mlc.mlcwaystone.Mlcwaystone.init(this, mlcEconomy);
 
         // Initialize mlc-styte system
-        com.mlc.mlcstyte.MlcStyte.init(this);
+        com.mlc.mlcstyte.MlcStyte.init(this, com.mlc.mlc.mlcmain.dialog.ExperienceMode::allowsPersonalEffects);
 
         try {
             Totalassault.init(this);

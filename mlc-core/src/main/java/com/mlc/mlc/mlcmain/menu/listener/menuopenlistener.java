@@ -62,7 +62,7 @@ public class menuopenlistener implements Listener {
 
         // 无效槽位检查
         int slot = e.getRawSlot();
-        if (slot < 0 || slot >= inv.getSize()) {
+        if (slot < 0 || slot >= inv.getSize() || inv.getItem(slot) == null || inv.getItem(slot).isEmpty()) {
             return;
         }
 

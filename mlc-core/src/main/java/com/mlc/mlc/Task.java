@@ -161,7 +161,7 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(new Sleeplistener(), instance);
         MailService.init();
         Bukkit.getPluginManager().registerEvents(new Maillistener(), instance);
-        Bukkit.getPluginManager().registerEvents(new ServerJoinListener(), instance);
+        Bukkit.getPluginManager().registerEvents(new ServerJoinListener(instance), instance);
         Bukkit.getPluginManager().registerEvents(new DropmoneyListener(), instance);
         Bukkit.getPluginManager().registerEvents(new JoinMoneyListener(), instance);
         Bukkit.getPluginManager().registerEvents(new Opencreates(), instance);

@@ -1,5 +1,7 @@
 package com.mlc.mlc.mlcmain.cosmetics;
 
+import com.mlc.mlc.mlcmain.dialog.ExperienceMode;
+
 import com.mlc.mlc.mlcmain.cosmetics.CosmeticCatalog.AuraCosmetic;
 import com.mlc.mlc.mlcmain.cosmetics.CosmeticCatalog.BackCosmetic;
 import com.mlc.mlc.mlcmain.cosmetics.CosmeticCatalog.SlotType;
@@ -123,6 +125,10 @@ public final class CosmeticMenu implements Listener {
     }
 
     public static void open(Player player, SlotType tab, int page) {
+        if (!ExperienceMode.allowsPersonalEffects(player.getUniqueId())) {
+            player.sendMessage(line("<#ffb4a8>纯生电模式下无法使用装扮，重新登录可切换体验。"));
+            return;
+        }
         Holder holder = new Holder();
         holder.tab = tab != null ? tab : SlotType.BACK;
         holder.page = Math.max(0, page);
@@ -132,6 +138,7 @@ public final class CosmeticMenu implements Listener {
     }
 
     public static void openColor(Player player, SlotType tab) {
+        if (!ExperienceMode.allowsPersonalEffects(player.getUniqueId())) return;
         if (!canColorSlot(player, tab)) {
             player.sendMessage(line("<#ffb4a8>请先装备一个可调色的" + tab.displayName() + "。"));
             open(player, tab, 0);

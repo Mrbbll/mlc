@@ -1,97 +1,95 @@
 package com.mlc.mlc.mlcmain.dialog.Listener;
 
 import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
+import com.mlc.mlc.mlcmain.dialog.ExperienceMode;
+import com.mlc.mlc.mlcmain.dialog.Serverjoindialog;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
-import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
-import net.kyori.adventure.audience.Audience;
-import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.jspecify.annotations.NullMarked;
+import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
-import static com.mlc.mlc.mlcmain.dialog.Serverjoindialog.serverjoindialog;
+public final class ServerJoinListener implements Listener {
+    private final Path directory;
+    private final Logger logger;
+    private final Map<PlayerConfigurationConnection, Selection> pending = new ConcurrentHashMap<>();
 
-@NullMarked
-public class ServerJoinListener implements Listener {
+    public ServerJoinListener(JavaPlugin plugin) throws IOException {
+        directory = plugin.getDataFolder().toPath().resolve("experience");
+        logger = plugin.getLogger();
+        ExperienceMode.load(directory);
+    }
 
-    //存储当前等待玩家
-    private final Map<UUID, CompletableFuture<Boolean>> awaitingResponse = new ConcurrentHashMap<>();
+    private static final class Selection {
+        private final CompletableFuture<ExperienceMode> result = new CompletableFuture<>();
+        private volatile ExperienceMode mode;
+
+        Selection(ExperienceMode initial) {
+            mode = initial;
+        }
+    }
 
     @EventHandler
     void onPlayerConfigure(AsyncPlayerConnectionConfigureEvent event) {
-        Dialog dialog = serverjoindialog;
-        if (dialog == null) {
-            return;
-        }
-
-        PlayerConfigurationConnection connection = event.getConnection();
-        //获取版本
-
-
-        UUID uniqueId = connection.getProfile().getId();
-        if (uniqueId == null) {
-            return;
-        }
-
-        //设置超时
-        CompletableFuture<Boolean> response = new CompletableFuture<>();
-        response.completeOnTimeout(false, 1, TimeUnit.MINUTES);
-
-        awaitingResponse.put(uniqueId, response);
-        // 显示对话框
-        Audience audience = connection.getAudience();
-        audience.showDialog(dialog);
-
-        // 等待玩家响应，处理结果
-        if (!response.join()) {
+        var connection = event.getConnection();
+        UUID id = connection.getProfile().getId();
+        if (id == null) return;
+        Selection selection = new Selection(ExperienceMode.get(id));
+        pending.put(connection, selection);
+        var audience = connection.getAudience();
+        try {
+            selection.result.completeOnTimeout(null, 1, TimeUnit.MINUTES);
+            audience.showDialog(Serverjoindialog.forMode(selection.mode));
+            ExperienceMode mode = selection.result.join();
+            if (!connection.isConnected()) return;
+            if (mode == null) {
+                connection.disconnect(Component.text("再见 :(", NamedTextColor.RED));
+                return;
+            }
+            try {
+                mode.save(directory, id);
+            } catch (IOException e) {
+                logger.log(Level.SEVERE, "无法保存体验选项 " + id, e);
+                connection.disconnect(Component.text("体验设置保存失败，请重试或联系管理员"));
+                return;
+            }
             audience.closeDialog();
-            connection.disconnect(Component.text("再见 :(", NamedTextColor.RED));
+        } finally {
+            pending.remove(connection, selection);
         }
-
-        awaitingResponse.remove(uniqueId);
     }
 
-    //点击事件处理
+    @EventHandler
+    void onClose(PlayerConnectionCloseEvent event) {
+        pending.forEach((connection, selection) -> {
+            if (event.getPlayerUniqueId().equals(connection.getProfile().getId()) && !connection.isConnected()) {
+                selection.result.complete(null);
+            }
+        });
+    }
+
     @EventHandler
     void onHandleDialog(PlayerCustomClickEvent event) {
-        if (!(event.getCommonConnection() instanceof PlayerConfigurationConnection configurationConnection)) {
-            return;
-        }
-
-        UUID uniqueId = configurationConnection.getProfile().getId();
-        if (uniqueId == null) {
-            return;
-        }
-
-        Key key = event.getIdentifier();
-        if (key.equals(Key.key("mlc:gonggao/disagree"))) {
-            setConnectionJoinResult(uniqueId, false);
-        } else if (key.equals(Key.key("mlc:gonggao/agree"))) {
-            setConnectionJoinResult(uniqueId, true);
-        }
-    }
-
-    //当链接被迫关了，移除他
-    @EventHandler
-    void onConnectionClose(PlayerConnectionCloseEvent event) {
-        awaitingResponse.remove(event.getPlayerUniqueId());
-    }
-
-    //处理点击结果
-    private void setConnectionJoinResult(UUID uniqueId, boolean value) {
-        CompletableFuture<Boolean> future = awaitingResponse.get(uniqueId);
-        if (future != null) {
-            future.complete(value);
+        if (!(event.getCommonConnection() instanceof PlayerConfigurationConnection connection)) return;
+        Selection selection = pending.get(connection);
+        if (selection == null || selection.result.isDone()) return;
+        var key = event.getIdentifier();
+        if (key.equals(Serverjoindialog.AGREE)) selection.result.complete(selection.mode);
+        else if (key.equals(Serverjoindialog.EXIT)) selection.result.complete(null);
+        else if (key.equals(Serverjoindialog.TECH) || key.equals(Serverjoindialog.PLUGIN)) {
+            selection.mode = key.equals(Serverjoindialog.TECH) ? ExperienceMode.TECHNICAL : ExperienceMode.PLUGIN;
+            connection.getAudience().showDialog(Serverjoindialog.forMode(selection.mode));
         }
     }
 }

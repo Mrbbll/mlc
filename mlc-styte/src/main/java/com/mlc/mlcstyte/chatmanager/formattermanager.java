@@ -13,6 +13,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 public final class formattermanager implements Listener {
     public enum Target {
@@ -29,10 +30,16 @@ public final class formattermanager implements Listener {
 
     private final NamespacedKey nameKey;
     private final NamespacedKey messageKey;
+    private final Predicate<UUID> effectsAllowed;
     // 异步聊天只读取不可变快照。玩家持久化数据在服务器线程上读写。
     private final Map<UUID, Selection> selections = new ConcurrentHashMap<>();
 
     public formattermanager(JavaPlugin plugin) {
+        this(plugin, id -> true);
+    }
+
+    public formattermanager(JavaPlugin plugin, Predicate<UUID> effectsAllowed) {
+        this.effectsAllowed = effectsAllowed;
         nameKey = new NamespacedKey(plugin, "chat_effect_name");
         messageKey = new NamespacedKey(plugin, "chat_effect_message");
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
@@ -40,10 +47,12 @@ public final class formattermanager implements Listener {
     }
 
     public Selection selection(UUID playerId) {
+        if (!effectsAllowed.test(playerId)) return DEFAULT;
         return selections.getOrDefault(playerId, DEFAULT);
     }
 
     public void select(Player player, Target target, ChatEffect effect) {
+        if (!effectsAllowed.test(player.getUniqueId())) return;
         NamespacedKey key = target == Target.NAME ? nameKey : messageKey;
         PersistentDataContainer data = player.getPersistentDataContainer();
         if (effect == ChatEffect.DEFAULT) {
