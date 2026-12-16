@@ -17,6 +17,7 @@ import com.mlc.mlc.mlcmain.items.itemfunc.create.crates.listener.Opencreates;
 import com.mlc.mlc.mlcmain.items.itemfunc.magnet.ItemMagnetManager;
 import com.mlc.mlc.mlcmain.items.itemfunc.superhopper.SuperHopperManager;
 import com.mlc.mlc.mlcmain.dialog.Listener.ServerJoinListener;
+import com.mlc.mlc.mlcmain.dialog.Listener.SpawnEggListener;
 import com.mlc.mlc.mlcmain.dropmoney.DropmoneyListener;
 import com.mlc.mlc.mlcmain.enchantments.listener.EnchantRestricter;
 import com.mlc.mlc.mlcmain.enchantments.enchantupgrade.EnchantUpgradeMenu;
@@ -162,6 +163,7 @@ public class Task {
         MailService.init();
         Bukkit.getPluginManager().registerEvents(new Maillistener(), instance);
         Bukkit.getPluginManager().registerEvents(new ServerJoinListener(instance), instance);
+        Bukkit.getPluginManager().registerEvents(new SpawnEggListener(), instance);
         Bukkit.getPluginManager().registerEvents(new DropmoneyListener(), instance);
         Bukkit.getPluginManager().registerEvents(new JoinMoneyListener(), instance);
         Bukkit.getPluginManager().registerEvents(new Opencreates(), instance);

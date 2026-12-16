@@ -43,9 +43,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 
 final class ChunkOptimizer {
+    private final Predicate<UUID> allowed;
+
+    ChunkOptimizer(Predicate<UUID> allowed) {
+        this.allowed = allowed;
+    }
+
     private final Map<UUID, View> views = new ConcurrentHashMap<>();
     private final Map<ClientVersion, Map<Integer, Boolean>> occlusion = new ConcurrentHashMap<>();
     private volatile NetworkSettings.Chunks settings;
@@ -117,7 +124,13 @@ final class ChunkOptimizer {
     }
 
     void add(Player player) {
-        views.put(player.getUniqueId(), new View(player));
+        UUID id = player.getUniqueId();
+        // 登录和跨世界都会进入这里。没有视图时，区块包和后续方块更新都保持原样。
+        if (!allowed.test(id)) {
+            views.remove(id);
+            return;
+        }
+        views.put(id, new View(player));
     }
 
     void onWorldChanged(Player player) {

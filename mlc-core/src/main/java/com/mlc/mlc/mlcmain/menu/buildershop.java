@@ -1,5 +1,7 @@
 package com.mlc.mlc.mlcmain.menu;
 
+import com.mlc.mlc.mlcmain.dialog.ExperienceMode;
+
 import com.mlc.mlc.mlcmain.hook.economy.Moneyfilemanager;
 import com.mlc.mlc.mlcmain.items.itemmannager.Mlcitems;
 import net.kyori.adventure.text.Component;
@@ -50,6 +52,11 @@ public final class buildershop implements Listener {
         private final Material icon;
         private final int slot;
         private final String configKey;
+
+        boolean availableTo(Player player) {
+            return (this != EGGS && this != MLC_ITEMS)
+                    || ExperienceMode.participatesInTesting(player.getUniqueId());
+        }
 
         Category(String name, Material icon, int slot, String configKey) {
             this.name = name;
@@ -170,6 +177,10 @@ public final class buildershop implements Listener {
     }
 
     private static void open(Player player, Category category, int page, List<Product> products) {
+        if (!category.availableTo(player)) {
+            open(player);
+            return;
+        }
         int pages = Math.max(1, (products.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         ShopHolder holder = new ShopHolder(category, page, products);
         Inventory inventory = Bukkit.createInventory(holder, SIZE,
@@ -180,6 +191,7 @@ public final class buildershop implements Listener {
             if (slot < 9 || slot >= 45 || slot % 9 == 0 || slot % 9 == 8) inventory.setItem(slot, border);
         }
         for (Category tab : Category.values()) {
+            if (!tab.availableTo(player)) continue;
             ItemStack button = item(tab.icon, "<!i>" + (tab == category ? "<#ffd166>▸ " : "<#b8ffde>") + tab.name);
             ItemMeta meta = button.getItemMeta();
             meta.lore(List.of(line(tab == category ? "<#ffd166>当前分类" : "<#aab8b0>点击切换分类")));
@@ -235,6 +247,7 @@ public final class buildershop implements Listener {
             return;
         }
         for (Category tab : Category.values()) {
+            if (!tab.availableTo(player)) continue;
             if (slot == tab.slot) {
                 if (tab != holder.category) refresh(player, holder, tab, 0);
                 return;
@@ -252,6 +265,7 @@ public final class buildershop implements Listener {
         int index = -1;
         for (int i = 0; i < PAGE_SIZE; i++) if (productSlot(i) == slot) { index = holder.page * PAGE_SIZE + i; break; }
         if (index < 0 || index >= holder.products.size()) return;
+        if (!holder.category.availableTo(player)) return;
         Product product = holder.products.get(index);
         int amount = event.getClick() == ClickType.SHIFT_LEFT ? product.item().getMaxStackSize() : 1;
         ItemStack purchase = product.item().clone();

@@ -1,7 +1,5 @@
 package com.mlc.mlc.mlcmain.cosmetics;
 
-import com.mlc.mlc.mlcmain.dialog.ExperienceMode;
-
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
@@ -652,7 +650,6 @@ public final class CosmeticService implements Listener {
 
     private static boolean shouldShowCosmetics(Player player) {
         return player.isOnline()
-                && ExperienceMode.allowsPersonalEffects(player.getUniqueId())
                 && !player.isDead()
                 && player.getGameMode() != GameMode.SPECTATOR
                 && !player.isInvisible();

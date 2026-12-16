@@ -1,7 +1,5 @@
 package com.mlc.mlc.mlcmain.menu;
 
-import com.mlc.mlc.mlcmain.dialog.ExperienceMode;
-
 import com.mlc.mlcstyte.MlcStyte;
 import com.mlc.mlcstyte.StyteFormatter;
 import com.mlc.mlcstyte.chatmanager.ChatEffect;
@@ -55,10 +53,6 @@ public final class chatformatmenu implements Listener {
     }
 
     public static void open(Player player) {
-        if (!ExperienceMode.allowsPersonalEffects(player.getUniqueId())) {
-            player.sendMessage(line("纯生电模式下无法使用聊天特效，重新登录可切换体验。", LILAC));
-            return;
-        }
         Holder holder = new Holder();
         holder.inventory = Bukkit.createInventory(holder, SIZE, line("聊天特效", LILAC));
         render(player, holder);

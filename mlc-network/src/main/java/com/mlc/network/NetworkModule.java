@@ -66,6 +66,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
@@ -76,7 +77,7 @@ public final class NetworkModule implements Listener, AutoCloseable {
 
     private final JavaPlugin plugin;
     private final File file;
-    private final ChunkOptimizer chunks = new ChunkOptimizer();
+    private final ChunkOptimizer chunks;
     private final EntityVisibility visibility;
     private final TrafficMonitor trafficMonitor = new TrafficMonitor();
     private final PacketAnalyser packetAnalyser = new PacketAnalyser();
@@ -120,6 +121,11 @@ public final class NetworkModule implements Listener, AutoCloseable {
     private record MovementState(boolean grounded, Rotation rotation) {}
 
     public NetworkModule(JavaPlugin plugin) {
+        this(plugin, id -> true);
+    }
+
+    public NetworkModule(JavaPlugin plugin, Predicate<UUID> chunkOptimizationAllowed) {
+        chunks = new ChunkOptimizer(chunkOptimizationAllowed);
         this.plugin = plugin;
         file = new File(plugin.getDataFolder(), "mlc-network.yml");
         visibility = new EntityVisibility(plugin);

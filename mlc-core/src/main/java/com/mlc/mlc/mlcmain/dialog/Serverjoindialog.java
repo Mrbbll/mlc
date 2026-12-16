@@ -39,14 +39,14 @@ public final class Serverjoindialog {
                         .canCloseWithEscape(false)
                         .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE)
                         .body(List.of(DialogBody.plainMessage(announcement),
-                                DialogBody.plainMessage(Component.text("选择体验 · 确认进入后记住选择", TextColor.color(0xFFD166))),
+                                DialogBody.plainMessage(Component.text("功能测试 · 确认进入后记住选择", TextColor.color(0xFFD166))),
                                 DialogBody.plainMessage(Component.text(technical
-                                        ? "纯生电 · 保留假人管理，停用聊天特效和装扮"
-                                        : "插件生存 · 显示完整快捷菜单，包括商店、总力战等", TextColor.color(0xD8E3DC)), 310)))
+                                        ? "隐藏快捷菜单第四栏和 MLC 物品分类，禁用刷怪蛋"
+                                        : "显示完整快捷菜单和全部商店分类", TextColor.color(0xD8E3DC)), 310)))
                         .build())
                 .type(DialogType.multiAction(List.of(
-                        choice(TECH, "我想体验纯生电", technical),
-                        choice(PLUGIN, "我想体验插件生存", !technical),
+                        choice(TECH, "我不想参与功能测试", technical),
+                        choice(PLUGIN, "我愿意参与测试", !technical),
                         button(AGREE, "好的喵！进入服务器", 0xEDC7FF),
                         button(EXIT, "暂时还不想进…", 0xFF8B8E)
                 )).columns(2).build()));

@@ -16,7 +16,7 @@ public enum ExperienceMode {
         return technical.contains(player) ? TECHNICAL : PLUGIN;
     }
 
-    public static boolean allowsPersonalEffects(UUID player) {
+    public static boolean participatesInTesting(UUID player) {
         return get(player) == PLUGIN;
     }
 

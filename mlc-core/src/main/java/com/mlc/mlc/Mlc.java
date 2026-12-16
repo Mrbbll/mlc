@@ -13,6 +13,7 @@ import com.mlc.mlc.mlcmain.menu.WalletMenu;
 import com.mlc.mlc.mlcmain.web.MlcWeb;
 import com.mlc.mlc.totalassault.Totalassault;
 import com.mlc.network.NetworkModule;
+import com.mlc.mlc.mlcmain.dialog.ExperienceMode;
 
 import com.github.retrooper.packetevents.PacketEvents;
 import io.github.retrooper.packetevents.factory.spigot.SpigotPacketEventsBuilder;
@@ -149,7 +150,7 @@ public final class Mlc extends JavaPlugin {
         com.mlc.mlcwaystone.Mlcwaystone.init(this, mlcEconomy);
 
         // Initialize mlc-styte system
-        com.mlc.mlcstyte.MlcStyte.init(this, com.mlc.mlc.mlcmain.dialog.ExperienceMode::allowsPersonalEffects);
+        com.mlc.mlcstyte.MlcStyte.init(this);
 
         try {
             Totalassault.init(this);
@@ -163,7 +164,7 @@ public final class Mlc extends JavaPlugin {
 
         web = MlcWeb.start(this);
 
-        networkModule = new NetworkModule(this);
+        networkModule = new NetworkModule(this, ExperienceMode::participatesInTesting);
         networkModule.start();
 
         getLogger().info("\n\nmlc核心插件加载成功\n\n");
