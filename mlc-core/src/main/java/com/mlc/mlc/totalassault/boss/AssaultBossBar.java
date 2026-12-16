@@ -13,6 +13,8 @@ import org.bukkit.entity.Player;
  */
 public final class AssaultBossBar {
     private static final int SEGMENTS = 20;
+    // 与 mlc:totalassault_bossbar 的位图宽度及 U+E006 回退量对应。
+    private static final int BAR_WIDTH = 2 * 24 + SEGMENTS * 12;
     private static final char HEALTH_EMPTY = '\uE000';
     private static final char HEALTH_FULL = '\uE001';
     private static final char STUN_EMPTY = '\uE002';
@@ -57,7 +59,7 @@ public final class AssaultBossBar {
         lastStun = stunSegments;
         lastUltimate = ultimateSegments;
 
-        StringBuilder title = new StringBuilder("<font:mlc:totalassault_bossbar><white>");
+        StringBuilder title = new StringBuilder("<font:mlc:totalassault_bossbar><!shadow><white>");
         appendRow(title, healthSegments, HEALTH_LEFT, HEALTH_RIGHT, HEALTH_FULL, HEALTH_EMPTY);
         title.append(REWIND);
         appendRow(title, stunSegments, STUN_LEFT, STUN_RIGHT, STUN_FULL, STUN_EMPTY);
@@ -66,11 +68,11 @@ public final class AssaultBossBar {
         // 回到条形左侧，在条形上方居中绘制名称，最后补足宽度以保持整体居中。
         title.append(REWIND);
         int nameWidth = nameWidth(bossName);
-        int left = Math.max(0, (528 - nameWidth) / 2);
+        int left = Math.max(0, (BAR_WIDTH - nameWidth) / 2);
         appendSpace(title, left);
         title.append("</white></font><#ffd166>").append(TaText.escape(bossName)).append("</#ffd166>");
         title.append("<font:mlc:totalassault_bossbar>");
-        appendSpace(title, Math.max(0, 528 - left - nameWidth));
+        appendSpace(title, Math.max(0, BAR_WIDTH - left - nameWidth));
         title.append("</font>");
         bar.name(TaText.line(title.toString()));
     }

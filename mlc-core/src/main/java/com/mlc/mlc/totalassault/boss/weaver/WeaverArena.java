@@ -2,12 +2,14 @@ package com.mlc.mlc.totalassault.boss.weaver;
 
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.util.Vector;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,52 @@ final class WeaverArena {
         Location result = at.clone();
         result.setY(y);
         return result;
+    }
+
+    record Temple(Location center, List<Block> bases, int clearSites) {}
+
+    // 出生点可能在靠墙的高台上。优先找能容纳完整柱环的平地，按极角保留柱序。
+    Temple temple(Location current, double radius) {
+        Location start = spawn.getBlock().getLocation().add(.5, 0, .5);
+        Temple best = betterTemple(null, start, radius);
+        for (int distance = 1; distance <= 12; distance++) {
+            for (BlockFace side : SIDES) {
+                if (best != null && best.clearSites() == 8) return best;
+                best = betterTemple(best, start.clone().add(side.getModX() * distance, 0,
+                        side.getModZ() * distance), radius);
+            }
+        }
+        best = betterTemple(best, current, radius);
+        // 低顶场地仍在蛛王脚下结阵，落砸时单独检查飞行空间。
+        return best != null ? best : planTemple(current.clone(), radius);
+    }
+
+    private Temple betterTemple(Temple best, Location probe, double radius) {
+        Location center = groundTarget(probe, null);
+        if (center == null || !clear(center)) return best;
+        for (int dy = 2; dy <= 6; dy += 2) {
+            if (!clear(center.clone().add(0, dy, 0))) return best;
+        }
+        Temple plan = planTemple(center, radius);
+        return best == null || plan.clearSites() > best.clearSites() ? plan : best;
+    }
+
+    static Temple planTemple(Location center, double radius) {
+        List<Block> bases = new ArrayList<>(8);
+        int clearSites = 0;
+        for (int i = 0; i < 8; i++) {
+            double angle = i * Math.PI / 4;
+            Block base = center.clone().add(radius * Math.cos(angle), 0, radius * Math.sin(angle)).getBlock();
+            bases.add(base);
+            if (canRaise(base)) clearSites++;
+        }
+        return new Temple(center, List.copyOf(bases), clearSites);
+    }
+
+    static boolean canRaise(Block base) {
+        return base.getRelative(BlockFace.DOWN).isSolid() && base.getType() == Material.AIR
+                && base.getRelative(BlockFace.UP).getType() == Material.AIR
+                && base.getRelative(BlockFace.UP, 2).getType() == Material.AIR;
     }
 
     boolean safe(Location at) {

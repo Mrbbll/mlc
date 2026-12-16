@@ -8,6 +8,8 @@ import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.format.TextColor;
 
 import java.util.List;
@@ -34,6 +36,9 @@ public final class Serverjoindialog {
     }
 
     private static Dialog build(Component announcement, boolean technical) {
+        Component choices = choice(TECH, "我不想参与功能测试", technical)
+                .append(Component.text("     "))
+                .append(choice(PLUGIN, "我愿意参与测试", !technical));
         return Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text("MLC 公告", TextColor.color(0xEDC7FF)))
                         .canCloseWithEscape(false)
@@ -42,18 +47,21 @@ public final class Serverjoindialog {
                                 DialogBody.plainMessage(Component.text("功能测试 · 确认进入后记住选择", TextColor.color(0xFFD166))),
                                 DialogBody.plainMessage(Component.text(technical
                                         ? "隐藏快捷菜单第四栏和 MLC 物品分类，禁用刷怪蛋"
-                                        : "显示完整快捷菜单和全部商店分类", TextColor.color(0xD8E3DC)), 310)))
+                                        : "显示完整快捷菜单和全部商店分类", TextColor.color(0xD8E3DC)), 310),
+                                DialogBody.plainMessage(choices, 310)))
                         .build())
-                .type(DialogType.multiAction(List.of(
-                        choice(TECH, "我不想参与功能测试", technical),
-                        choice(PLUGIN, "我愿意参与测试", !technical),
+                .type(DialogType.confirmation(
                         button(AGREE, "好的喵！进入服务器", 0xEDC7FF),
                         button(EXIT, "暂时还不想进…", 0xFF8B8E)
-                )).columns(2).build()));
+                )));
     }
 
-    private static ActionButton choice(Key key, String text, boolean selected) {
-        return button(key, (selected ? "[✓] " : "[  ] ") + text, selected ? 0xB8FFDE : 0xAAB8B0);
+    private static Component choice(Key key, String text, boolean selected) {
+        return Component.empty().append(Component.text((selected ? "[✓] " : "[  ] ") + text,
+                        TextColor.color(selected ? 0xB8FFDE : 0xD8E3DC))
+                .decoration(TextDecoration.UNDERLINED, !selected)
+                .hoverEvent(Component.text(selected ? "当前选择" : "点击切换"))
+                .clickEvent(ClickEvent.custom(key)));
     }
 
     private static ActionButton button(Key key, String label, int color) {

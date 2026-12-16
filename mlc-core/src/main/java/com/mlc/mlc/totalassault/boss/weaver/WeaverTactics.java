@@ -16,7 +16,7 @@ final class WeaverTactics {
     WeaverTactics(List<Skill> skills) { this.skills = skills; }
 
     Skill select(int cursor, double distance, boolean broodAlive, boolean flowerAlive, boolean camping,
-                 boolean canClimb, boolean clearSight, boolean canJump) {
+                 boolean canClimb, boolean clearSight, boolean canJump, boolean pillarsActive) {
         Skill best = null;
         int score = Integer.MIN_VALUE;
         for (int offset = 0; offset < skills.size(); offset++) {
@@ -30,6 +30,7 @@ final class WeaverTactics {
                 case DASH -> clearSight && distance >= 4 && distance <= 13 ? 6 : -1;
                 case SLAM -> canJump && distance <= 14 ? (distance > 7 ? 6 : 2) : -1;
                 case PULL -> clearSight && distance > 6 && distance <= 24 && since >= 2 ? 7 : -1;
+                case AWAKEN -> !pillarsActive && since >= 4 ? 5 : -1;
                 case SUMMON -> !broodAlive && since >= 3 ? 7 : -1;
                 case WALL -> canClimb && since >= 5 ? 8 : -1;
                 case BURROW -> since >= 3 ? (clearSight ? 4 : 9) : -1;

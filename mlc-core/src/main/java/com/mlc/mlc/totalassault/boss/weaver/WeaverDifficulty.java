@@ -18,19 +18,19 @@ record WeaverDifficulty(double health, double damage, int recovery, double resis
     static WeaverDifficulty of(String id) {
         return switch (id) {
             case "normal" -> new WeaverDifficulty(40, 2, 48, 0, 2,
-                    Set.of(BITE, SILK, SLAM, AWAKEN));
+                    Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE));
             case "hard" -> new WeaverDifficulty(100, 5, 44, 0, 2,
-                    Set.of(BITE, SILK, SLAM, AWAKEN, DASH));
+                    Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH));
             case "hardcore" -> new WeaverDifficulty(300, 10, 40, 0, 2,
-                    Set.of(BITE, SILK, SLAM, AWAKEN, DASH, SUMMON, PULL));
+                    Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL));
             case "ex" -> new WeaverDifficulty(500, 20, 36, 0, 3,
-                    Set.of(BITE, SILK, SLAM, AWAKEN, DASH, SUMMON, PULL, STAB, BURROW));
+                    Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL, STAB, BURROW));
             case "ins" -> new WeaverDifficulty(1500, 40, 36, .10, 3,
-                    Set.of(BITE, SILK, SLAM, AWAKEN, DASH, SUMMON, PULL, STAB, BURROW, BLOOM, WALL));
+                    Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL, STAB, BURROW, BLOOM, WALL));
             case "tm" -> new WeaverDifficulty(4000, 55, 32, .18, 4,
-                    Set.of(BITE, SILK, SLAM, AWAKEN, DASH, SUMMON, PULL, STAB, BURROW, BLOOM, WALL, RAGE));
+                    Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL, STAB, BURROW, BLOOM, WALL, RAGE));
             case "lu" -> new WeaverDifficulty(8000, 75, 28, .25, 4,
-                    Set.of(BITE, SILK, SLAM, AWAKEN, DASH, SUMMON, PULL, STAB, BURROW, BLOOM, WALL, RAGE));
+                    Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL, STAB, BURROW, BLOOM, WALL, RAGE));
             default -> throw new IllegalArgumentException("未知蛛王难度：" + id);
         };
     }
@@ -38,6 +38,8 @@ record WeaverDifficulty(double health, double damage, int recovery, double resis
     CombatTypes.Attack attackType() {
         return resistance > 0 ? CombatTypes.Attack.PIERCING : CombatTypes.Attack.NONE;
     }
+
+    static final int PILLAR_TICKS = 240;
 
     double flowerHealing() { return health * .0025; }
 
@@ -55,7 +57,8 @@ record WeaverDifficulty(double health, double damage, int recovery, double resis
         BURROW("burrow", "地底伏击", "潜地追踪并制造假落点，最终从翻土的真圈破土击飞。", 33, 0, 4, 1.8),
         EMERGE("emerge", "破土而出", "钻出地面。", 29, 11, 4, 1.8),
         BLOOM("flower_bloom", "寄生花开", "场上限一朵，直至击毁。每秒为蛛王恢复最大生命的 0.25%，毒雾每秒叠加一层毒素。", 56, 20, 3.5, .35),
-        AWAKEN("temple_awaken", "神殿觉醒", "蓄力满后升起最多八根石柱阻挡通行，持续 12 秒，可在升起前打断。", 60, 34, 6, 0),
+        AWAKEN("temple_awaken", "神殿觉醒", "升起八根石柱，可阻挡蛛网并切断牵引。", 60, 34, 6, 0),
+        ULTIMATE("jump_slam", "终焉·神殿葬礼", "蛛王跃起，向玩家周围降下多波蛛丝。触碰后随丝下坠，落地后禁锢 10 秒。", 144, 20, 7, 0),
         RAGE("rage", "遗迹狂怒", "生命降至 40% 时永久加速，技能间隔减半，幼蛛移动和攻击加快。", 45, 38, 0, 0);
 
         final String animation, title, description;
@@ -76,7 +79,12 @@ record WeaverDifficulty(double health, double damage, int recovery, double resis
 
     List<SkillInfo> menu() {
         return java.util.Arrays.stream(Skill.values()).filter(skills::contains)
-                .map(s -> new SkillInfo(s.title, s.description, s.multiplier == 0
+                // 保持其他技能的声明顺序，末页固定展示大招。
+                .sorted(java.util.Comparator.comparing(s -> s == Skill.ULTIMATE))
+                .map(s -> new SkillInfo(s.title, s.description, s == Skill.ULTIMATE
+                        ? List.of("落丝波次：" + SilkRain.WAVES, "每波蛛网：" + SilkRain.COUNT, "散布半径：" + s.radius + " 格")
+                        : s == Skill.AWAKEN ? List.of("石柱持续：" + PILLAR_TICKS / 20 + " 秒", "分布半径：" + s.radius + " 格")
+                        : s.multiplier == 0
                         ? List.of("持续施法：" + s.duration + " 刻") : List.of(
                         "单次伤害：" + Math.round(damage * s.multiplier * 100) / 100.0
                                 + (s == Skill.SUMMON ? "　数量：" + broodSize : s == BLOOM ? "　花朵生命：" + flowerHealth() : ""),

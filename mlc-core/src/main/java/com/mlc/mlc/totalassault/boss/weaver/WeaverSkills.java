@@ -22,7 +22,6 @@ import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
@@ -43,7 +42,7 @@ import static com.mlc.mlc.totalassault.boss.weaver.WeaverDifficulty.Skill.*;
 final class WeaverSkills implements BossHandle, Listener {
     private static final Gson GSON = new Gson();
     private static final Particle.DustOptions WARNING = new Particle.DustOptions(Color.fromRGB(255, 145, 56), 1.25f);
-    private static final List<Skill> ROTATION = List.of(SILK, DASH, BITE, SLAM, SUMMON, PULL, STAB, WALL, BURROW, BLOOM);
+    private static final List<Skill> ROTATION = List.of(SILK, DASH, BITE, SLAM, SUMMON, PULL, STAB, WALL, BURROW, BLOOM, AWAKEN);
     private final List<Skill> rotation;
     private final WeaverTactics tactics;
     private final WeaverArena arena;
@@ -74,6 +73,9 @@ final class WeaverSkills implements BossHandle, Listener {
     private record Egg(BlockDisplay shell, Location start, Location end, int laid) {}
     private final List<Egg> eggs = new ArrayList<>();
     private final List<Block> pillarBases = new ArrayList<>();
+    private WeaverArena.Temple templePlan;
+    private int pillarExpiry;
+    private final SilkRain rain = new SilkRain();
     private WeaverArena.Wall perch;
     private static final int SILK_COUNT = 3, SILK_INTERVAL = 8, ROOT_TICKS = 40;
     private record WebShot(Location start, Vector direction, int fired) {}
@@ -87,8 +89,8 @@ final class WeaverSkills implements BossHandle, Listener {
     private final BossArea warning = new BossArea();
     private final List<BossArea> extraWarnings = new ArrayList<>();
     private final List<Field> fields = new ArrayList<>();
-    private final List<Block> pillars = new ArrayList<>();
-    private int pillarExpiry, venom, venomExpiry;
+    private final TemplePillars pillars = new TemplePillars();
+    private int venom, venomExpiry;
     private final Body body;
     private final Mannequin boss;
     private final WeaverDifficulty stats;
@@ -260,7 +262,7 @@ final class WeaverSkills implements BossHandle, Listener {
             begin(RAGE);
             return;
         }
-        if (stats.skills().contains(AWAKEN) && skill != AWAKEN) charge = Math.min(100, charge + (enraged ? .16 : .1));
+        if (stats.skills().contains(ULTIMATE) && skill != ULTIMATE) charge = Math.min(100, charge + (enraged ? .16 : .1));
         if (skill != null) {
             advance(++elapsed);
             return;
@@ -270,9 +272,9 @@ final class WeaverSkills implements BossHandle, Listener {
             reposition(age > 60 && wait > 4);
             return;
         }
-        if (stats.skills().contains(AWAKEN) && charge >= 100) {
+        if (stats.skills().contains(ULTIMATE) && charge >= 100) {
             charge = 0;
-            begin(AWAKEN);
+            begin(ULTIMATE);
             return;
         }
         Location from = boss.getLocation(), here = player.getLocation();
@@ -285,7 +287,7 @@ final class WeaverSkills implements BossHandle, Listener {
         boolean flowerAlive = fields.stream().anyMatch(field -> field.kind == BLOOM);
         while (true) {
             Skill next = tactics.select(cursor, distance, !brood.isEmpty(), flowerAlive,
-                    age - campSince >= 60, climb, sight, jump);
+                    age - campSince >= 60, climb, sight, jump, !pillarBases.isEmpty());
             if (next == null) {
                 // 暂无合适技能时继续走位，沿用原有的选招重试间隔。
                 reposition(true);
@@ -334,6 +336,8 @@ final class WeaverSkills implements BossHandle, Listener {
     }
 
     private void interrupt() {
+        if (skill == ULTIMATE) rain.clearDrops();
+        if (skill == AWAKEN) clearPillars();
         clearWarnings();
         shots.clear();
         clearEggs();
@@ -346,12 +350,15 @@ final class WeaverSkills implements BossHandle, Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onRootedMove(PlayerMoveEvent event) {
-        if (removed || age < rootFrom || age >= rootUntil || !event.getPlayer().equals(player)
+        if (removed || !event.getPlayer().equals(player)
                 || event instanceof org.bukkit.event.player.PlayerTeleportEvent || !event.hasChangedPosition()) return;
         // Purpur 会将改写移动终点转换为 PLUGIN 传送，导致总力战回退。
-        // 只取消包含水平移动的事件，纯转向和垂直移动仍然允许。
         Location from = event.getFrom(), to = event.getTo();
-        if (from.getX() != to.getX() || from.getZ() != to.getZ()) event.setCancelled(true);
+        if (rain.rooted(age)) {
+            if (from.getX() != to.getX() || from.getZ() != to.getZ() || to.getY() > from.getY())
+                event.setCancelled(true);
+        } else if (!rain.falling() && age >= rootFrom && age < rootUntil
+                && (from.getX() != to.getX() || from.getZ() != to.getZ())) event.setCancelled(true);
     }
 
     private void begin(Skill next) {
@@ -367,6 +374,11 @@ final class WeaverSkills implements BossHandle, Listener {
         origin = boss.getLocation();
         target = player.getLocation().clone();
         target.setY(origin.getY());
+        if (next == AWAKEN) {
+            templePlan = arena.temple(origin, AWAKEN.radius);
+            target = templePlan.center();
+            body.face(target);
+        }
         if (next == SLAM) target = landing;
         if (next == DASH) target = arena.path(origin, target, 13);
         if (next == BLOOM || next == BURROW) target = arena.groundTarget(player.getLocation(), origin.clone());
@@ -388,10 +400,9 @@ final class WeaverSkills implements BossHandle, Listener {
             return;
         }
         if (skill == AWAKEN) {
-            if (t < skill.impact && t % 3 == 0) ring(origin, skill.radius);
-            int rise = t - skill.impact;
-            if (rise == 0) clearWarnings();
-            if (rise >= 0 && rise <= 8 && rise % 4 == 0) raisePillars(rise / 4);
+            temple(t);
+        } else if (skill == ULTIMATE) {
+            funeral(t);
         } else if (skill == RAGE) {
             if (t == skill.impact) sound("minecraft:entity.ravager.roar", .85f);
         } else if (skill == BLOOM) {
@@ -444,6 +455,7 @@ final class WeaverSkills implements BossHandle, Listener {
     }
 
     private void finish() {
+        if (skill == ULTIMATE) rain.clearDrops();
         clearWarnings();
         shots.clear();
         clearEggs();
@@ -538,18 +550,21 @@ final class WeaverSkills implements BossHandle, Listener {
         if (t == PULL.impact) {
             warning.clear();
             tether = inLane(origin, target, player.getLocation(), PULL.radius) && !blocked(start, chest);
-            if (tether) hurt(PULL);
+            if (tether) {
+                player.playSound(chest, "minecraft:block.chain.place", 1f, 1.25f);
+                hurt(PULL);
+            }
             if (removed) return;
         }
         if (!tether) return;
         Vector delta = start.toVector().subtract(chest.toVector());
         if (blocked(start, chest) || delta.lengthSquared() < 4 || delta.lengthSquared() > 28 * 28) {
             tether = false;
-            sound("minecraft:entity.leash_knot.break", 1.3f);
+            sound("minecraft:block.cobweb.break", 1.3f);
             return;
         }
         if (t % 2 == 0) WeaverEffects.tether(player, start, chest, t);
-        if (t % 3 == 0) player.setVelocity(delta.normalize().multiply(.5).setY(.09));
+        if (t % 3 == 0 && !rain.bound(age)) player.setVelocity(delta.normalize().multiply(.5).setY(.09));
     }
 
     private void slam(int t) {
@@ -567,7 +582,7 @@ final class WeaverSkills implements BossHandle, Listener {
         if (t == SLAM.impact) {
             warning.clear();
             flight(false);
-            sound("minecraft:entity.generic.explode", .75f);
+            heavyImpact(target);
             debris(target, Material.STONE, 35);
         }
         double radius = SLAM.radius * (t - SLAM.impact + 1) / (SLAM.duration - SLAM.impact + 1);
@@ -693,16 +708,20 @@ final class WeaverSkills implements BossHandle, Listener {
             BossTelegraph.arc(player, at, radius, start, Math.PI, BossTelegraph.DANGER);
             BossTelegraph.line(player, at.clone().subtract(side), at.clone().add(side), BossTelegraph.DANGER);
         } else if (skill == AWAKEN) {
-            for (int i = 0; i < 8; i++) {
-                double a = i * Math.PI / 4;
-                Location base = at.clone().add(radius * Math.cos(a), 0, radius * Math.sin(a));
-                Location mark = base.getBlock().getLocation().add(.5, 0, .5);
+            for (int i = 0; i < templePlan.bases().size(); i++) {
+                Location mark = templePlan.bases().get(i).getLocation().add(.5, 0, .5);
                 if (!extra(i).circle(mark, .65, BossArea.Circle.HOLY))
                     BossTelegraph.ring(player, mark, .65, WARNING);
             }
         } else if (!warning.circle(at, radius, BossArea.Circle.DANGER)) {
             BossTelegraph.ring(player, at, radius, BossTelegraph.DANGER);
         }
+    }
+
+    private void heavyImpact(Location center) {
+        player.playSound(center, "minecraft:item.mace.smash_ground_heavy", 2f, .73f);
+        player.playSound(center, "minecraft:entity.generic.explode", 1.5f, .65f);
+        player.playSound(center, "minecraft:block.deepslate.break", 1.3f, .85f);
     }
 
     private void sound(String key, float pitch) {
@@ -768,6 +787,7 @@ final class WeaverSkills implements BossHandle, Listener {
         if (away.lengthSquared() < .001) away = new Vector(0, 0, 1);
         hurt(action);
         if (removed || player.isDead() || !player.isOnline() || player.getWorld() != source.getWorld()) return;
+        if (rain.bound(age)) return;
         // 幼蛛群攻不覆盖母蛛的禁锢或牵引。
         if (action == SUMMON && (age < rootUntil || (skill == PULL && tether))) return;
         player.setVelocity(away.normalize().multiply(power).setY(lift));
@@ -846,7 +866,7 @@ final class WeaverSkills implements BossHandle, Listener {
         Location ground = arena.groundTarget(target, null);
         if (ground == null || Math.abs(ground.getY() - target.getY()) > .05) { finish(); return; }
         body.play("stunned");
-        sound("minecraft:entity.generic.explode", .8f);
+        heavyImpact(target);
         Location center = target.clone().add(0, .25, 0);
         for (int i = 0; i < 8; i++) {
             Location edge = radial(center, WALL.radius, i * Math.PI / 4);
@@ -896,7 +916,14 @@ final class WeaverSkills implements BossHandle, Listener {
     }
 
     private void tickFields() {
-        if (age >= pillarExpiry && !pillars.isEmpty()) clearPillars();
+        rain.tick(player, age);
+        if (!pillarBases.isEmpty()) {
+            if (age >= pillarExpiry) {
+                player.playSound(templePlan.center(), "minecraft:block.deepslate_bricks.break", 1.5f, .7f);
+                for (Block base : pillarBases) debris(base.getLocation().add(.5, 1, .5), Material.MOSSY_STONE_BRICKS, 8);
+                clearPillars();
+            } else pillars.solidify();
+        }
         if (age % 12 == 0) {
             for (Block base : pillarBases) WeaverEffects.rune(player, base, age);
         }
@@ -953,53 +980,77 @@ final class WeaverSkills implements BossHandle, Listener {
         }
     }
 
+    private void temple(int t) {
+        int rise = t - AWAKEN.impact;
+        if (rise < 0 && t % 3 == 0) ring(target, AWAKEN.radius);
+        if (rise == -6 || rise == 0) TemplePillars.pushAside(player, templePlan);
+        if (rise == 0) clearWarnings();
+        if (rise >= 0 && rise <= 8 && rise % 4 == 0) raisePillars(rise / 4);
+    }
+
+    private void funeral(int t) {
+        if (t == 6) {
+            flight(true);
+            jumpHeight = 0;
+            for (double h = .25; h <= 6; h += .25) {
+                if (boss.collidesAt(origin.clone().add(0, h, 0))) break;
+                jumpHeight = h;
+            }
+            sound("minecraft:entity.breeze.jump", .6f);
+        }
+        int land = ULTIMATE.duration - 8;
+        if (t >= 6 && t <= land) {
+            if (t <= ULTIMATE.impact || t > land - 12) {
+                double f = t <= ULTIMATE.impact ? (t - 5.0) / (ULTIMATE.impact - 5) : (land - t) / 12.0;
+                Location at = origin.clone().add(0, jumpHeight * f * (2 - f), 0);
+                if (!boss.collidesAt(at)) boss.teleport(at);
+            }
+            if (t < land - SLAM.impact && (t - ULTIMATE.impact) % 20 == 15) body.play("idle");
+            if (SilkRain.waveAt(t - ULTIMATE.impact)) {
+                body.face(player.getLocation());
+                body.play(SILK.animation);
+                rain.wave(player, boss.getLocation(), ULTIMATE.radius);
+            }
+            if (t == land - SLAM.impact) body.play(SLAM.animation);
+            if (t == land) {
+                flight(false);
+                heavyImpact(boss.getLocation());
+                WeaverEffects.impact(player, boss.getLocation());
+            }
+        }
+    }
+
     private void raisePillars(int layer) {
         arena.invalidate();
-        if (layer > 0) {
-            for (Block previous : List.copyOf(pillars)) {
-                if (previous.getY() != origin.getBlockY() + layer - 1
-                        || previous.getType() != Material.MOSSY_STONE_BRICKS) continue;
-                Block next = previous.getRelative(BlockFace.UP);
-                if (next.getType() != Material.AIR || !next.getWorld().getNearbyEntities(
-                        next.getLocation().add(.5, .5, .5), .6, .6, .6).isEmpty()) continue;
-                next.setType(Material.MOSSY_STONE_BRICKS, false);
-                pillars.add(next);
-                debris(next.getLocation().add(.5, 1, .5), Material.MOSSY_STONE_BRICKS, 5);
-            }
-            return;
+        if (layer == 0) {
+            pillarBases.addAll(templePlan.bases());
+            pillarExpiry = age + WeaverDifficulty.PILLAR_TICKS;
         }
-        clearPillars();
-        pillarExpiry = age + 240;
-        for (int i = 0; i < 8; i++) {
-            double angle = i * Math.PI / 4;
-            Location at = origin.clone().add(AWAKEN.radius * Math.cos(angle), 0, AWAKEN.radius * Math.sin(angle));
-            if (!arena.safe(at)) continue;
-            Block base = at.getBlock();
-            if (!base.getWorld().getNearbyEntities(base.getLocation().add(.5, 1.5, .5), .6, 1.5, .6).isEmpty()) continue;
-            List<Block> column = List.of(base, base.getRelative(BlockFace.UP), base.getRelative(BlockFace.UP, 2));
-            if (column.stream().anyMatch(block -> block.getType() != Material.AIR)) continue;
-            base.setType(Material.MOSSY_STONE_BRICKS, false);
-            pillars.add(base);
-            pillarBases.add(base);
+        for (Block base : pillarBases) {
+            pillars.raise(base, layer);
+            if (layer > 0) {
+                debris(base.getLocation().add(.5, layer + 1, .5), Material.MOSSY_STONE_BRICKS, 5);
+                continue;
+            }
             Location foot = base.getLocation().add(.5, .1, .5);
             player.spawnParticle(Particle.DUST_PLUME, foot, 6, .5, .08, .5, .04);
             player.spawnParticle(Particle.SMALL_GUST, foot, 3, .52, .05, .52, .04);
         }
-        sound("minecraft:block.stone.place", .6f);
+        player.playSound(templePlan.center(), "minecraft:block.stone.place", 1.6f, .6f + .16f * layer);
+        if (layer == 0) player.playSound(templePlan.center(), "minecraft:block.heavy_core.fall", 2f, .65f);
     }
 
     private void clearPillars() {
-        for (Block block : pillars) {
-            if (block.getType() == Material.MOSSY_STONE_BRICKS) block.setType(Material.AIR, false);
-        }
-        pillarBases.clear();
         pillars.clear();
+        pillarBases.clear();
+        templePlan = null;
         arena.invalidate();
     }
 
     private record Young(Body model, int born) {}
 
     private void layEggs(int t, int count) {
+        sound("minecraft:entity.slime.squish", .85f);
         Location start = body.bonePoint("silk", origin.clone().subtract(origin.getDirection().multiply(1.4)).add(0, 1, 0));
         for (int i = 0; i < count && brood.size() + eggs.size() < stats.broodSize(); i++) {
             double angle = 2 * Math.PI * (brood.size() + eggs.size()) / stats.broodSize();
@@ -1078,6 +1129,7 @@ final class WeaverSkills implements BossHandle, Listener {
         if (task != null) task.cancel();
         if (bar != null) bar.remove();
         try {
+            rain.clear();
             clearPillars();
             clearWarnings();
             shots.clear();
