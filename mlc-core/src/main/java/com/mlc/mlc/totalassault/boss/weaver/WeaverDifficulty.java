@@ -1,7 +1,8 @@
 package com.mlc.mlc.totalassault.boss.weaver;
 
+import com.mlc.mlc.combat.CombatAttributes;
 import com.mlc.mlc.combat.CombatTypes;
-import com.mlc.mlc.totalassault.boss.AssaultBoss.SkillInfo;
+import com.mlc.mlc.totalassault.boss.AssaultBoss.CameraPoint;
 
 import java.util.List;
 import java.util.Set;
@@ -11,6 +12,23 @@ import static com.mlc.mlc.totalassault.boss.weaver.WeaverDifficulty.Skill.*;
 /** 数值为属性克制结算前的伤害，时间以服务器刻计。 */
 record WeaverDifficulty(double health, double damage, int recovery, double resistance, int broodSize,
                         Set<Skill> skills) {
+    static final String INTRO_TITLE = RuinsWeaver.NAME;
+    static final String INTRO_SUBTITLE = "<#b7cf85>—— 石上花开，丝下长眠 ——";
+    static final String INTRO_DIALOGUE = "<#ebc35a>「轻些。你踩的每一根丝，都连着我的耳朵。」";
+    static final int INTRO_TITLE_CHARACTER_TICKS = 5;
+    static final List<CameraPoint> INTRO_POINTS = List.of(
+            new CameraPoint(27.5, 74.5, 82, 19.3f, 10.7f, 36),
+            new CameraPoint(25.5, 71.5, 85.5, 13f, -8.5f, 30),
+            new CameraPoint(21, 72.3, 86, -26.6f, -1.7f, 40),
+            new CameraPoint(23.5, 71.9, 87.5, -6.3f, -7.5f, 0));
+    static final int ACTIVATION_DELAY_TICKS = 60;
+    static final int STUN_PER_CRITICAL = 10;
+    static final int STUN_TICKS = 100;
+    static final double RAGE_THRESHOLD = .4;
+    static final int SILK_COUNT = 3, SILK_INTERVAL = 8, ROOT_TICKS = 40;
+    static final int RAIN_WAVES = 5, RAIN_COUNT = 8, RAIN_ROOT_TICKS = 200;
+    static final int YOUNG_LIFETIME = 300;
+
     WeaverDifficulty {
         skills = Set.copyOf(skills);
     }
@@ -38,6 +56,13 @@ record WeaverDifficulty(double health, double damage, int recovery, double resis
     CombatTypes.Attack attackType() {
         return resistance > 0 ? CombatTypes.Attack.PIERCING : CombatTypes.Attack.NONE;
     }
+
+    CombatAttributes.Defender combatAttributes() {
+        return new CombatAttributes.Defender(CombatTypes.Defense.HEAVY, resistance);
+    }
+
+    double youngHealth() { return Math.max(2, health * .025); }
+    double chargePerTick(boolean enraged) { return enraged ? .16 : .1; }
 
     static final int PILLAR_TICKS = 240;
 
@@ -75,21 +100,5 @@ record WeaverDifficulty(double health, double damage, int recovery, double resis
             this.radius = radius;
             this.multiplier = multiplier;
         }
-    }
-
-    List<SkillInfo> menu() {
-        return java.util.Arrays.stream(Skill.values()).filter(skills::contains)
-                // 保持其他技能的声明顺序，末页固定展示大招。
-                .sorted(java.util.Comparator.comparing(s -> s == Skill.ULTIMATE))
-                .map(s -> new SkillInfo(s.title, s.description, s == Skill.ULTIMATE
-                        ? List.of("落丝波次：" + SilkRain.WAVES, "每波蛛网：" + SilkRain.COUNT, "散布半径：" + s.radius + " 格")
-                        : s == Skill.AWAKEN ? List.of("石柱持续：" + PILLAR_TICKS / 20 + " 秒", "分布半径：" + s.radius + " 格")
-                        : s.multiplier == 0
-                        ? List.of("持续施法：" + s.duration + " 刻") : List.of(
-                        "单次伤害：" + Math.round(damage * s.multiplier * 100) / 100.0
-                                + (s == Skill.SUMMON ? "　数量：" + broodSize : s == BLOOM ? "　花朵生命：" + flowerHealth() : ""),
-                        (s == Skill.SILK || s == Skill.PULL || s == Skill.DASH ? "半宽：" : "半径：")
-                                + s.radius + " 格")))
-                .toList();
     }
 }

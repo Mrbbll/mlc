@@ -1,6 +1,7 @@
 package com.mlc.mlc.totalassault.boss.weaver;
 
 import com.mlc.mlc.totalassault.boss.BossVisual;
+
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -12,14 +13,15 @@ import org.bukkit.util.Vector;
 
 import java.util.List;
 
-final class WeaverEffects {
+/** 入场演出、对白和战斗特效。 */
+final class WeaverLightShow {
     private static final Color SILVER = Color.fromRGB(225, 248, 255);
     private static final Color CYAN = Color.fromRGB(116, 195, 213);
     private static final Color AMBER = Color.fromRGB(245, 158, 58);
     private static final Color MOSS = Color.fromRGB(138, 211, 86);
     private static final double TAU = 2 * Math.PI;
 
-    private WeaverEffects() {}
+    private WeaverLightShow() {}
 
     private static void trail(Player viewer, Location start, Location end, Color tint, int ticks) {
         viewer.spawnParticle(Particle.TRAIL, start, 1, 0, 0, 0, 0, new Particle.Trail(end, tint, ticks));
@@ -116,6 +118,29 @@ final class WeaverEffects {
                         (float) Math.sin(a) * .48f, .49f, .22f, .49f, 8);
             }
             BossVisual.shape(parts.getLast(), 0, 1.38f, 0, .48f, .4f, .48f, 8);
+        }
+    }
+
+    static void debris(Player player, Location at, Material material, int count) {
+        player.spawnParticle(Particle.BLOCK, at.clone().add(0, .22, 0), count, .55, .15, .55, .08,
+                material.createBlockData());
+    }
+
+    static void intro(Player viewer, Location center, RuinsWeaver.Model body, int t) {
+        if (t == 1) viewer.playSound(center, "minecraft:block.beacon.activate", 1.3f, .55f);
+        if (t <= 58 && t % 3 == 0) {
+            Location flower = body.bonePoint("bloom", center.clone().add(0, 2, 0));
+            for (int i = 0; i < 4; i++) {
+                double angle = t * .09 + i * Math.PI / 2;
+                Location edge = center.clone().add(3 * Math.cos(angle), .12, 3 * Math.sin(angle));
+                viewer.spawnParticle(Particle.TRAIL, edge, 1, 0, 0, 0, 0,
+                        new Particle.Trail(flower, Color.fromRGB(170, 225, 99), 9));
+            }
+        }
+        if (t == 73) {
+            viewer.playSound(center, "minecraft:entity.ravager.roar", 1.2f, .7f);
+            WeaverLightShow.impact(viewer, center);
+            viewer.spawnParticle(Particle.SPORE_BLOSSOM_AIR, center.add(0, 1.5, 0), 32, 1.6, .65, 1.6, .02);
         }
     }
 }

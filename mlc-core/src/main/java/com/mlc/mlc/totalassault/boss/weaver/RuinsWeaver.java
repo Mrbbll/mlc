@@ -6,22 +6,30 @@ import com.mlc.mlc.totalassault.TaText;
 import com.mlc.mlc.totalassault.boss.AssaultBoss;
 import com.mlc.mlc.totalassault.boss.BossAttributes;
 import com.mlc.mlc.totalassault.boss.BossHandle;
+import com.mlc.mlc.totalassault.boss.weaver.WeaverDifficulty.Skill;
+
 import kr.toxicity.model.api.BetterModel;
 import kr.toxicity.model.api.animation.AnimationIterator;
 import kr.toxicity.model.api.animation.AnimationModifier;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
 import kr.toxicity.model.api.tracker.EntityTracker;
 import kr.toxicity.model.api.tracker.ModelRotation;
+
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 public final class RuinsWeaver implements AssaultBoss {
@@ -29,15 +37,58 @@ public final class RuinsWeaver implements AssaultBoss {
     static final String YOUNG = "ruins_hatchling";
     static final String NAME = "远古遗迹蛛王";
 
+    /** 跨出战保留暴击眩晕、能量、轮换位置与狂怒状态。 */
+    public record Progress(double stun, double charge, int cursor, boolean enraged) {}
+
     @Override public String id() { return MOTHER; }
     @Override public String displayName() { return NAME; }
+    @Override
+    public Optional<IntroConfig> intro() {
+        return Optional.of(new IntroConfig(
+                WeaverDifficulty.INTRO_POINTS,
+                WeaverDifficulty.INTRO_TITLE,
+                WeaverDifficulty.INTRO_SUBTITLE,
+                WeaverDifficulty.INTRO_DIALOGUE,
+                WeaverDifficulty.INTRO_TITLE_CHARACTER_TICKS
+        ));
+    }
     @Override public Set<String> bannedModels() { return Set.of(); }
     @Override public Set<Material> bannedMaterials() { return Set.of(); }
-    @Override public List<SkillInfo> skillInfo(String difficulty) { return WeaverDifficulty.of(difficulty).menu(); }
+    @Override
+    public List<SkillInfo> skillInfo(String difficulty) {
+        WeaverDifficulty values = WeaverDifficulty.of(difficulty);
+        List<SkillInfo> result = new java.util.ArrayList<>();
+        for (Skill skill : Skill.values()) {
+            if (!values.skills().contains(skill) || skill == Skill.ULTIMATE) continue;
+            result.add(describe(skill, values));
+        }
+        if (values.skills().contains(Skill.ULTIMATE)) result.add(describe(Skill.ULTIMATE, values));
+        return List.copyOf(result);
+    }
+
+    private static SkillInfo describe(Skill skill, WeaverDifficulty values) {
+        List<String> details;
+        if (skill == Skill.ULTIMATE) {
+            details = List.of("落丝波次：" + WeaverDifficulty.RAIN_WAVES, "每波蛛网：" + WeaverDifficulty.RAIN_COUNT,
+                    "散布半径：" + skill.radius + " 格");
+        } else if (skill == Skill.AWAKEN) {
+            details = List.of("石柱持续：" + WeaverDifficulty.PILLAR_TICKS / 20 + " 秒", "分布半径：" + skill.radius + " 格");
+        } else if (skill.multiplier == 0) {
+            details = List.of("持续施法：" + skill.duration + " 刻");
+        } else {
+            String hit = "单次伤害：" + Math.round(values.damage() * skill.multiplier * 100) / 100.0;
+            if (skill == Skill.SUMMON) hit += "　数量：" + values.broodSize();
+            if (skill == Skill.BLOOM) hit += "　花朵生命：" + values.flowerHealth();
+            boolean lane = skill == Skill.SILK || skill == Skill.PULL || skill == Skill.DASH;
+            details = List.of(hit, (lane ? "半宽：" : "半径：") + skill.radius + " 格");
+        }
+        return new SkillInfo(skill.title, skill.description, details);
+    }
+
     @Override public CombatTypes.Attack attackType(String difficulty) { return WeaverDifficulty.of(difficulty).attackType(); }
 
     @Override public CombatAttributes.Defender combatAttributes(String difficulty) {
-        return new CombatAttributes.Defender(CombatTypes.Defense.HEAVY, WeaverDifficulty.of(difficulty).resistance());
+        return WeaverDifficulty.of(difficulty).combatAttributes();
     }
 
     @Override public BossAttributes attributes(String difficulty) {
@@ -71,11 +122,19 @@ public final class RuinsWeaver implements AssaultBoss {
             throw new IllegalArgumentException("蛛王血量无效");
         }
         validate();
-        return new WeaverSkills(new Body(location, stats.health(), health, false), stats);
+        Model body = new Model(location, stats.health(), health, false);
+        try {
+            WeaverSkills controller = new WeaverSkills(body, stats);
+            controller.beginIntro();
+            return controller;
+        } catch (RuntimeException | LinkageError failure) {
+            body.close();
+            throw failure;
+        }
     }
 
     /** BetterModel 只在实际生成时加载。母蛛和幼蛛各自拥有独立控制器。 */
-    static final class Body {
+    static final class Model {
         private static final AnimationModifier LOOP = AnimationModifier.builder().type(AnimationIterator.Type.LOOP).build();
         final Mannequin entity;
         private final EntityTracker tracker;
@@ -84,7 +143,7 @@ public final class RuinsWeaver implements AssaultBoss {
         // 渲染线程只读取主线程写入的角度，不查询 Bukkit 实体。
         private volatile ModelRotation facing;
 
-        Body(Location at, double max, double health, boolean young) {
+        Model(Location at, double max, double health, boolean young) {
             String model = young ? YOUNG : MOTHER;
             if (!young && !at.getChunk().load()) throw new IllegalStateException("Cannot load ruins_weaver chunk at " + at);
             entity = at.getWorld().spawn(at, Mannequin.class, mob -> {
@@ -171,6 +230,49 @@ public final class RuinsWeaver implements AssaultBoss {
                 Bukkit.getLogger().log(java.util.logging.Level.WARNING, "释放蛛王模型失败", failure);
             }
             finally { entity.remove(); }
+        }
+    }
+
+    /** 镜头由 BattleManager 管理。这里只编排模型与声画，不进入技能状态机。 */
+    static final class Intro extends BukkitRunnable {
+        private final Model body;
+        private int elapsed, waiting;
+        private Player viewer;
+
+        Intro(Model body) {
+            this.body = body;
+        }
+
+        void begin() {
+            body.turn(180f);
+            runTaskTimer(JavaPlugin.getProvidingPlugin(RuinsWeaver.class), 1, 1);
+        }
+
+        @Override public void run() {
+            if (!body.entity.isValid()) { cancel(); return; }
+            if (viewer == null) {
+                // 镜头可能延迟加载，按玩家实际绑定镜头的时刻起算。
+                for (Player p : body.entity.getWorld().getPlayers()) {
+                    if (p.getGameMode() == GameMode.SPECTATOR && p.getSpectatorTarget() instanceof ItemDisplay) {
+                        viewer = p;
+                        break;
+                    }
+                }
+                if (viewer == null) {
+                    if (++waiting > 105) cancel();
+                    return;
+                }
+                body.ensureVisible(viewer);
+                body.play("temple_awaken");
+            }
+            Location center = body.entity.getLocation();
+            int t = ++elapsed;
+            if (t == 60) body.play("rage");
+            WeaverLightShow.intro(viewer, center, body, t);
+            if (t >= 105) {
+                body.play("idle");
+                cancel();
+            }
         }
     }
 }
