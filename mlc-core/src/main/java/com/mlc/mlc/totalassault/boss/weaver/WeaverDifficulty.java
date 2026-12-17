@@ -13,8 +13,9 @@ import static com.mlc.mlc.totalassault.boss.weaver.WeaverDifficulty.Skill.*;
 record WeaverDifficulty(double health, double damage, int recovery, double resistance, int broodSize,
                         Set<Skill> skills) {
     static final String INTRO_TITLE = RuinsWeaver.NAME;
-    static final String INTRO_SUBTITLE = "<#b7cf85>—— 石上花开，丝下长眠 ——";
-    static final String INTRO_DIALOGUE = "<#ebc35a>「轻些。你踩的每一根丝，都连着我的耳朵。」";
+    public static final String INTRO_SUBTITLE = "<#8eb87a>—— 丛林遗迹的织网者 ——";
+    public static final String INTRO_DIALOGUE = "<#d9e8d0>「……踏入……禁地者……」";
+
     static final int INTRO_TITLE_CHARACTER_TICKS = 5;
     static final List<CameraPoint> INTRO_POINTS = List.of(
             new CameraPoint(27.5, 74.5, 82, 19.3f, 10.7f, 36),

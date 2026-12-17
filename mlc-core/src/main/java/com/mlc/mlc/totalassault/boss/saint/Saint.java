@@ -32,7 +32,7 @@ public final class Saint implements AssaultBoss {
         public Progress(double ultimate, double stun) { this(ultimate, stun, 0, 0); }
     }
     @Override public String id() { return MODEL_ID; }
-    @Override public String displayName() { return "圣徒"; }
+    @Override public String displayName() { return "第七圣徒"; }
     @Override
     public Optional<IntroConfig> intro() {
         return Optional.of(new IntroConfig(
@@ -132,7 +132,7 @@ public final class Saint implements AssaultBoss {
             mannequin.setImmovable(true);
             mannequin.setPersistent(true);
             // 使用总力战 Boss 名称，避免死亡消息显示原版假人名称。
-            mannequin.customName(TaText.line("<#ffd166><b>圣徒"));
+            mannequin.customName(TaText.line("<#ffd166><b>第七圣徒"));
             mannequin.setCustomNameVisible(true);
         });
         try {

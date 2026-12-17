@@ -46,11 +46,7 @@ import static com.mlc.mlc.totalassault.boss.weaver.WeaverDifficulty.Skill.*;
 /** 每场战斗只有一个主线程任务。锁定点和所有幼蛛均归本次出战所有。 */
 final class WeaverSkills implements BossHandle, Listener {
     private static final Gson GSON = new Gson();
-    private static final List<String> DIALOGUES = List.of(
-            "你听见雨声了吗？那是孩子们在石顶上爬。",
-            "这座神殿最后一声钟响，至今还在我的网上颤。",
-            "上一个闯进来的人，已经开花了。",
-            "别惊醒沉睡的神殿。它做的梦，比我饿得多。");
+    private static final List<String> DIALOGUES = List.of();
 
     private static final Particle.DustOptions WARNING = new Particle.DustOptions(Color.fromRGB(255, 145, 56), 1.25f);
     private static final List<Skill> ROTATION = List.of(SILK, DASH, BITE, SLAM, SUMMON, PULL, STAB, WALL, BURROW, BLOOM, AWAKEN);
