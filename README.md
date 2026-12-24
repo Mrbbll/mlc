@@ -15,6 +15,12 @@ MLC 是面向 Paper **26.3** 的 Minecraft 综合插件，使用 **Java 25** 构
 - **内置 HTTP 排行榜 API**：提供在线时长榜、经济榜以及总力战历史成绩与排行榜 JSON 接口。
 - **PvP 机器人（`mlc-bot`，当前未启用）**：内置无需 Citizens/PracticeBot 的练习机器人模块（近战、CPVP、锚、重锤、高级模式、练习靶与野外废弃营地生成），当前随 JAR 打包但未在主类 `Mlc.onEnable()` 中启用。模块详情见 [mlc-bot README](mlc-bot/README.md)。
 
+## 可选的 Java 版客户端
+
+在 Minecraft 26.3 客户端安装 Fabric Loader 0.20.1，将 Fabric API 0.170.0+26.3 和 `target/mlc-client-版本号.jar` 一起放入客户端的 `mods/`。服务端只安装 `mlc-版本号.jar`，请勿将整个 target 目录复制到 plugins。
+
+客户端注册 `mlc:hello` 后，服务端发送一个字节的协议版本。版本一致时客户端回复相同的字节并显示连接提示，服务端收到回复后记录日志。未安装 Mod 或协议不匹配时保留原有玩法。服务端可通过 `Mlc.clientHandshake()` 实例方法取得握手服务，调用 `isConnected(player)` 查询当前连接状态。
+
 ## 运行依赖
 
 | 依赖 | 是否必需 | 用途 |
@@ -42,7 +48,10 @@ mlc/
 ├── mlc-waystone/              # 传送石碑功能库
 ├── mlc-styte/                 # 聊天格式功能库
 ├── mlc-bot/                   # 内置 PvP 机器人功能库（当前未在主类启用）
-└── target/                    # 最终插件 JAR
+├── mlc-network/               # 服务端网络模块
+├── mlc-common/                # 双端共享协议，纯 Java
+├── mlc-client/                # 可选 Fabric 客户端
+└── target/                    # 服务端插件和客户端 Mod
 ```
 
 `mlc-domain`、`mlc-waystone`、`mlc-styte` 和 `mlc-bot` 都作为功能库打包进 `mlc-core` 的 Shadow JAR，由主插件按需在启动时初始化，不是需要分别安装的独立 Paper 插件。详细模块开发说明见 [AGENTS.md](AGENTS.md)。
@@ -55,14 +64,15 @@ mlc/
 .\gradlew.bat projects
 .\gradlew.bat test
 .\gradlew.bat :mlc-core:build
+.\gradlew.bat :mlc-client:build
 .\gradlew.bat build
 ```
 
-完整构建会把 Shadow JAR 复制到 `target/`，文件名为 `mlc-版本号.jar`。根构建脚本会在 Gradle 配置时递增 `version.properties` 中的补丁版本，因此运行 Gradle 命令后该文件会发生变化。
+在根目录执行 `.\gradlew.bat build` 会同时生成同版本的服务端和客户端 JAR。根构建脚本会在 Gradle 配置时递增 `version.properties` 中的补丁版本，因此运行 Gradle 命令后该文件会发生变化。
 
 ## 安装
 
-将 `target/mlc-*.jar` 放入 Paper 26.3 服务端的 `plugins/` 目录，并确保已安装 **Vault**、**PlaceholderAPI** 和 **FastAsyncWorldEdit**。**BlueMap** 与 **BetterModel** 为可选依赖，未安装时对应的可选集成不会启用。
+将 `target/mlc-版本号.jar` 放入 Paper 26.3 服务端的 `plugins/` 目录，并确保已安装 **Vault**、**PlaceholderAPI** 和 **FastAsyncWorldEdit**。**BlueMap** 与 **BetterModel** 为可选依赖，未安装时对应的可选集成不会启用。
 
 ## HTTP API
 

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "mlc_client",
+  "version": "${version}",
+  "name": "MLC Client",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.mlc.client.MlcClient"]
+  },
+  "depends": {
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": ">=0.170.0"
+  }
+}

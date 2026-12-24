@@ -15,7 +15,10 @@ mlc/
 ├── mlc-waystone/                 # 传送石碑功能库（含发包光柱）
 ├── mlc-styte/                    # 聊天格式与聊天特效功能库
 ├── mlc-bot/                      # 内置 PvP 机器人功能库（当前未在主类启用）
-└── target/                       # 最终插件 JAR
+├── mlc-network/                  # 服务端网络模块
+├── mlc-common/                   # 双端共享协议
+├── mlc-client/                   # 可选 Fabric 客户端
+└── target/                       # 服务端和客户端 JAR
 ```
 
 `settings.gradle.kts` 当前声明了以下模块：
@@ -26,6 +29,8 @@ include(":mlc-domain")
 include(":mlc-waystone")
 include(":mlc-styte")
 include(":mlc-bot")
+include(":mlc-network")
+include(":mlc-common", ":mlc-client")
 ```
 
 其中 IntelliJ 显示的 `*.main` 和 `*.test` 是 Gradle 的 source set 对应的 IDE 模块，不是额外的 Gradle 项目。例如：
@@ -51,7 +56,7 @@ mlc.mlc-core.test  -> mlc-core/src/test
 - Java 和 `java-library` 插件
 - Java **25** toolchain（`JavaLanguageVersion.of(25)`）
 - UTF-8 编码、`-Xlint:deprecation` 与 Java **25** 编译目标（`options.release.set(25)`）
-- Paper API 依赖（`compileOnly("io.papermc.paper:paper-api:26.3.build.+")`）
+- 仅服务端模块使用 Paper API 依赖（`compileOnly("io.papermc.paper:paper-api:26.3.build.+")`）
 - Maven 仓库（Maven Central、PaperMC、PlaceholderAPI、JitPack、BlueMap、CodeMC）
 - 项目 group（`com.mlc`）与统一版本号
 
@@ -131,7 +136,7 @@ api-version: '26.3'
 bootstrapper: com.mlc.mlc.MlcBootstrap
 ```
 
-- **依赖声明**：`PlaceholderAPI`、`Vault`、`FastAsyncWorldEdit` 为 `required: true`；`BlueMap`、`BetterModel`、`CraftEngine`、`ProtocolLib`、`Via*`、`Geyser-Spigot` 等为可选依赖。
+- **依赖声明**：`PlaceholderAPI`、`Vault`、`FastAsyncWorldEdit` 为 `required: true`；`BlueMap`、`BetterModel`、`CraftEngine`、`ProtocolLib`、`Via*` 等为可选依赖。
 - **权限声明**：`mlc.op`、`mlc.bot`（均默认 `op`）。
 - **命令注册**：Paper 插件不会自动加载 YAML 中声明的 `commands`。新增命令必须在代码中通过 `LifecycleEvents.COMMANDS`（配合 `ExecutorCommand` 或 Brigadier/BasicCommand）或 `plugin.registerCommand(...)` 注册（可参考 `Task.java`、`Mlcwaystone.java`、`Totalassault.java`、`MlcBot.java`）。
 
@@ -307,8 +312,9 @@ Windows PowerShell：
 ```
 
 - 单元测试使用 **JUnit 5 + Mockito**（`mlc-core` 和 `mlc-bot` 均通过 `-javaagent` 加载 Mockito，`mlc-core` 额外配置了 `--enable-native-access=ALL-UNNAMED` 供 SQLite 加载本地库）。
-- 完整构建会将 Shadow JAR 复制到：
+- 完整构建会输出两个独立 JAR。服务端只安装第一个，第二个放入 Fabric 客户端的 mods 目录。共享协议由两端各自打包，保持纯 Java，不依赖 Paper 或 Fabric。
 
 ```text
 target/mlc-版本.jar
+target/mlc-client-版本.jar
 ```

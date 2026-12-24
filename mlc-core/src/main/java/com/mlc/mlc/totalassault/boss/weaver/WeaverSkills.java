@@ -1,7 +1,6 @@
 package com.mlc.mlc.totalassault.boss.weaver;
 
 import com.google.gson.Gson;
-import com.mlc.mlc.totalassault.TaText;
 import com.mlc.mlc.totalassault.boss.AssaultBossBar;
 import com.mlc.mlc.totalassault.boss.BossArea;
 import com.mlc.mlc.totalassault.boss.BossHandle;
@@ -35,7 +34,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 import java.util.random.RandomGenerator;
 
@@ -46,7 +44,6 @@ import static com.mlc.mlc.totalassault.boss.weaver.WeaverDifficulty.Skill.*;
 /** 每场战斗只有一个主线程任务。锁定点和所有幼蛛均归本次出战所有。 */
 final class WeaverSkills implements BossHandle, Listener {
     private static final Gson GSON = new Gson();
-    private static final List<String> DIALOGUES = List.of();
 
     private static final Particle.DustOptions WARNING = new Particle.DustOptions(Color.fromRGB(255, 145, 56), 1.25f);
     private static final List<Skill> ROTATION = List.of(SILK, DASH, BITE, SLAM, SUMMON, PULL, STAB, WALL, BURROW, BLOOM, AWAKEN);
@@ -75,7 +72,6 @@ final class WeaverSkills implements BossHandle, Listener {
     private boolean ownsTicket, visibilityWarning, invalidReported;
     private BukkitTask task;
     private RuinsWeaver.Intro intro;
-    private final Dialogue dialogue = new Dialogue();
     private AssaultBossBar bar;
     private Skill skill;
     private Location origin, target, wall;
@@ -272,7 +268,6 @@ final class WeaverSkills implements BossHandle, Listener {
             return;
         }
         Location from = boss.getLocation(), here = player.getLocation();
-        dialogue.idle(player, age);
         double distance = from.distance(here);
         boolean sight = boss.hasLineOfSight(player);
         boolean climb = stats.skills().contains(WALL) && age >= nextWallScan;
@@ -346,7 +341,6 @@ final class WeaverSkills implements BossHandle, Listener {
     private void begin(Skill next) {
         skill = next;
         BossTelegraph.cast(player, RuinsWeaver.NAME, next.title);
-        dialogue.cast(player, age, next);
         movement.reset();
         tether = volleyHit = waveHit = false;
         clearWarnings();
@@ -695,37 +689,6 @@ final class WeaverSkills implements BossHandle, Listener {
             }
         } else if (!warning.circle(at, radius, BossArea.Circle.DANGER)) {
             BossTelegraph.ring(player, at, radius, BossTelegraph.DANGER);
-        }
-    }
-
-    static final class Dialogue {
-        private int index = ThreadLocalRandom.current().nextInt(DIALOGUES.size());
-        private int nextWhisper = 400, nextLine = 100;
-
-        void idle(Player player, int age) {
-            if (age < nextWhisper) return;
-            say(player, age, DIALOGUES.get(index));
-            index = (index + 1) % DIALOGUES.size();
-        }
-
-        void cast(Player player, int age, WeaverDifficulty.Skill skill) {
-            if (age < nextLine && skill != WeaverDifficulty.Skill.ULTIMATE && skill != WeaverDifficulty.Skill.RAGE) return;
-            String line = switch (skill) {
-                case AWAKEN -> "八根石柱，八枚织梭。起。";
-                case SUMMON -> "孩子们，沿着那阵心跳去找。";
-                case BLOOM -> "把你的血借给这朵花吧。";
-                case WALL -> "抬头。";
-                case RAGE -> "够了！这座神殿，连同你，一起埋了！";
-                case ULTIMATE -> "别挣扎。裹紧了，落地才不会疼。";
-                default -> null;
-            };
-            if (line != null) say(player, age, line);
-        }
-
-        private void say(Player player, int age, String line) {
-            player.sendMessage(TaText.line("<#ebc35a>" + RuinsWeaver.NAME + " <#aab8b0>» <#d5dfac>「" + line + "」"));
-            nextLine = age + 200;
-            nextWhisper = age + 400;
         }
     }
 

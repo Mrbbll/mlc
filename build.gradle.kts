@@ -54,8 +54,8 @@ subprojects {
         options.release.set(25)
     }
 
-    // All subprojects need Paper API
-    dependencies {
+    // Keep client and shared protocol independent of Paper.
+    if (name !in setOf("mlc-client", "mlc-common")) dependencies {
         "compileOnly"("io.papermc.paper:paper-api:26.3.build.+")
     }
 }

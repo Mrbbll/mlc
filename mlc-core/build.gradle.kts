@@ -23,6 +23,7 @@ dependencies {
     implementation(libs.hikari)
     implementation(libs.sqlite)
 
+    implementation(project(":mlc-common"))
     // Bundle subproject code into this plugin
     implementation(project(":mlc-domain"))
     implementation(project(":mlc-waystone"))

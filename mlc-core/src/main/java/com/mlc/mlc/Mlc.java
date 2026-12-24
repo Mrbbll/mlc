@@ -36,6 +36,12 @@ import java.util.*;
 
 public final class Mlc extends JavaPlugin {
 
+    private ClientHandshake clientHandshake;
+
+    public ClientHandshake clientHandshake() {
+        return clientHandshake;
+    }
+
     public static JavaPlugin instance;
     public static FileConfiguration fileConfiguration;
     public static int wordsnum;
@@ -66,6 +72,7 @@ public final class Mlc extends JavaPlugin {
     @Override
     public void onEnable() {
         PacketEvents.getAPI().init();
+        clientHandshake = new ClientHandshake(this);
 
 
         //注册经济系统
@@ -179,6 +186,7 @@ public final class Mlc extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (clientHandshake != null) clientHandshake.shutdown();
         try {
             Totalassault.shutdown();
         } catch (SQLException e) {
@@ -231,4 +239,3 @@ public final class Mlc extends JavaPlugin {
     }
 
 }
-

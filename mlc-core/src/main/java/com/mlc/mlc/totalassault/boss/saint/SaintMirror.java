@@ -64,7 +64,7 @@ final class SaintMirror {
         int health = (int) Math.ceil(entity.getHealth());
         if (health == shownHealth) return;
         shownHealth = health;
-        entity.customName(TaText.line("<#74e3ff>圣徒镜像 " + (side < 0 ? "Ⅰ" : "Ⅱ") + " <white>" + health + " ♥"));
+        entity.customName(TaText.line("<#74e3ff>" + Saint.DISPLAY_NAME + "镜像 " + (side < 0 ? "Ⅰ" : "Ⅱ") + " <white>" + health + " ♥"));
     }
 
     static Location spawnPoint(Location origin, Player player, Location arena, int side) {

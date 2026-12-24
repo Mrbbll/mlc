@@ -48,7 +48,7 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
     }
 
     /** 入场文字：主标题按字符显示，副标题在主标题完成后出现。 */
-    public static final String INTRO_TITLE = "第七圣徒";
+    public static final String INTRO_TITLE = Saint.DISPLAY_NAME;
     public static final String INTRO_SUBTITLE = "<#c4abd9>—— 无垢的审判者 ——";
     public static final String INTRO_DIALOGUE = "<#e2d2f0>「愿群星见证，愿神明垂怜。」";
     public static final int INTRO_TITLE_CHARACTER_TICKS = 4;

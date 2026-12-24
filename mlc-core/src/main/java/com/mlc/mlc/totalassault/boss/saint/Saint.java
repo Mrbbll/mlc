@@ -26,13 +26,14 @@ import java.util.List;
 
 /** 圣徒定义；使用假人承载 BetterModel 模型。 */
 public final class Saint implements AssaultBoss {
+    static final String DISPLAY_NAME = "第七圣徒";
     static final String MODEL_ID = "saint";
     /** 保留旧存档的两条进度，V2 另存阶段和轮换位置。 */
     public record Progress(double ultimate, double stun, int phase, int rotation) {
         public Progress(double ultimate, double stun) { this(ultimate, stun, 0, 0); }
     }
     @Override public String id() { return MODEL_ID; }
-    @Override public String displayName() { return "第七圣徒"; }
+    @Override public String displayName() { return DISPLAY_NAME; }
     @Override
     public Optional<IntroConfig> intro() {
         return Optional.of(new IntroConfig(
@@ -132,7 +133,7 @@ public final class Saint implements AssaultBoss {
             mannequin.setImmovable(true);
             mannequin.setPersistent(true);
             // 使用总力战 Boss 名称，避免死亡消息显示原版假人名称。
-            mannequin.customName(TaText.line("<#ffd166><b>第七圣徒"));
+            mannequin.customName(TaText.line("<#ffd166><b>" + DISPLAY_NAME));
             mannequin.setCustomNameVisible(true);
         });
         try {

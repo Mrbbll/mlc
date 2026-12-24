@@ -120,7 +120,7 @@ final class SaintRites implements Listener {
         last = -1;
         center = boss.getLocation();
         target = player.getLocation();
-        BossTelegraph.cast(player, "圣徒", casting.displayName());
+        BossTelegraph.cast(player, Saint.DISPLAY_NAME, casting.displayName());
         model.play(casting.animation());
         player.playSound(center, "minecraft:block.amethyst_block.chime", 1, .7f);
         if (casting == Skill.LAST_PRAYER) {

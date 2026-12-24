@@ -33,7 +33,7 @@ public final class ServerJoinListener implements Listener {
 
     private static final class Selection {
         private final CompletableFuture<ExperienceMode> result = new CompletableFuture<>();
-        private volatile ExperienceMode mode;
+        private final ExperienceMode mode;
 
         Selection(ExperienceMode initial) {
             mode = initial;
@@ -85,11 +85,14 @@ public final class ServerJoinListener implements Listener {
         Selection selection = pending.get(connection);
         if (selection == null || selection.result.isDone()) return;
         var key = event.getIdentifier();
-        if (key.equals(Serverjoindialog.AGREE)) selection.result.complete(selection.mode);
-        else if (key.equals(Serverjoindialog.EXIT)) selection.result.complete(null);
-        else if (key.equals(Serverjoindialog.TECH) || key.equals(Serverjoindialog.PLUGIN)) {
-            selection.mode = key.equals(Serverjoindialog.TECH) ? ExperienceMode.TECHNICAL : ExperienceMode.PLUGIN;
-            connection.getAudience().showDialog(Serverjoindialog.forMode(selection.mode));
+        if (key.equals(Serverjoindialog.EXIT)) {
+            selection.result.complete(null);
+        } else if (key.equals(Serverjoindialog.AGREE)) {
+            var response = event.getDialogResponseView();
+            String value = response == null ? null : response.getText(Serverjoindialog.TESTING);
+            if (Serverjoindialog.OPT_IN.equals(value)) selection.result.complete(ExperienceMode.PLUGIN);
+            else if (Serverjoindialog.OPT_OUT.equals(value)) selection.result.complete(ExperienceMode.TECHNICAL);
+            else connection.getAudience().showDialog(Serverjoindialog.forMode(selection.mode));
         }
     }
 }

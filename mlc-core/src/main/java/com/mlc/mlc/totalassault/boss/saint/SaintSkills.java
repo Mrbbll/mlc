@@ -217,7 +217,7 @@ final class SaintSkills implements BossHandle {
         }
         this.nextDialogue = this.activeAt + 20_000_000_000L;
         // 控制器只在镜头结束或跳过后启动，因此入场镜头期间不会显示进度条。
-        bossBar = new AssaultBossBar(player, "圣徒", entity.getHealth(), maximumHealth, this.stun, this.ultimate);
+        bossBar = new AssaultBossBar(player, Saint.DISPLAY_NAME, entity.getHealth(), maximumHealth, this.stun, this.ultimate);
         task = plugin.getServer().getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
@@ -269,7 +269,7 @@ final class SaintSkills implements BossHandle {
         }
         if (now >= nextDialogue) {
             String dialogue = DIALOGUES.get(ThreadLocalRandom.current().nextInt(DIALOGUES.size()));
-            player.sendMessage(TaText.line("<#ffd166>圣徒 <#aab8b0>» " + dialogue));
+            player.sendMessage(TaText.line("<#ffd166>" + Saint.DISPLAY_NAME + " <#aab8b0>» " + dialogue));
             nextDialogue = now + 20_000_000_000L;
         }
         ultimate = Math.min(FULL, ultimate + Math.max(0, now - lastTime) / 1_000_000_000.0 * 2);
@@ -427,7 +427,7 @@ final class SaintSkills implements BossHandle {
             case 5 -> SaintDifficulty.Skill.BARRAGE;
             default -> throw new IllegalArgumentException("未知技能：" + skill);
         };
-        BossTelegraph.cast(player, "圣徒", casting.displayName());
+        BossTelegraph.cast(player, Saint.DISPLAY_NAME, casting.displayName());
         model.play(casting.animation());
         playSound(entity.getLocation(), sounds(skill).start());
     }

@@ -2,7 +2,7 @@
 # 活动从北京时间 start 时刻起持续七天。
 activity:
   id: "c6f177a1-3ecb-4458-9e7d-73d4f11dfc22"
-  name: "总力战 · 圣徒"
+  name: "总力战 · 第七圣徒"
   start: "2026-11-25 00:00:00"
   boss-id: "saint"
 
