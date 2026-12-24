@@ -1,0 +1,7 @@
+{
+  "key.category.mlc.camera": "MLC Arena Camera",
+  "key.mlc.camera.adjust": "Hold to adjust camera",
+  "key.mlc.camera.reset": "Reset camera",
+  "key.mlc.camera.save": "Save camera offsets",
+  "key.mlc.camera.toggle": "Toggle top-down follow camera"
+}

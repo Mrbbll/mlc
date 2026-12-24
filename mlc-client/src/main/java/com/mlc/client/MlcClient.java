@@ -46,19 +46,20 @@ public final class MlcClient implements ClientModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(Bridge.TYPE, Bridge.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Bridge.TYPE, Bridge.CODEC);
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            camera.reset();
+            CameraControls.reset(true);
             status = Status.WAITING;
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             status = Status.OFFLINE;
-            camera.reset();
+            CameraControls.reset(true);
         });
-        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> camera.reset());
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> CameraControls.reset(false));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null || client.player.isDeadOrDying()) {
-                if (camera.isCustomActive()) camera.reset();
+                if (camera.isCustomActive()) CameraControls.reset(false);
                 return;
             }
+            CameraControls.tick(client);
             // Paper may advertise its incoming plugin channels after JOIN.
             if (status == Status.WAITING && client.getConnection() != null && ClientPlayNetworking.canSend(Bridge.TYPE)) {
                 status = Status.SENT;

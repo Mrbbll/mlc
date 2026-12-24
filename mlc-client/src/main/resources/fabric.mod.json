@@ -12,6 +12,6 @@
     "minecraft": "26.3",
     "java": ">=25",
     "fabricloader": ">=0.20.1",
-    "fabric-api": ">=0.170.0"
+    "fabric-api": ">=0.168.0"
   }
 }

@@ -1,0 +1,7 @@
+{
+  "key.category.mlc.camera": "MLC 俯视镜头",
+  "key.mlc.camera.adjust": "按住调整镜头",
+  "key.mlc.camera.reset": "恢复初始镜头",
+  "key.mlc.camera.save": "保存镜头偏移",
+  "key.mlc.camera.toggle": "切换俯视跟随模式"
+}
