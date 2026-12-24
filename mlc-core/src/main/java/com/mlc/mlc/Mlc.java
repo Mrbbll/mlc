@@ -73,6 +73,7 @@ public final class Mlc extends JavaPlugin {
     public void onEnable() {
         PacketEvents.getAPI().init();
         clientHandshake = new ClientHandshake(this);
+        clientHandshake.registerCommands();
 
 
         //注册经济系统

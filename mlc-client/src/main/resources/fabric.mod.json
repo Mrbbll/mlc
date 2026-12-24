@@ -4,6 +4,7 @@
   "version": "${version}",
   "name": "MLC Client",
   "environment": "client",
+  "mixins": ["mlc-client.mixins.json"],
   "entrypoints": {
     "client": ["com.mlc.client.MlcClient"]
   },
