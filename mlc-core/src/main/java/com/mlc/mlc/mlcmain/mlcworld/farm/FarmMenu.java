@@ -35,9 +35,10 @@ import static com.mlc.mlc.Mlc.miniMessage;
  */
 public final class FarmMenu implements Listener {
     private static final int MAIN_SIZE = 27;
-    private static final int SLOT_HOME = 11;
-    private static final int SLOT_INFO = 13;
-    private static final int SLOT_VISIT = 15;
+    private static final int SLOT_HOME = 10;
+    private static final int SLOT_INFO = 12;
+    private static final int SLOT_SHOP = 14;
+    private static final int SLOT_VISIT = 16;
     private static final int SLOT_PRIVACY = 21;
     private static final int SLOT_MEMBERS = 23;
     private static final int SLOT_CLOSE = 22;
@@ -113,6 +114,13 @@ public final class FarmMenu implements Listener {
         }
 
         inv.setItem(SLOT_INFO, buildInfoIcon(service, ownPlot));
+
+        inv.setItem(SLOT_SHOP, icon(Material.EMERALD,
+                "<#ffd166>时令种子商店",
+                "<#aab8b0>购买当前季节适宜种植的作物种子",
+                "<#aab8b0>也可购买农场铁锄与铁制水壶",
+                "",
+                "<#ffd166>点击打开商店"));
 
         inv.setItem(SLOT_VISIT, icon(Material.COMPASS,
                 "<#b8ffde>参观其他农场",
@@ -291,6 +299,7 @@ public final class FarmMenu implements Listener {
                 player.closeInventory();
                 service.teleportHome(player);
             }
+            case SLOT_SHOP -> FarmShopMenu.open(player);
             case SLOT_VISIT -> openVisitList(player, 0);
             case SLOT_PRIVACY -> {
                 FarmPlot ownPlot = service.plotByOwner(player.getUniqueId());

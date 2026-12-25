@@ -2,6 +2,7 @@ package com.mlc.client;
 
 import com.mlc.common.CameraState;
 import com.mlc.common.ClientProtocol;
+import com.mlc.common.CropSyncState;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -48,19 +49,25 @@ public final class MlcClient implements ClientModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(Bridge.TYPE, Bridge.CODEC);
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             CameraControls.reset(true);
+            ClientCropRenderer.clear(client.level);
             status = Status.WAITING;
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             status = Status.OFFLINE;
             CameraControls.reset(true);
+            ClientCropRenderer.clear(client.level);
         });
-        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> CameraControls.reset(false));
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> {
+            CameraControls.reset(false);
+            ClientCropRenderer.clear(level);
+        });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null || client.player.isDeadOrDying()) {
                 if (camera.isCustomActive()) CameraControls.reset(false);
                 return;
             }
             CameraControls.tick(client);
+            ClientCropRenderer.tick(client.level);
             // Paper may advertise its incoming plugin channels after JOIN.
             if (status == Status.WAITING && client.getConnection() != null && ClientPlayNetworking.canSend(Bridge.TYPE)) {
                 status = Status.SENT;
@@ -77,6 +84,8 @@ public final class MlcClient implements ClientModInitializer {
                     } else if (packet instanceof CameraState state && status == Status.ACCEPTED
                             && !context.player().isDeadOrDying()) {
                         CameraControls.apply(state);
+                    } else if (packet instanceof CropSyncState crops && status == Status.ACCEPTED) {
+                        ClientCropRenderer.apply(context.client().level, crops);
                     }
                 }));
     }

@@ -120,15 +120,18 @@ public final class MlcWorldCommand implements CommandExecutor, TabCompleter {
     }
 
     @Override
-    public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
-                                                @NotNull String alias, @NotNull String[] args) {
+    public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                               @NotNull String alias, @NotNull String[] args) {
+        List<String> options = sender.hasPermission("mlc.op")
+                ? List.of("info", "tp", "refresh", "reload")
+                : List.of("info");
+        if (args.length == 0) {
+            return options;
+        }
         if (args.length != 1) {
             return List.of();
         }
         String prefix = args[0].toLowerCase(Locale.ROOT);
-        List<String> options = sender.hasPermission("mlc.op")
-                ? List.of("info", "tp", "refresh", "reload")
-                : List.of("info");
         return options.stream().filter(s -> s.startsWith(prefix)).toList();
     }
 }

@@ -15,14 +15,18 @@ import org.bukkit.plugin.messaging.PluginMessageListener;
 
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 import static com.mlc.common.ClientProtocol.CHANNEL;
 
 public final class ClientHandshake implements Listener, PluginMessageListener {
     private final JavaPlugin plugin;
     private final Set<UUID> connected = new HashSet<>();
+    private final List<Consumer<Player>> connectListeners = new CopyOnWriteArrayList<>();
 
     ClientHandshake(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -40,7 +44,25 @@ public final class ClientHandshake implements Listener, PluginMessageListener {
     }
 
     public boolean isConnected(Player player) {
-        return connected.contains(player.getUniqueId());
+        return player != null && connected.contains(player.getUniqueId());
+    }
+
+    public void addConnectListener(Consumer<Player> listener) {
+        if (listener != null) {
+            connectListeners.add(listener);
+        }
+    }
+
+    public void removeConnectListener(Consumer<Player> listener) {
+        connectListeners.remove(listener);
+    }
+
+    public boolean send(Player player, ClientProtocol.Packet packet) {
+        if (!isConnected(player) || packet == null) {
+            return false;
+        }
+        player.sendPluginMessage(plugin, CHANNEL, ClientProtocol.encode(packet));
+        return true;
     }
 
     @Override
@@ -50,7 +72,12 @@ public final class ClientHandshake implements Listener, PluginMessageListener {
         boolean ok = hello.clientProtoVer() == ClientProtocol.VERSION && !hello.modVersion().isBlank();
         var ack = new ClientProtocol.Ack(ClientProtocol.VERSION, ok, ok ? "" : "Unsupported client version");
         player.sendPluginMessage(plugin, CHANNEL, ClientProtocol.encode(ack));
-        if (ok) connected.add(player.getUniqueId());
+        if (ok) {
+            connected.add(player.getUniqueId());
+            for (Consumer<Player> listener : connectListeners) {
+                listener.accept(player);
+            }
+        }
     }
 
     private boolean command(CommandSender sender, Command command, String label, String[] args) {
@@ -87,5 +114,6 @@ public final class ClientHandshake implements Listener, PluginMessageListener {
         messenger.unregisterIncomingPluginChannel(plugin, CHANNEL, this);
         messenger.unregisterOutgoingPluginChannel(plugin, CHANNEL);
         connected.clear();
+        connectListeners.clear();
     }
 }

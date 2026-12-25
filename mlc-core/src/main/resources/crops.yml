@@ -1,0 +1,488 @@
+# mlcworld 农场自定义作物配置（共 40 种，每季 10 种）
+# 材质模型对应 mlc-resource-pack/assets/mlc/items/crops/*.json
+# 生长阶段共 3 阶段（stage 0=萌芽, 1=成长/开花, 2=成熟可收获）
+
+crops:
+  # ==================== 春（SPRING）10 种 ====================
+  starlight_strawberry:
+    display-name: "星光草莓"
+    description: "春日夜露凝聚而成的星光浆果，可重复采收。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 4
+    seed-price: 25.0
+    base-price: 28.0
+    color: "#ff638a"
+
+  spring_turnip:
+    display-name: "春露芜菁"
+    description: "初春清甜脆嫩的小芜菁，新手最爱。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 10.0
+    base-price: 24.0
+    color: "#e8dff0"
+
+  emerald_pea:
+    display-name: "翡翠甜豆"
+    description: "翠绿饱满的春日豆荚，挂果期长可反复摘取。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 18.0
+    base-price: 20.0
+    color: "#55c261"
+
+  sakura_radish:
+    display-name: "樱粉萝卜"
+    description: "染上淡淡樱花色的脆皮萝卜。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 14.0
+    base-price: 32.0
+    color: "#f07ca8"
+
+  dewdrop_cabbage:
+    display-name: "晨露卷心菜"
+    description: "叶片紧实多汁的春露卷心菜。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 20.0
+    base-price: 46.0
+    color: "#5cc29b"
+
+  honey_tulip:
+    display-name: "蜜语郁金香"
+    description: "带着蜂蜜甜香的春日名花。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 16.0
+    base-price: 38.0
+    color: "#f79c3e"
+
+  jade_leek:
+    display-name: "青玉嫩葱"
+    description: "茎干碧绿如玉的鲜嫩春葱。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 2
+    seed-price: 12.0
+    base-price: 22.0
+    color: "#58bd92"
+
+  mint_clover:
+    display-name: "薄荷三叶草"
+    description: "清凉提神的香草，剪叶后能迅速再长。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 22.0
+    base-price: 22.0
+    color: "#50d9ad"
+
+  dawn_potato:
+    display-name: "晨曦小薯"
+    description: "松软绵密的金皮春薯，耐放又管饱。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 2
+    seed-price: 15.0
+    base-price: 26.0
+    color: "#cfa063"
+
+  peach_blossom_tea:
+    display-name: "桃花春茶"
+    description: "花瓣与嫩芽共采的珍稀春茶，可反复采摘。"
+    seasons: [SPRING]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 30.0
+    base-price: 32.0
+    color: "#f59bb0"
+
+  # ==================== 夏（SUMMER）10 种 ====================
+  sunfire_melon:
+    display-name: "日炎甜瓜"
+    description: "盛夏烈阳孕育的翠纹金瓜，果肉清甜多汁。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 2
+    seed-price: 30.0
+    base-price: 65.0
+    color: "#48b849"
+
+  crimson_chili:
+    display-name: "赤焰辣椒"
+    description: "火辣炽热的夏令红椒，持续结椒。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 22.0
+    base-price: 24.0
+    color: "#e0382f"
+
+  golden_corn:
+    display-name: "金穗甜玉米"
+    description: "颗粒饱满的金黄玉米棒，可反复采收。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 28.0
+    base-price: 30.0
+    color: "#f2b824"
+
+  summer_tomato:
+    display-name: "烈阳番茄"
+    description: "酸甜爆汁的红熟番茄，枝头不断结果。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 24.0
+    base-price: 26.0
+    color: "#eb4536"
+
+  honey_pineapple:
+    display-name: "琥珀凤梨"
+    description: "日照充足才能长熟的金黄大凤梨。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 38.0
+    base-price: 92.0
+    color: "#eba628"
+
+  violet_eggplant:
+    display-name: "紫韵茄子"
+    description: "表皮油亮如紫晶的长茄，可重复采摘。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 26.0
+    base-price: 28.0
+    color: "#8e4ec9"
+
+  solar_sunflower:
+    display-name: "向阳葵花"
+    description: "始终追随阳光绽放的金色葵花。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 25.0
+    base-price: 62.0
+    color: "#f5b81d"
+
+  jade_cucumber:
+    display-name: "碧翠青瓜"
+    description: "夏日解暑必备的爽脆青瓜，反复挂果。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 20.0
+    base-price: 22.0
+    color: "#42b850"
+
+  starfruit_gem:
+    display-name: "星芒杨桃"
+    description: "横切如星辰的稀有夏果，价值极高。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 45.0
+    base-price: 110.0
+    color: "#edd32b"
+
+  coral_lotus:
+    display-name: "珊瑚夏荷"
+    description: "如珊瑚般明艳的盛夏莲花。"
+    seasons: [SUMMER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 35.0
+    base-price: 85.0
+    color: "#f27875"
+
+  # ==================== 秋（AUTUMN）10 种 ====================
+  maple_pumpkin:
+    display-name: "枫糖南瓜"
+    description: "秋霜浸染后的琥珀南瓜，散发淡淡枫糖香气。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 2
+    seed-price: 28.0
+    base-price: 58.0
+    color: "#f59b2a"
+
+  amber_grape:
+    display-name: "琥珀提子"
+    description: "晶莹成串的紫红秋葡萄，可反复采摘。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 4
+    seed-price: 28.0
+    base-price: 28.0
+    color: "#b04ea8"
+
+  yam_sweet:
+    display-name: "蜜心红薯"
+    description: "烤熟后流油香甜的紫皮红薯。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 18.0
+    base-price: 44.0
+    color: "#cf5973"
+
+  cranberry_ruby:
+    display-name: "红宝石蔓越莓"
+    description: "如红宝石般透亮的酸甜莓簇，产量极高。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 4
+    seed-price: 30.0
+    base-price: 30.0
+    color: "#d92b54"
+
+  gold_wheat:
+    display-name: "金秋麦穗"
+    description: "沉甸甸的金色麦穗，秋收的象征。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 2
+    seed-price: 12.0
+    base-price: 22.0
+    color: "#dba948"
+
+  truffle_amber:
+    display-name: "焦糖松露"
+    description: "深秋落叶下生长的珍稀香气块菌。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 42.0
+    base-price: 105.0
+    color: "#b36b37"
+
+  lantern_squash:
+    display-name: "灯笼小瓜"
+    description: "宛如秋夜红灯笼的娇小南瓜，可重复采收。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 34.0
+    base-price: 36.0
+    color: "#f06822"
+
+  osmanthus_flower:
+    display-name: "金桂香花"
+    description: "满园飘香的秋日金桂，可多次采集。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 26.0
+    base-price: 28.0
+    color: "#eab42a"
+
+  chestnut_mushroom:
+    display-name: "栗色香菇"
+    description: "伞盖肥厚、带着板栗香味的秋菇。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 22.0
+    base-price: 54.0
+    color: "#b86b4d"
+
+  persimmon_jade:
+    display-name: "霜红柿果"
+    description: "秋霜打透后甜蜜软糯的红柿，可反复采摘。"
+    seasons: [AUTUMN]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 32.0
+    base-price: 34.0
+    color: "#eb7228"
+
+  # ==================== 冬（WINTER）10 种 ====================
+  frost_blueberry:
+    display-name: "霜晶蓝莓"
+    description: "严冬绽放的耐寒冰蓝莓簇，可重复采收。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 4
+    seed-price: 30.0
+    base-price: 34.0
+    color: "#76baff"
+
+  snow_radish:
+    display-name: "冰玉白萝卜"
+    description: "雪地里越冻越甜的洁白萝卜。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 16.0
+    base-price: 40.0
+    color: "#bcd6e8"
+
+  crystal_mushroom:
+    display-name: "晶霜蘑菇"
+    description: "泛着冰蓝微光的冬菇，可反复采收。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 36.0
+    base-price: 38.0
+    color: "#57b7e0"
+
+  glacier_cabbage:
+    display-name: "冰川紫甘蓝"
+    description: "耐寒高产的冰蓝紫色甘蓝。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 24.0
+    base-price: 58.0
+    color: "#7e87db"
+
+  winter_plum:
+    display-name: "寒梅红果"
+    description: "傲雪凌霜的红梅与果实，可多次采摘。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 32.0
+    base-price: 34.0
+    color: "#d9557e"
+
+  silver_mint:
+    display-name: "银雪薄荷"
+    description: "覆着银白霜露的冰爽薄荷。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 3
+    seed-price: 22.0
+    base-price: 26.0
+    color: "#76c9c7"
+
+  ice_rose:
+    display-name: "冰晶玫瑰"
+    description: "在寒冬永不凋零的水晶蓝玫瑰。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 44.0
+    base-price: 112.0
+    color: "#64b0eb"
+
+  aurora_berry:
+    display-name: "极光浆果"
+    description: "折射出青蓝极光的梦幻浆果，可反复采摘。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: 1
+    harvest-min: 2
+    harvest-max: 4
+    seed-price: 40.0
+    base-price: 42.0
+    color: "#658bf0"
+
+  snow_lotus:
+    display-name: "雪域冰莲"
+    description: "至臻至纯的极寒冰莲，冬季最珍贵作物。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 50.0
+    base-price: 128.0
+    color: "#b8c9f2"
+
+  pine_truffle:
+    display-name: "松针黑菌"
+    description: "隐于松霜下的清冽黑菌，风味独特。"
+    seasons: [WINTER]
+    stages: 3
+    regrow-stage: -1
+    harvest-min: 1
+    harvest-max: 1
+    seed-price: 38.0
+    base-price: 94.0
+    color: "#5b858a"

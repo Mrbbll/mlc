@@ -219,6 +219,10 @@ public final class MlcWorldService {
         } else {
             target.setGameRule(GameRules.ADVANCE_WEATHER, true);
         }
+        if (cfg.worldName().equalsIgnoreCase(target.getName())) {
+            target.setGameRule(GameRules.SPAWN_MOBS, false);
+            target.setGameRule(GameRules.SPAWN_MONSTERS, false);
+        }
     }
 
     private void scheduleTasks() {

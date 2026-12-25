@@ -39,6 +39,8 @@ import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenu;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmProtectionListener;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmShopMenu;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropListener;
 import com.mlc.mlc.mlcmain.mail.command.MailCommand;
 import com.mlc.mlc.mlcmain.mail.listener.Maillistener;
 import com.mlc.mlc.mlcmain.mail.MailService;
@@ -168,6 +170,8 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(new Sleeplistener(), instance);
         Bukkit.getPluginManager().registerEvents(new FarmProtectionListener(), instance);
         Bukkit.getPluginManager().registerEvents(new FarmMenu(), instance);
+        Bukkit.getPluginManager().registerEvents(new FarmShopMenu(), instance);
+        Bukkit.getPluginManager().registerEvents(new CropListener(), instance);
         MailService.init();
         Bukkit.getPluginManager().registerEvents(new Maillistener(), instance);
         Bukkit.getPluginManager().registerEvents(new ServerJoinListener(instance), instance);
@@ -233,7 +237,7 @@ public class Task {
                             "/mlcworld [info|tp|refresh|reload]", null, new MlcWorldCommand()));
             commands.register("farm", "打开个人地皮农场菜单（暂仅管理员）",
                     new ExecutorCommand("farm", "打开个人地皮农场菜单",
-                            "/farm [trust|untrust|members|privacy|info|repaste]", "mlc.op", new FarmCommand()));
+                            "/farm [menu|shop|trust|untrust|members|privacy|info|repaste|give|grow]", "mlc.op", new FarmCommand()));
         });
 
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {

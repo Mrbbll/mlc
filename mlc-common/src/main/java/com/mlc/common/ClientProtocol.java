@@ -8,14 +8,14 @@ import java.util.Optional;
 
 public final class ClientProtocol {
     public static final String CHANNEL = "mlc:bridge";
-    public static final byte VERSION = 1;
+    public static final byte VERSION = 3;
     public static final int MAX_FRAME = 65536 + 6;
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
-    private static final int HELLO = 0x81, ACK = 1, CAMERA = 2; // 0x03 reserved for CameraShake
+    private static final int HELLO = 0x81, ACK = 1, CAMERA = 2, CROP_SYNC = 4; // 0x03 reserved for CameraShake
     private static long lastWarning;
     private ClientProtocol() {}
 
-    public sealed interface Packet permits Hello, Ack, CameraState {}
+    public sealed interface Packet permits Hello, Ack, CameraState, CropSyncState {}
     public record Hello(int clientProtoVer, String modVersion) implements Packet {}
     public record Ack(int serverProtoVer, boolean accepted, String reason) implements Packet {}
 
@@ -24,6 +24,7 @@ public final class ClientProtocol {
             case Hello ignored -> HELLO;
             case Ack ignored -> ACK;
             case CameraState ignored -> CAMERA;
+            case CropSyncState ignored -> CROP_SYNC;
         };
         byte[] body = JSON.toJson(packet).getBytes(StandardCharsets.UTF_8);
         if (body.length > MAX_FRAME - 6) throw new IllegalArgumentException("oversize frame");
@@ -55,6 +56,7 @@ public final class ClientProtocol {
                             number(body,"anchorZ"), number(body,"pitch"), number(body,"yaw"),
                             number(body,"distance"), number(body,"fov"), ms);
                 }
+                case CROP_SYNC -> decodeCropSync(body);
                 default -> throw new IllegalArgumentException();
             };
             return Optional.of(packet);
@@ -62,6 +64,45 @@ public final class ClientProtocol {
             warn();
             return Optional.empty();
         }
+    }
+
+    private static CropSyncState decodeCropSync(JsonObject body) {
+        boolean clear = body.has("clear") && body.getAsJsonPrimitive("clear").isBoolean()
+                && body.get("clear").getAsBoolean();
+        var upsert = new java.util.ArrayList<CropSyncState.CropEntry>();
+        if (body.has("upsert") && body.get("upsert").isJsonArray()) {
+            for (var el : body.getAsJsonArray("upsert")) {
+                JsonObject obj = el.getAsJsonObject();
+                boolean watered = obj.has("watered") && obj.getAsJsonPrimitive("watered").isBoolean()
+                        && obj.get("watered").getAsBoolean();
+                upsert.add(new CropSyncState.CropEntry(
+                        integer(obj, "x"),
+                        integer(obj, "y"),
+                        integer(obj, "z"),
+                        string(obj, "modelKey"),
+                        watered
+                ));
+            }
+        }
+        var remove = decodeCropPosList(body, "remove");
+        var wateredUpsert = decodeCropPosList(body, "wateredUpsert");
+        var wateredRemove = decodeCropPosList(body, "wateredRemove");
+        return new CropSyncState(clear, upsert, remove, wateredUpsert, wateredRemove);
+    }
+
+    private static java.util.List<CropSyncState.CropPos> decodeCropPosList(JsonObject body, String field) {
+        var list = new java.util.ArrayList<CropSyncState.CropPos>();
+        if (body.has(field) && body.get(field).isJsonArray()) {
+            for (var el : body.getAsJsonArray(field)) {
+                JsonObject obj = el.getAsJsonObject();
+                list.add(new CropSyncState.CropPos(
+                        integer(obj, "x"),
+                        integer(obj, "y"),
+                        integer(obj, "z")
+                ));
+            }
+        }
+        return list;
     }
 
     private static String string(JsonObject body, String key) {

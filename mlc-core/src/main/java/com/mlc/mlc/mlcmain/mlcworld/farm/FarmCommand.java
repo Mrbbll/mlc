@@ -1,5 +1,8 @@
 package com.mlc.mlc.mlcmain.mlcworld.farm;
 
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropItemFactory;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -9,6 +12,7 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -60,12 +64,22 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
                 FarmMenu.open(player);
                 yield true;
             }
+            case "shop" -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开种子商店。", NamedTextColor.RED));
+                    yield true;
+                }
+                FarmShopMenu.open(player);
+                yield true;
+            }
             case "trust", "invite", "add" -> handleTrust(sender, service, args);
             case "untrust", "remove", "kick" -> handleUntrust(sender, service, args);
             case "members", "list" -> handleMembers(sender, service);
             case "privacy" -> handlePrivacy(sender, service, args);
             case "info" -> handleInfo(sender, service);
             case "repaste" -> handleRepaste(sender, service, args);
+            case "give" -> handleGive(sender, args);
+            case "grow" -> handleGrow(sender, args);
             default -> false;
         };
     }
@@ -265,6 +279,92 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
         return true;
     }
 
+    private boolean handleGive(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("mlc.op")) {
+            sender.sendMessage(Component.text("你没有权限执行此命令。", NamedTextColor.RED));
+            return true;
+        }
+        CropService cropService = CropService.instance();
+        if (cropService == null) {
+            sender.sendMessage(Component.text("作物系统尚未初始化。", NamedTextColor.RED));
+            return true;
+        }
+        if (args.length < 3) {
+            sender.sendMessage(Component.text("用法：/farm give <玩家> <hoe|can|seed|produce> [作物ID] [数量]", NamedTextColor.YELLOW));
+            return true;
+        }
+        Player target = Bukkit.getPlayerExact(args[1]);
+        if (target == null) {
+            sender.sendMessage(Component.text("玩家 \"" + args[1] + "\" 不在线。", NamedTextColor.RED));
+            return true;
+        }
+        String kind = args[2].toLowerCase(Locale.ROOT);
+        ItemStack given;
+        switch (kind) {
+            case "hoe" -> given = cropService.itemFactory().createHoe();
+            case "can", "watering_can" -> given = cropService.itemFactory().createWateringCan(CropItemFactory.DEFAULT_CAN_CAPACITY);
+            case "seed", "produce" -> {
+                if (args.length < 4) {
+                    sender.sendMessage(Component.text("请指定作物 ID：" + String.join(", ", cropService.registry().ids()), NamedTextColor.YELLOW));
+                    return true;
+                }
+                CropDefinition def = cropService.registry().get(args[3]);
+                if (def == null) {
+                    sender.sendMessage(Component.text("未知作物 ID：" + args[3], NamedTextColor.RED));
+                    return true;
+                }
+                int amount = 1;
+                if (args.length >= 5) {
+                    try {
+                        amount = Math.max(1, Math.min(64, Integer.parseInt(args[4])));
+                    } catch (NumberFormatException e) {
+                        sender.sendMessage(Component.text("数量必须是数字。", NamedTextColor.RED));
+                        return true;
+                    }
+                }
+                given = kind.equals("seed")
+                        ? cropService.itemFactory().createSeed(def, amount)
+                        : cropService.itemFactory().createProduce(def, amount, "NORMAL");
+            }
+            default -> {
+                sender.sendMessage(Component.text("类型仅支持：hoe / can / seed / produce", NamedTextColor.YELLOW));
+                return true;
+            }
+        }
+        var leftover = target.getInventory().addItem(given);
+        leftover.values().forEach(rest -> target.getWorld().dropItemNaturally(target.getLocation(), rest));
+        sender.sendMessage(Component.text("已发放农场物品给 " + target.getName() + "。", NamedTextColor.GREEN));
+        return true;
+    }
+
+    private boolean handleGrow(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("mlc.op")) {
+            sender.sendMessage(Component.text("你没有权限执行此命令。", NamedTextColor.RED));
+            return true;
+        }
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(Component.text("该子命令仅限玩家在游戏内执行。", NamedTextColor.RED));
+            return true;
+        }
+        CropService cropService = CropService.instance();
+        if (cropService == null) {
+            sender.sendMessage(Component.text("作物系统尚未初始化。", NamedTextColor.RED));
+            return true;
+        }
+        int radius = 8;
+        if (args.length >= 2) {
+            try {
+                radius = Math.max(1, Math.min(64, Integer.parseInt(args[1])));
+            } catch (NumberFormatException e) {
+                sender.sendMessage(Component.text("半径必须是数字。", NamedTextColor.RED));
+                return true;
+            }
+        }
+        int count = cropService.forceGrowNear(player.getLocation(), radius);
+        sender.sendMessage(Component.text("已将周围 " + radius + " 格内 " + count + " 株作物推进 1 个生长阶段。", NamedTextColor.GREEN));
+        return true;
+    }
+
     private FarmPlot requireOwnPlot(Player owner, FarmService service) {
         FarmPlot plot = service.plotByOwner(owner.getUniqueId());
         if (plot == null) {
@@ -282,25 +382,30 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
         return cached != null && cached.getUniqueId() != null ? cached : null;
     }
 
+    private static final List<String> SUBCOMMANDS =
+            List.of("menu", "shop", "trust", "untrust", "members", "privacy", "info", "repaste", "give", "grow");
+
     @Override
-    public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
-                                                @NotNull String alias, @NotNull String[] args) {
-        if (args.length == 1) {
-            if (!sender.hasPermission("mlc.op")) {
-                return List.of();
-            }
-            String prefix = args[0].toLowerCase(Locale.ROOT);
-            List<String> subs = new ArrayList<>(List.of("trust", "untrust", "members", "privacy", "info", "repaste"));
-            return subs.stream().filter(s -> s.startsWith(prefix)).toList();
+    public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                               @NotNull String alias, @NotNull String[] args) {
+        if (!sender.hasPermission("mlc.op")) {
+            return List.of();
         }
+        if (args.length == 0) {
+            return SUBCOMMANDS;
+        }
+        if (args.length == 1) {
+            String prefix = args[0].toLowerCase(Locale.ROOT);
+            return SUBCOMMANDS.stream().filter(s -> s.startsWith(prefix)).toList();
+        }
+        String sub = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 2) {
-            if (!sender.hasPermission("mlc.op")) {
-                return List.of();
-            }
-            String sub = args[0].toLowerCase(Locale.ROOT);
             String prefix = args[1].toLowerCase(Locale.ROOT);
             if (sub.equals("privacy")) {
                 return List.of("open", "closed").stream().filter(s -> s.startsWith(prefix)).toList();
+            }
+            if (sub.equals("grow")) {
+                return List.of("4", "8", "16", "32").stream().filter(s -> s.startsWith(prefix)).toList();
             }
             if (sub.equals("untrust") || sub.equals("remove") || sub.equals("kick")) {
                 FarmService service = FarmService.instance();
@@ -313,11 +418,49 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
                     }
                 }
             }
-            if (sub.equals("trust") || sub.equals("invite") || sub.equals("add") || sub.equals("repaste")) {
+            if (sub.equals("trust") || sub.equals("invite") || sub.equals("add") || sub.equals("give")) {
                 return Bukkit.getOnlinePlayers().stream()
                         .map(Player::getName)
                         .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix))
                         .toList();
+            }
+            if (sub.equals("repaste")) {
+                List<String> names = new ArrayList<>();
+                FarmService service = FarmService.instance();
+                if (service != null) {
+                    for (FarmPlot plot : service.database().allPlots()) {
+                        names.add(plot.ownerName());
+                    }
+                }
+                for (Player online : Bukkit.getOnlinePlayers()) {
+                    if (names.stream().noneMatch(n -> n.equalsIgnoreCase(online.getName()))) {
+                        names.add(online.getName());
+                    }
+                }
+                return names.stream()
+                        .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix))
+                        .toList();
+            }
+        }
+        if (sub.equals("give")) {
+            if (args.length == 3) {
+                String prefix = args[2].toLowerCase(Locale.ROOT);
+                return List.of("hoe", "can", "seed", "produce").stream()
+                        .filter(s -> s.startsWith(prefix))
+                        .toList();
+            }
+            if (args.length == 4 && (args[2].equalsIgnoreCase("seed") || args[2].equalsIgnoreCase("produce"))) {
+                CropService cropService = CropService.instance();
+                if (cropService != null) {
+                    String prefix = args[3].toLowerCase(Locale.ROOT);
+                    return cropService.registry().ids().stream()
+                            .filter(s -> s.startsWith(prefix))
+                            .toList();
+                }
+            }
+            if (args.length == 5 && (args[2].equalsIgnoreCase("seed") || args[2].equalsIgnoreCase("produce"))) {
+                String prefix = args[4];
+                return List.of("1", "8", "16", "64").stream().filter(s -> s.startsWith(prefix)).toList();
             }
         }
         return List.of();

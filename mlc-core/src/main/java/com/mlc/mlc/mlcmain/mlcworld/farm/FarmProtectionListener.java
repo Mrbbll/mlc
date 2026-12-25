@@ -15,12 +15,16 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockFadeEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.MoistureChangeEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityInteractEvent;
+import org.bukkit.block.data.type.Farmland;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -125,7 +129,8 @@ public final class FarmProtectionListener implements Listener {
             return;
         }
         if (event.getAction() == Action.PHYSICAL) {
-            if (clicked.getType() == Material.FARMLAND && !service.canEdit(event.getPlayer(), clicked.getLocation())) {
+            // 农场世界禁止任何人踩踏耕地（包括主人和协作好友）
+            if (clicked.getType() == Material.FARMLAND) {
                 event.setCancelled(true);
             }
             return;
@@ -208,10 +213,47 @@ public final class FarmProtectionListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onEntityTrample(EntityInteractEvent event) {
+        Block block = event.getBlock();
+        if (block.getType() == Material.FARMLAND && activeFarmWorldService(block.getLocation()) != null) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onFarmlandFade(BlockFadeEvent event) {
+        if (event.getBlock().getType() == Material.FARMLAND
+                && activeFarmWorldService(event.getBlock().getLocation()) != null) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onFarmlandDry(MoistureChangeEvent event) {
+        Block block = event.getBlock();
+        if (block.getType() != Material.FARMLAND || activeFarmWorldService(block.getLocation()) == null) {
+            return;
+        }
+        if (block.getBlockData() instanceof Farmland oldData
+                && event.getNewState().getBlockData() instanceof Farmland newData
+                && newData.getMoisture() < oldData.getMoisture()) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
         if (activeBorderService(event.getBlock().getLocation()) != null) {
             event.blockList().clear();
         }
+    }
+
+    private FarmService activeFarmWorldService(Location location) {
+        FarmService service = FarmService.instance();
+        if (service == null || !service.isEnabled()) {
+            return null;
+        }
+        return service.isFarmWorld(location.getWorld()) ? service : null;
     }
 
     private FarmService activeBorderService(Location location) {

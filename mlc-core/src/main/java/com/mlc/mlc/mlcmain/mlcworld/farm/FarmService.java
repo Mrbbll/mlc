@@ -2,6 +2,7 @@ package com.mlc.mlc.mlcmain.mlcworld.farm;
 
 import com.mlc.mlc.mlcmain.mlcworld.MlcWorldConfig;
 import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
 import com.sk89q.worldedit.math.BlockVector3;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -59,6 +60,7 @@ public final class FarmService {
         try {
             FarmService service = new FarmService(plugin, worldService, config);
             instance = service;
+            CropService.init(plugin, service);
             plugin.getLogger().info("[mlcworld-farm] 农场系统已启用（地皮 " + config.farm().plotSize() + "x"
                     + config.farm().plotSize() + "，间距 " + config.farm().plotSpacing()
                     + "，已加载地皮数：" + service.database.plotCount() + "）");
@@ -74,6 +76,7 @@ public final class FarmService {
     }
 
     public static void shutdown() {
+        CropService.shutdown();
         FarmService service = instance;
         if (service != null) {
             service.closed = true;
@@ -87,6 +90,10 @@ public final class FarmService {
         this.farmConfig = newConfig.farm();
         this.grid = new FarmGrid(farmConfig.plotSize(), farmConfig.plotSpacing());
         this.warnedMissingTemplate.set(false);
+        CropService cropService = CropService.instance();
+        if (cropService != null) {
+            cropService.reload();
+        }
     }
 
     public MlcWorldConfig.FarmConfig config() {

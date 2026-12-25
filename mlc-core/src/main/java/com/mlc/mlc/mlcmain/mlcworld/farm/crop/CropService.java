@@ -1,0 +1,423 @@
+package com.mlc.mlc.mlcmain.mlcworld.farm.crop;
+
+import com.mlc.mlc.ClientHandshake;
+import com.mlc.mlc.Mlc;
+import com.mlc.mlc.mlcmain.mlcworld.MlcCalendar;
+import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
+import com.mlc.mlc.mlcmain.mlcworld.Season;
+import com.mlc.mlc.mlcmain.mlcworld.WeatherState;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmPlot;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmService;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.Farmland;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.logging.Level;
+
+/**
+ * {@code mlcworld} 自定义作物核心服务：种植校验、浇水、每日生长结算、天气联动与采收。
+ */
+public final class CropService {
+    private static CropService instance;
+
+    private final JavaPlugin plugin;
+    private final FarmService farmService;
+    private final CropRegistry registry;
+    private final CropItemFactory itemFactory;
+    private final CropDatabase database;
+    private final ClientBridgeCropRenderer renderer;
+    private final java.util.function.Consumer<Player> connectListener;
+
+    private CropService(JavaPlugin plugin, FarmService farmService) throws SQLException {
+        this.plugin = plugin;
+        this.farmService = farmService;
+        this.registry = new CropRegistry();
+        this.registry.reload(plugin);
+        this.itemFactory = new CropItemFactory(plugin);
+        this.database = new CropDatabase(new File(plugin.getDataFolder(), "farm/farm_data.db"));
+        this.renderer = new ClientBridgeCropRenderer(farmService);
+        this.connectListener = player -> {
+            if (this.farmService.isFarmWorld(player.getWorld())) {
+                syncAllTo(player);
+            }
+        };
+        if (plugin instanceof Mlc mlc && mlc.clientHandshake() != null) {
+            mlc.clientHandshake().addConnectListener(connectListener);
+        }
+    }
+
+    public static CropService init(JavaPlugin plugin, FarmService farmService) {
+        shutdown();
+        try {
+            CropService service = new CropService(plugin, farmService);
+            instance = service;
+            plugin.getLogger().info("[mlcworld-crop] 自定义作物系统已启用（已注册 " + service.registry.all().size()
+                    + " 种作物，已种植 " + service.database.all().size() + " 株）");
+            return service;
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.SEVERE, "[mlcworld-crop] 初始化作物数据表失败", e);
+            return null;
+        }
+    }
+
+    public static CropService instance() {
+        return instance;
+    }
+
+    public static void shutdown() {
+        CropService service = instance;
+        if (service != null) {
+            if (service.plugin instanceof Mlc mlc && mlc.clientHandshake() != null) {
+                mlc.clientHandshake().removeConnectListener(service.connectListener);
+            }
+            service.database.shutdown();
+            instance = null;
+        }
+    }
+
+    public void syncAllTo(Player player) {
+        renderer.syncAllTo(player, database.all(), registry);
+    }
+
+    public void clearFor(Player player) {
+        renderer.clearFor(player);
+    }
+
+    public boolean reload() {
+        boolean ok = registry.reload(plugin);
+        if (ok) {
+            for (Player player : org.bukkit.Bukkit.getOnlinePlayers()) {
+                if (farmService.isFarmWorld(player.getWorld())) {
+                    syncAllTo(player);
+                }
+            }
+        }
+        return ok;
+    }
+
+    public CropRegistry registry() {
+        return registry;
+    }
+
+    public CropItemFactory itemFactory() {
+        return itemFactory;
+    }
+
+    public CropDatabase database() {
+        return database;
+    }
+
+    public CropRenderer renderer() {
+        return renderer;
+    }
+
+    public Season currentSeason() {
+        MlcWorldService ws = MlcWorldService.instance();
+        MlcCalendar.CalendarSnapshot snap = ws != null ? ws.currentCalendar() : null;
+        return snap != null ? snap.season() : Season.SPRING;
+    }
+
+    public long currentElapsedDay() {
+        MlcWorldService ws = MlcWorldService.instance();
+        MlcCalendar.CalendarSnapshot snap = ws != null ? ws.currentCalendar() : null;
+        return snap != null ? snap.elapsedDays() : 0L;
+    }
+
+    public boolean isCurrentlyRaining() {
+        MlcWorldService ws = MlcWorldService.instance();
+        if (ws == null) {
+            return false;
+        }
+        WeatherState weather = ws.currentWeather();
+        return weather != null && weather.isStorming();
+    }
+
+    public boolean plant(Player player, Block farmlandBlock, ItemStack seedItem) {
+        World world = farmlandBlock.getWorld();
+        if (!farmService.isFarmWorld(world)) {
+            player.sendActionBar(Component.text("该种子只能在 mlcworld 农场世界种植。", NamedTextColor.RED));
+            return false;
+        }
+        if (!farmService.canEdit(player, farmlandBlock.getLocation())) {
+            player.sendActionBar(Component.text("你没有权限在该农场区域种植。", NamedTextColor.RED));
+            return false;
+        }
+        if (farmlandBlock.getType() != Material.FARMLAND) {
+            player.sendActionBar(Component.text("请先用农场铁锄开垦耕地后再播种。", NamedTextColor.YELLOW));
+            return false;
+        }
+        if (!farmlandBlock.getRelative(BlockFace.UP).getType().isAir()) {
+            player.sendActionBar(Component.text("耕地上方必须为空才能播种。", NamedTextColor.YELLOW));
+            return false;
+        }
+
+        String cropId = itemFactory.seedCropId(seedItem);
+        CropDefinition def = registry.get(cropId);
+        if (def == null) {
+            player.sendActionBar(Component.text("未知的作物种子：" + cropId, NamedTextColor.RED));
+            return false;
+        }
+        Season season = currentSeason();
+        if (!def.growsIn(season)) {
+            player.sendActionBar(Component.text(def.displayName() + " 只能在【" + def.seasonLabel() + "】种植（当前为 "
+                    + season.displayName() + "）。", NamedTextColor.YELLOW));
+            return false;
+        }
+        if (database.get(farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ()) != null) {
+            return false;
+        }
+
+        FarmPlot plot = farmService.plotAt(farmlandBlock.getLocation());
+        int plotIndex = plot != null ? plot.plotIndex() : -1;
+        long today = currentElapsedDay();
+        boolean watered = isCurrentlyRaining() || isFarmlandWet(farmlandBlock);
+        CropInstance crop = new CropInstance(
+                farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ(),
+                plotIndex, def.id(), 0, watered, today, today
+        );
+        try {
+            database.upsert(crop);
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 保存种植记录失败", e);
+            return false;
+        }
+
+        if (player.getGameMode() != org.bukkit.GameMode.CREATIVE) {
+            seedItem.setAmount(seedItem.getAmount() - 1);
+        }
+        renderer.spawnOrUpdate(world, crop, def);
+        world.playSound(farmlandBlock.getLocation().add(0.5, 1.0, 0.5), Sound.ITEM_CROP_PLANT, 0.8f, 1.0f);
+        player.sendActionBar(Component.text("已种下 " + def.displayName() + (watered ? "（已湿润）" : "（记得浇水）"), NamedTextColor.GREEN));
+        return true;
+    }
+
+    public boolean till(Player player, Block block) {
+        if (!farmService.isFarmWorld(block.getWorld()) || !farmService.canEdit(player, block.getLocation())) {
+            return false;
+        }
+        Material type = block.getType();
+        if (type != Material.GRASS_BLOCK && type != Material.DIRT && type != Material.COARSE_DIRT && type != Material.ROOTED_DIRT) {
+            return false;
+        }
+        if (!block.getRelative(BlockFace.UP).getType().isAir()) {
+            return false;
+        }
+        block.setType(Material.FARMLAND);
+        block.getWorld().playSound(block.getLocation().add(0.5, 1.0, 0.5), Sound.ITEM_HOE_TILL, 0.9f, 1.0f);
+        return true;
+    }
+
+    public boolean untill(Player player, Block farmlandBlock) {
+        if (!farmService.isFarmWorld(farmlandBlock.getWorld()) || !farmService.canEdit(player, farmlandBlock.getLocation())) {
+            return false;
+        }
+        if (farmlandBlock.getType() != Material.FARMLAND) {
+            return false;
+        }
+        if (database.get(farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ()) != null) {
+            return false;
+        }
+        farmlandBlock.setType(Material.DIRT);
+        Location fx = farmlandBlock.getLocation().add(0.5, 1.0, 0.5);
+        farmlandBlock.getWorld().spawnParticle(Particle.BLOCK, fx, 8, 0.25, 0.05, 0.25, 0.02,
+                Material.DIRT.createBlockData());
+        farmlandBlock.getWorld().playSound(fx, Sound.ITEM_SHOVEL_FLATTEN, 0.8f, 0.95f);
+        player.sendActionBar(Component.text("已还原为普通泥土。", NamedTextColor.GRAY));
+        return true;
+    }
+
+    public boolean water(Player player, Block farmlandBlock, ItemStack canItem) {
+        if (!farmService.isFarmWorld(farmlandBlock.getWorld()) || !farmService.canEdit(player, farmlandBlock.getLocation())) {
+            return false;
+        }
+        int level = itemFactory.getWaterLevel(canItem);
+        if (level <= 0) {
+            player.sendActionBar(Component.text("水壶空了，请右键水源补水。", NamedTextColor.YELLOW));
+            return false;
+        }
+        if (farmlandBlock.getType() != Material.FARMLAND) {
+            return false;
+        }
+        setFarmlandWet(farmlandBlock, true);
+        CropInstance crop = database.get(farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ());
+        if (crop != null && !crop.watered()) {
+            CropInstance updated = crop.withWatered(true);
+            try {
+                database.upsert(updated);
+            } catch (SQLException e) {
+                plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 更新浇水状态失败", e);
+            }
+        }
+        itemFactory.setWaterLevel(canItem, level - 1);
+        Location fx = farmlandBlock.getLocation().add(0.5, 1.05, 0.5);
+        farmlandBlock.getWorld().spawnParticle(Particle.SPLASH, fx, 10, 0.25, 0.08, 0.25, 0.05);
+        farmlandBlock.getWorld().playSound(fx, Sound.ITEM_BUCKET_EMPTY, 0.5f, 1.4f);
+        player.sendActionBar(Component.text("已浇水（剩余 " + (level - 1) + "/" + CropItemFactory.DEFAULT_CAN_CAPACITY + "）", NamedTextColor.AQUA));
+        return true;
+    }
+
+    public boolean interactCrop(Player player, Block farmlandBlock, CropInstance crop) {
+        CropDefinition def = registry.get(crop.cropId());
+        if (def == null) {
+            return false;
+        }
+        if (!def.isMature(crop.stage())) {
+            Season season = currentSeason();
+            String state = !def.growsIn(season) ? "反季休眠" : (crop.watered() ? "已浇水" : "待浇水");
+            player.sendActionBar(Component.text(
+                    def.displayName() + " [" + (crop.stage() + 1) + "/" + def.stages() + "] · " + state,
+                    NamedTextColor.AQUA
+            ));
+            return true;
+        }
+        if (!farmService.canEdit(player, farmlandBlock.getLocation())) {
+            player.sendActionBar(Component.text("你没有权限采收该农场的作物。", NamedTextColor.RED));
+            return true;
+        }
+
+        int amount = ThreadLocalRandom.current().nextInt(def.harvestMin(), def.harvestMax() + 1);
+        String quality = rollQuality();
+        ItemStack produce = itemFactory.createProduce(def, amount, quality);
+        Location dropLoc = farmlandBlock.getLocation().add(0.5, 1.15, 0.5);
+        var leftover = player.getInventory().addItem(produce);
+        leftover.values().forEach(rest -> farmlandBlock.getWorld().dropItemNaturally(dropLoc, rest));
+
+        farmlandBlock.getWorld().playSound(dropLoc, Sound.ENTITY_ITEM_PICKUP, 0.8f, 1.2f);
+        farmlandBlock.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, dropLoc, 8, 0.25, 0.2, 0.25, 0.02);
+
+        try {
+            if (def.isRegrowable()) {
+                CropInstance regrown = crop.withStage(def.regrowStage(), isCurrentlyRaining(), currentElapsedDay());
+                database.upsert(regrown);
+                renderer.spawnOrUpdate(farmlandBlock.getWorld(), regrown, def);
+            } else {
+                database.remove(crop.x(), crop.y(), crop.z());
+                renderer.remove(farmlandBlock.getWorld(), crop.x(), crop.y(), crop.z());
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 更新采收记录失败", e);
+        }
+
+        player.sendActionBar(Component.text("收获了 " + def.displayName() + " ×" + amount, NamedTextColor.GREEN));
+        return true;
+    }
+
+    public boolean uproot(Player player, Block farmlandBlock, CropInstance crop) {
+        if (!farmService.canEdit(player, farmlandBlock.getLocation())) {
+            player.sendActionBar(Component.text("你没有权限铲除该作物。", NamedTextColor.RED));
+            return false;
+        }
+        try {
+            database.remove(crop.x(), crop.y(), crop.z());
+            renderer.remove(farmlandBlock.getWorld(), crop.x(), crop.y(), crop.z());
+            farmlandBlock.getWorld().playSound(farmlandBlock.getLocation().add(0.5, 1.0, 0.5), Sound.BLOCK_GRASS_BREAK, 0.8f, 1.0f);
+            player.sendActionBar(Component.text("已铲除作物。", NamedTextColor.YELLOW));
+            return true;
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 铲除作物失败", e);
+            return false;
+        }
+    }
+
+    /**
+     * 现实跨天时推进所有已浇水（或正在下雨）且当季适宜的作物。
+     */
+    public void processDailyGrowth(long newDay, Season season) {
+        World world = farmService.farmWorld();
+        boolean raining = isCurrentlyRaining();
+        int grown = 0;
+
+        for (CropInstance crop : database.all()) {
+            CropDefinition def = registry.get(crop.cropId());
+            if (def == null) {
+                continue;
+            }
+            boolean canGrow = def.growsIn(season) && (crop.watered() || raining) && !def.isMature(crop.stage());
+            int nextStage = canGrow ? Math.min(def.maxStage(), crop.stage() + 1) : crop.stage();
+            CropInstance updated = crop.withStage(nextStage, raining, newDay);
+            try {
+                database.upsert(updated);
+                if (canGrow) {
+                    grown++;
+                }
+                if (world != null && world.isChunkLoaded(crop.x() >> 4, crop.z() >> 4)) {
+                    Block block = world.getBlockAt(crop.x(), crop.y(), crop.z());
+                    if (raining && block.getType() == Material.FARMLAND) {
+                        setFarmlandWet(block, true);
+                    }
+                    renderer.spawnOrUpdate(world, updated, def);
+                }
+            } catch (SQLException e) {
+                plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 跨天结算失败: " + crop.posKey(), e);
+            }
+        }
+        plugin.getLogger().info("[mlcworld-crop] 跨天生长结算完成：推进 " + grown + " 株作物（降雨自动浇水：" + raining + "）。");
+    }
+
+    /**
+     * 管理员调试用：立即让半径内的作物推进 1 个生长阶段。
+     */
+    public int forceGrowNear(Location center, int radius) {
+        World world = center.getWorld();
+        if (!farmService.isFarmWorld(world)) {
+            return 0;
+        }
+        List<CropInstance> near = database.findNear(center.getBlockX(), center.getBlockY(), center.getBlockZ(), radius);
+        int count = 0;
+        long today = currentElapsedDay();
+        for (CropInstance crop : near) {
+            CropDefinition def = registry.get(crop.cropId());
+            if (def == null || def.isMature(crop.stage())) {
+                continue;
+            }
+            CropInstance updated = crop.withStage(crop.stage() + 1, crop.watered(), today);
+            try {
+                database.upsert(updated);
+                renderer.spawnOrUpdate(world, updated, def);
+                count++;
+            } catch (SQLException e) {
+                plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 调试催熟失败: " + crop.posKey(), e);
+            }
+        }
+        return count;
+    }
+
+    private String rollQuality() {
+        double r = ThreadLocalRandom.current().nextDouble();
+        if (r < 0.10) {
+            return "GOLD";
+        }
+        if (r < 0.35) {
+            return "SILVER";
+        }
+        return "NORMAL";
+    }
+
+    private boolean isFarmlandWet(Block farmlandBlock) {
+        if (farmlandBlock.getBlockData() instanceof Farmland farmland) {
+            return farmland.getMoisture() > 0;
+        }
+        return false;
+    }
+
+    private void setFarmlandWet(Block farmlandBlock, boolean wet) {
+        if (farmlandBlock.getBlockData() instanceof Farmland farmland) {
+            farmland.setMoisture(wet ? farmland.getMaximumMoisture() : 0);
+            farmlandBlock.setBlockData(farmland, false);
+        }
+    }
+}
