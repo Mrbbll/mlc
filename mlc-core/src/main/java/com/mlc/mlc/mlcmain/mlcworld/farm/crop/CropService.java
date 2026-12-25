@@ -40,6 +40,7 @@ public final class CropService {
     private final CropDatabase database;
     private final CropMarketService marketService;
     private final ClientBridgeCropRenderer renderer;
+    private final CropPreview preview;
     private final java.util.function.Consumer<Player> connectListener;
 
     private CropService(JavaPlugin plugin, FarmService farmService) throws SQLException {
@@ -51,6 +52,7 @@ public final class CropService {
         this.database = new CropDatabase(new File(plugin.getDataFolder(), "farm/farm_data.db"));
         this.marketService = new CropMarketService(database, registry);
         this.renderer = new ClientBridgeCropRenderer(plugin, farmService, itemFactory, database, registry);
+        this.preview = new CropPreview(itemFactory, registry);
         this.connectListener = player -> {
             if (this.farmService.isFarmWorld(player.getWorld())) {
                 syncAllTo(player);
@@ -86,13 +88,27 @@ public final class CropService {
             if (service.plugin instanceof Mlc mlc && mlc.clientHandshake() != null) {
                 mlc.clientHandshake().removeConnectListener(service.connectListener);
             }
+            service.preview.clearAll();
             service.renderer.shutdown();
             service.database.shutdown();
             instance = null;
         }
     }
 
+    public int showPreview(Player player, Season filterOrNull) {
+        return preview.show(player, filterOrNull);
+    }
+
+    public boolean clearPreview(Player player) {
+        boolean cleared = preview.clear(player, true);
+        if (cleared) {
+            renderer.syncAllTo(player, database.all(), database.wateredFarmlandPositions(), registry);
+        }
+        return cleared;
+    }
+
     public void syncAllTo(Player player) {
+        preview.clear(player, false);
         if (!renderer.isClientConnected(player)) {
             player.sendMessage(Component.text(
                     "检测到你未安装 MLC 客户端 Mod，已启用兼容发包显示（安装客户端 Mod 可获得俯视视角、高亮描边与 0ms 浇水体验）。",
@@ -102,11 +118,13 @@ public final class CropService {
     }
 
     public void clearFor(Player player) {
+        preview.clear(player, false);
         renderer.clearFor(player);
     }
 
     public void forgetViewer(Player player) {
         if (player != null) {
+            preview.forget(player.getUniqueId());
             renderer.forgetViewer(player.getUniqueId());
         }
     }

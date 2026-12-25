@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.mlcworld.farm;
 
+import com.mlc.mlc.mlcmain.mlcworld.Season;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropItemFactory;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
@@ -88,6 +89,7 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
             case "repaste" -> handleRepaste(sender, service, args);
             case "give" -> handleGive(sender, args);
             case "grow" -> handleGrow(sender, args);
+            case "preview" -> handlePreview(sender, args);
             default -> false;
         };
     }
@@ -373,6 +375,65 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
         return true;
     }
 
+    private boolean handlePreview(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("mlc.op")) {
+            sender.sendMessage(Component.text("你没有权限执行此命令。", NamedTextColor.RED));
+            return true;
+        }
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(Component.text("该子命令仅限玩家在游戏内执行。", NamedTextColor.RED));
+            return true;
+        }
+        CropService cropService = CropService.instance();
+        if (cropService == null) {
+            sender.sendMessage(Component.text("作物系统尚未初始化。", NamedTextColor.RED));
+            return true;
+        }
+        String mode = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : cropService.currentSeason().id().toLowerCase(Locale.ROOT);
+        if (mode.equals("clear")) {
+            boolean cleared = cropService.clearPreview(player);
+            sender.sendMessage(Component.text(
+                    cleared ? "已清除你的作物材质预览阵列。" : "你当前没有开启预览阵列。",
+                    cleared ? NamedTextColor.GREEN : NamedTextColor.YELLOW
+            ));
+            return true;
+        }
+        Season filter;
+        String label;
+        switch (mode) {
+            case "all" -> {
+                filter = null;
+                label = "全部四季";
+            }
+            case "spring" -> {
+                filter = Season.SPRING;
+                label = "春季";
+            }
+            case "summer" -> {
+                filter = Season.SUMMER;
+                label = "夏季";
+            }
+            case "autumn", "fall" -> {
+                filter = Season.AUTUMN;
+                label = "秋季";
+            }
+            case "winter" -> {
+                filter = Season.WINTER;
+                label = "冬季";
+            }
+            default -> {
+                sender.sendMessage(Component.text("用法：/farm preview [spring|summer|autumn|winter|all|clear]", NamedTextColor.YELLOW));
+                return true;
+            }
+        }
+        int spawned = cropService.showPreview(player, filter);
+        sender.sendMessage(Component.text(
+                "已在你面前铺开【" + label + "】预览阵列（共 " + spawned + " 株，纯发包不落库；使用 /farm preview clear 清除）。",
+                NamedTextColor.GREEN
+        ));
+        return true;
+    }
+
     private FarmPlot requireOwnPlot(Player owner, FarmService service) {
         FarmPlot plot = service.plotByOwner(owner.getUniqueId());
         if (plot == null) {
@@ -391,7 +452,7 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
     }
 
     private static final List<String> SUBCOMMANDS =
-            List.of("menu", "shop", "sell", "trust", "untrust", "members", "privacy", "info", "repaste", "give", "grow");
+            List.of("menu", "shop", "sell", "trust", "untrust", "members", "privacy", "info", "repaste", "give", "grow", "preview");
 
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
@@ -414,6 +475,10 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
             }
             if (sub.equals("grow")) {
                 return List.of("4", "8", "16", "32").stream().filter(s -> s.startsWith(prefix)).toList();
+            }
+            if (sub.equals("preview")) {
+                return List.of("spring", "summer", "autumn", "winter", "all", "clear").stream()
+                        .filter(s -> s.startsWith(prefix)).toList();
             }
             if (sub.equals("untrust") || sub.equals("remove") || sub.equals("kick")) {
                 FarmService service = FarmService.instance();

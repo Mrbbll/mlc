@@ -239,7 +239,7 @@ public class Task {
                             "/mlcworld [info|tp|refresh|reload]", null, new MlcWorldCommand()));
             commands.register("farm", "打开个人地皮农场菜单（暂仅管理员）",
                     new ExecutorCommand("farm", "打开个人地皮农场菜单",
-                            "/farm [menu|shop|sell|trust|untrust|members|privacy|info|repaste|give|grow]", "mlc.op", new FarmCommand()));
+                            "/farm [menu|shop|sell|trust|untrust|members|privacy|info|repaste|give|grow|preview]", "mlc.op", new FarmCommand()));
         });
 
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
