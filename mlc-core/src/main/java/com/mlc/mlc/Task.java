@@ -34,6 +34,11 @@ import com.mlc.mlc.mlcmain.items.recipes.*;
 import com.mlc.mlc.mlcmain.Joinlistener.*;
 
 import com.mlc.mlc.mlcmain.lobby.LobbyWorld;
+import com.mlc.mlc.mlcmain.mlcworld.MlcWorldCommand;
+import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenu;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmProtectionListener;
 import com.mlc.mlc.mlcmain.mail.command.MailCommand;
 import com.mlc.mlc.mlcmain.mail.listener.Maillistener;
 import com.mlc.mlc.mlcmain.mail.MailService;
@@ -94,6 +99,7 @@ public class Task {
     }
 
     public static void shutdown() {
+        MlcWorldService.shutdown();
         MailService.shutdown();
         if (fishingService != null) {
             fishingService.shutdown();
@@ -160,6 +166,8 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(new EnchantUpgradeMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new com.mlc.mlc.combat.AttributeCoreAnvilListener(), instance);
         Bukkit.getPluginManager().registerEvents(new Sleeplistener(), instance);
+        Bukkit.getPluginManager().registerEvents(new FarmProtectionListener(), instance);
+        Bukkit.getPluginManager().registerEvents(new FarmMenu(), instance);
         MailService.init();
         Bukkit.getPluginManager().registerEvents(new Maillistener(), instance);
         Bukkit.getPluginManager().registerEvents(new ServerJoinListener(instance), instance);
@@ -220,6 +228,12 @@ public class Task {
                     new ExecutorCommand("cosmetic", "打开时装中心", "/cosmetic", null, new CosmeticCommand()));
             commands.register("home","回到家",new ExecutorCommand("home","回到家",new home()));
             commands.register("sethome","设置家",new ExecutorCommand("sethome","设置家",new sethome()));
+            commands.register("mlcworld", "查看或管理 mlcworld（现实时间/季节/天气）",
+                    new ExecutorCommand("mlcworld", "查看或管理 mlcworld",
+                            "/mlcworld [info|tp|refresh|reload]", null, new MlcWorldCommand()));
+            commands.register("farm", "打开个人地皮农场菜单（暂仅管理员）",
+                    new ExecutorCommand("farm", "打开个人地皮农场菜单",
+                            "/farm [trust|untrust|members|privacy|info|repaste]", "mlc.op", new FarmCommand()));
         });
 
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
@@ -273,6 +287,7 @@ public class Task {
         Bukkit.updateRecipes();
         //加载世界
         LobbyWorld.init();
+        MlcWorldService.init(instance);
 
     }
 

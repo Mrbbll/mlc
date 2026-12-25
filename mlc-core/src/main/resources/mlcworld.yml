@@ -1,0 +1,70 @@
+# mlcworld 独立世界与现实同步日期/季节/天气配置
+
+world:
+  # 由插件自动创建/加载的世界名称
+  name: "mlcworld"
+  # 维度环境: NORMAL / NETHER / THE_END
+  environment: "NORMAL"
+  # 世界类型: NORMAL / FLAT / LARGE_BIOMES / AMPLIFIED
+  type: "FLAT"
+  # 生成结构（超平坦农场世界建议关闭）
+  generate-structures: false
+  # 固定种子，留空则随机生成
+  seed: ""
+  # 是否同时将大厅世界（mlc:lobbyworld）纳入现实时间/天气同步
+  sync-lobby: true
+
+calendar:
+  # 现实日期与昼夜时间采用的时区（IANA 时区 ID）
+  timezone: "Asia/Shanghai"
+  # 第 1 年 春 第 1 日对应的现实日期 (YYYY-MM-DD)
+  epoch-date: "2026-01-01"
+  # 每个季节持续的现实天数（4 季共 4 * 30 = 120 天为一年）
+  days-per-season: 30
+  # 昼夜时间与现实钟表同步间隔（单位：tick，20 tick = 1 秒；现实 3.6 秒 = 1 MC tick）
+  sync-interval-ticks: 40
+
+weather:
+  # 是否同步现实天气（使用免费的 Open-Meteo API，无需 API Key）
+  enabled: true
+  # 天气采集地点名称（仅用于展示）
+  location-name: "北京"
+  # 经纬度（默认：北京 39.9042, 116.4074）
+  latitude: 39.9042
+  longitude: 116.4074
+  # 刷新间隔（分钟）
+  refresh-interval-minutes: 15
+  # HTTP 请求超时时间（秒）
+  request-timeout-seconds: 10
+  # 可选：自定义天气 API 地址模板，留空则使用 Open-Meteo 默认地址
+  # 支持占位符：{lat}、{lon}
+  endpoint-template: ""
+
+# mlcworld 星露谷式个人地皮农场配置
+farm:
+  enabled: true
+  # 每人可用农场区边长（默认 128x128）
+  plot-size: 128
+  # 相邻地皮中心间距（默认 512 格，确保彼此看不到）
+  plot-spacing: 512
+  # 农场基准 Y 坐标（标准超平坦草方块顶面为 -60）
+  base-y: -60
+  # 新建地皮时自动粘贴的 FAWE 原理图路径（相对 plugins/mlc/）
+  # 文件不存在时会保留空白超平坦地面并在控制台提示，放入文件后新地皮或 /farm repaste 即可生效
+  template-schematic: "mlcworld/farm_template.schem"
+  # 原理图粘贴偏移（相对地皮中心与 base-y）
+  paste-offset:
+    x: 0
+    y: 0
+    z: 0
+  # 地皮传送出生点偏移（相对地皮中心与 base-y）
+  spawn-offset:
+    x: 0.5
+    y: 1.0
+    z: 0.5
+  # 进入 mlcworld 自动切换冒险模式（使用特殊农场工具改动），离开时恢复原模式
+  adventure-mode: true
+  # 默认允许其他玩家参观（主人可用 /farm privacy open|closed 切换）
+  default-allow-visit: true
+  # 启用地皮边界与协作权限保护（防止非成员改动、液体/活塞越界、爆炸破坏）
+  protect-borders: true

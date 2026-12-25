@@ -7,6 +7,7 @@ import com.mlc.mlc.mlcmain.items.itemmannager.Cratesitems;
 import com.mlc.mlc.mlcmain.items.itemmannager.Fesitems;
 import com.mlc.mlc.mlcmain.items.itemmannager.Mlcitems;
 import com.mlc.mlc.mlcmain.mlcitem.itemgui.Gui;
+import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
 import com.mlc.mlc.mlcmain.menu.buildershop;
 import com.mlc.mlc.mlcmain.menu.BuybackShop;
 import com.mlc.mlc.mlcmain.respacksender.packsender;
@@ -41,6 +42,10 @@ public class reload implements CommandExecutor {
         }
         if (!FishTreasureConfig.reload()) {
             commandSender.sendMessage(Component.text("钓鱼宝箱与奖励配置重载失败，保留原有配置，请查看控制台", NamedTextColor.RED));
+        }
+        MlcWorldService worldService = MlcWorldService.instance();
+        if (worldService != null && !worldService.reload()) {
+            commandSender.sendMessage(Component.text("mlcworld 配置重载失败，请查看控制台", NamedTextColor.RED));
         }
         Cratesitems.init();
         Fesitems.init();

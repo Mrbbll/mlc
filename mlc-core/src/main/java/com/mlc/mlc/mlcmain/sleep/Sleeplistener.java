@@ -1,6 +1,7 @@
 package com.mlc.mlc.mlcmain.sleep;
 
 import com.mlc.mlc.Mlc;
+import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
 import io.papermc.paper.event.player.PlayerDeepSleepEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
@@ -49,7 +50,9 @@ public class Sleeplistener implements Listener {
         instance.saveConfig();
 //        Bukkit.broadcast(Component.text(world.getTime()));
         //天气,时间
-        if(world.isThundering()&&world.getTime()<12530){
+        if (MlcWorldService.isManagedWorld(world)) {
+            player.sendMessage(Component.text("当前世界时间与天气同步现实，无法通过睡觉改变。").color(TextColor.fromHexString("#aaaaaa")));
+        } else if(world.isThundering()&&world.getTime()<12530){
             world.setThundering(false);
             world.setStorm(false);
             world.setWeatherDuration(0);
