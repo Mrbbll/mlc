@@ -69,7 +69,7 @@ public final class FishMarketMenu implements Listener {
     private static final int SLOT_NEXT = 50;
 
     private static final int[] MILESTONE_SLOTS = {46, 47, 51, 52};
-    private static final int[] BAIT_SLOTS = {20, 21, 23, 24};
+    private static final int[] BAIT_SLOTS = {20, 21, 22, 23, 24};
 
     private static FishDatabase sharedDatabase;
 
@@ -369,6 +369,7 @@ public final class FishMarketMenu implements Listener {
                 "<#c77dff>副手鱼饵使用说明",
                 "<#aab8b0>· 将鱼饵拿在<#d8e3dc>副手<#aab8b0>即可在钓鱼时自动生效",
                 "<#aab8b0>· 当鱼咬钩进入拉竿小游戏时即会消耗 1 个鱼饵",
+                "<#ff7b39>· 下界岩浆垂钓需手持「下界合金钓竿」并副手携带「耐高温鱼饵」",
                 "<#71877a>· 左键购买 1 个 · Shift + 左键购买 16 个"
         ));
 

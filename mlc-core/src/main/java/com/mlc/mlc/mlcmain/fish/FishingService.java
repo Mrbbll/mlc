@@ -54,6 +54,11 @@ public final class FishingService {
     }
 
     public void startMinigame(Player player, FishHook hook, EquipmentSlot rodHand, ItemStack bonusTreasure) {
+        startMinigame(player, hook, rodHand, bonusTreasure, false);
+    }
+
+    public void startMinigame(Player player, FishHook hook, EquipmentSlot rodHand,
+                              ItemStack bonusTreasure, boolean lavaFishing) {
         if (player == null || hook == null || !hook.isValid() || rodHand == null) return;
         UUID uid = player.getUniqueId();
         if (sessions.containsKey(uid)) return;
@@ -64,6 +69,14 @@ public final class FishingService {
         EquipmentSlot baitHand = (rodHand == EquipmentSlot.HAND) ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
         ItemStack baitStack = player.getInventory().getItem(baitHand);
         FishBait activeBait = FishBait.fromItem(baitStack);
+        boolean netheriteRod = FishItemFactory.isNetheriteRod(rod);
+        if (lavaFishing && (!netheriteRod || activeBait != FishBait.HEATPROOF)) {
+            effects.remove(player);
+            if (hook.isValid()) hook.remove();
+            player.sendActionBar(miniMessage.deserialize(
+                    "<#ff7b39>缺少下界合金钓竿或耐高温鱼饵，岩浆中的鱼挣脱了！"));
+            return;
+        }
         if (activeBait != null) {
             consumeOne(player, baitHand, baitStack);
             player.sendMessage(miniMessage.deserialize(
@@ -71,20 +84,24 @@ public final class FishingService {
             ));
         }
 
-        int luck = rod.getEnchantmentLevel(Enchantment.LUCK_OF_THE_SEA);
+        int luck = rod.getEnchantmentLevel(Enchantment.LUCK_OF_THE_SEA) + (netheriteRod ? 1 : 0);
         Location hookLoc = hook.getLocation();
-        Habitat habitat = FishSpecies.detectHabitat(hookLoc);
-        FishSpecies species = FishSpecies.rollSpecies(hookLoc, luck, activeBait);
+        Habitat detected = FishSpecies.detectHabitat(hookLoc);
+        Habitat effectiveHabitat = lavaFishing
+                ? (detected.isNether() ? detected : Habitat.NETHER_WASTES)
+                : (detected.isNether() ? Habitat.ANY : detected);
+        FishSpecies species = FishSpecies.rollSpecies(hookLoc, luck, activeBait, lavaFishing);
 
         effects.pause(player);
 
         MinigameSession session = new MinigameSession(
-                player, hook, rodHand, luck, activeBait, species, habitat.displayName(), bonusTreasure
+                player, hook, rodHand, luck, activeBait, species, effectiveHabitat.displayName(), bonusTreasure, lavaFishing
         );
         setupRound(session);
         sessions.put(uid, session);
 
-        player.playSound(player.getLocation(), Sound.ENTITY_FISHING_BOBBER_RETRIEVE, 0.7f, 1.3f);
+        player.playSound(player.getLocation(),
+                lavaFishing ? Sound.BLOCK_LAVA_POP : Sound.ENTITY_FISHING_BOBBER_RETRIEVE, 0.7f, 1.3f);
         renderActionBar(session);
     }
 
@@ -112,7 +129,7 @@ public final class FishingService {
             } else {
                 player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, 1.35f);
             }
-            spawnHookSplash(session.hook);
+            spawnHookSplash(session.hook, session.lavaFishing);
 
             if (session.currentRound >= session.totalRounds) {
                 sessions.remove(player.getUniqueId());
@@ -351,7 +368,12 @@ public final class FishingService {
         }
 
         if (hookLoc.getWorld() != null) {
-            hookLoc.getWorld().spawnParticle(Particle.SPLASH, hookLoc, 16, 0.25, 0.15, 0.25, 0.08);
+            if (session.lavaFishing) {
+                hookLoc.getWorld().spawnParticle(Particle.LAVA, hookLoc, 8, 0.25, 0.15, 0.25, 0.05);
+                hookLoc.getWorld().spawnParticle(Particle.FLAME, hookLoc, 14, 0.25, 0.15, 0.25, 0.05);
+            } else {
+                hookLoc.getWorld().spawnParticle(Particle.SPLASH, hookLoc, 16, 0.25, 0.15, 0.25, 0.08);
+            }
         }
     }
 
@@ -362,10 +384,15 @@ public final class FishingService {
         effects.remove(player);
     }
 
-    private static void spawnHookSplash(FishHook hook) {
+    private static void spawnHookSplash(FishHook hook, boolean lavaFishing) {
         if (hook != null && hook.isValid()) {
             Location loc = hook.getLocation();
-            loc.getWorld().spawnParticle(Particle.SPLASH, loc, 10, 0.2, 0.1, 0.2, 0.05);
+            if (lavaFishing) {
+                loc.getWorld().spawnParticle(Particle.FLAME, loc, 8, 0.2, 0.1, 0.2, 0.04);
+                loc.getWorld().spawnParticle(Particle.LAVA, loc, 3, 0.15, 0.08, 0.15, 0.02);
+            } else {
+                loc.getWorld().spawnParticle(Particle.SPLASH, loc, 10, 0.2, 0.1, 0.2, 0.05);
+            }
         }
     }
 
@@ -398,7 +425,9 @@ public final class FishingService {
         if (unbreaking > 0 && ThreadLocalRandom.current().nextInt(unbreaking + 1) != 0) {
             return;
         }
-        int maxDurability = rod.getType().getMaxDurability();
+        int maxDurability = damageable.hasMaxDamage()
+                ? damageable.getMaxDamage()
+                : rod.getType().getMaxDurability();
         int nextDamage = damageable.getDamage() + 1;
         if (nextDamage >= maxDurability) {
             player.getInventory().setItem(rodHand, null);
@@ -418,6 +447,7 @@ public final class FishingService {
         private final FishSpecies species;
         private final String habitatName;
         private final ItemStack bonusTreasure;
+        private final boolean lavaFishing;
         private final int totalRounds;
         private final int zoneHalfWidth;
         private final double speed;
@@ -433,7 +463,8 @@ public final class FishingService {
         private long lastStrikeMillis = 0L;
 
         private MinigameSession(Player player, FishHook hook, EquipmentSlot rodHand, int luck,
-                                FishBait activeBait, FishSpecies species, String habitatName, ItemStack bonusTreasure) {
+                                FishBait activeBait, FishSpecies species, String habitatName,
+                                ItemStack bonusTreasure, boolean lavaFishing) {
             this.player = player;
             this.hook = hook;
             this.rodHand = rodHand;
@@ -442,6 +473,7 @@ public final class FishingService {
             this.species = species;
             this.habitatName = habitatName;
             this.bonusTreasure = bonusTreasure;
+            this.lavaFishing = lavaFishing;
             FishRarity rarity = species.rarity();
             this.totalRounds = rarity.rounds();
             this.zoneHalfWidth = rarity.zoneHalfWidth();

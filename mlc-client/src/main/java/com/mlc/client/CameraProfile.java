@@ -6,12 +6,16 @@ import com.mlc.common.CameraState;
 final class CameraProfile {
     double offsetX, offsetY, offsetZ;
     double yawOffset, pitchOffset, distanceOffset, fovOffset;
+    int overheadRadius = 2;
+    double occlusionConeAngle = 45;
 
     void validate() {
         for (double value : new double[]{offsetX, offsetY, offsetZ, yawOffset, pitchOffset, distanceOffset,
-                fovOffset}) {
+                fovOffset, occlusionConeAngle}) {
             if (!Double.isFinite(value)) throw new IllegalArgumentException("Non-finite camera setting");
         }
+        overheadRadius = Math.clamp(overheadRadius, 0, 8);
+        occlusionConeAngle = Math.clamp(occlusionConeAngle, 5, 90);
     }
 
     CameraState restore(CameraState base) {

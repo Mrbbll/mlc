@@ -42,6 +42,7 @@ public final class MlcClient implements ClientModInitializer {
     public void onInitializeClient() {
         var camera = CameraController.INSTANCE;
         CameraControls.register();
+        CameraOcclusion.register();
         CameraCommands.register(() -> status.name());
         PayloadTypeRegistry.clientboundPlay().register(Bridge.TYPE, Bridge.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Bridge.TYPE, Bridge.CODEC);

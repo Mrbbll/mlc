@@ -5,6 +5,7 @@ import io.papermc.paper.registry.RegistryKey;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
 import com.mlc.mlc.mlcmain.fish.FishBait;
+import com.mlc.mlc.mlcmain.fish.FishItemFactory;
 import com.mlc.mlc.mlcmain.fish.FishTreasureConfig;
 import com.mlc.mlc.mlcmain.items.itemfunc.magnet.ItemMagnetManager;
 import org.bukkit.Material;
@@ -57,6 +58,8 @@ public class Mlcitems {
     public static ItemStack fishBaitRare;
     public static ItemStack fishBaitWeather;
     public static ItemStack fishBaitTreasure;
+    public static ItemStack fishBaitHeatproof;
+    public static ItemStack netheriteFishingRod;
     public static ItemStack fishTreasureChest;
     public static Map<Integer,ItemStack> itemsmap;
 
@@ -317,6 +320,8 @@ public class Mlcitems {
         fishBaitRare = FishBait.RARE.createItem(1);
         fishBaitWeather = FishBait.WEATHER.createItem(1);
         fishBaitTreasure = FishBait.TREASURE.createItem(1);
+        fishBaitHeatproof = FishBait.HEATPROOF.createItem(1);
+        netheriteFishingRod = FishItemFactory.createNetheriteRod();
         fishTreasureChest = FishTreasureConfig.createTreasureChest(1);
 
         itemsmap.put(1,backpack);
@@ -351,6 +356,8 @@ public class Mlcitems {
         itemsmap.put(30,fishBaitWeather);
         itemsmap.put(31,fishBaitTreasure);
         itemsmap.put(32,fishTreasureChest);
+        itemsmap.put(33,fishBaitHeatproof);
+        itemsmap.put(34,netheriteFishingRod);
     }
 
     private static ItemStack createAttributeCore(String coreId, String displayName, String modelKey,

@@ -133,7 +133,12 @@ public record FishSpecies(
         HIGHLAND("高山云瀑"),
         ARID("沙海绿洲"),
         MUSHROOM("菌丝秘境"),
-        END("末地虚空池");
+        END("末地虚空池"),
+        NETHER_WASTES("下界荒原"),
+        CRIMSON_FOREST("绯红森林"),
+        WARPED_FOREST("诡异森林"),
+        SOUL_SAND_VALLEY("灵魂沙峡谷"),
+        BASALT_DELTAS("玄武岩三角洲");
 
         private final String displayName;
 
@@ -143,6 +148,14 @@ public record FishSpecies(
 
         public String displayName() {
             return displayName;
+        }
+
+        public boolean isNether() {
+            return this == NETHER_WASTES
+                    || this == CRIMSON_FOREST
+                    || this == WARPED_FOREST
+                    || this == SOUL_SAND_VALLEY
+                    || this == BASALT_DELTAS;
         }
     }
 
@@ -404,7 +417,12 @@ public record FishSpecies(
             return Habitat.END;
         }
         if (environment == World.Environment.NETHER) {
-            return Habitat.ANY;
+            String biomeKey = rawBiomeKey == null ? "" : rawBiomeKey.toLowerCase(Locale.ROOT);
+            if (biomeKey.contains("crimson")) return Habitat.CRIMSON_FOREST;
+            if (biomeKey.contains("warped")) return Habitat.WARPED_FOREST;
+            if (biomeKey.contains("soul_sand")) return Habitat.SOUL_SAND_VALLEY;
+            if (biomeKey.contains("basalt")) return Habitat.BASALT_DELTAS;
+            return Habitat.NETHER_WASTES;
         }
         String biomeKey = rawBiomeKey == null ? "" : rawBiomeKey.toLowerCase(Locale.ROOT);
         if (biomeKey.contains("cave") || biomeKey.contains("deep_dark") || undergroundCave) {
@@ -462,20 +480,30 @@ public record FishSpecies(
     }
 
     public static FishSpecies rollSpecies(Location hookLoc, int luckOfTheSea) {
-        return rollSpecies(hookLoc, luckOfTheSea, null);
+        return rollSpecies(hookLoc, luckOfTheSea, null, false);
     }
 
     public static FishSpecies rollSpecies(Location hookLoc, int luckOfTheSea, FishBait bait) {
+        return rollSpecies(hookLoc, luckOfTheSea, bait, false);
+    }
+
+    public static FishSpecies rollSpecies(Location hookLoc, int luckOfTheSea, FishBait bait, boolean lavaFishing) {
         List<FishSpecies> speciesPool = loadedSpecies;
         World world = hookLoc.getWorld();
-        Habitat habitat = detectHabitat(hookLoc);
+        Habitat detected = detectHabitat(hookLoc);
+        Habitat habitat;
+        if (lavaFishing) {
+            habitat = detected.isNether() ? detected : Habitat.NETHER_WASTES;
+        } else {
+            habitat = detected.isNether() ? Habitat.ANY : detected;
+        }
         boolean isNight = world != null && world.getTime() >= 13000L && world.getTime() <= 23000L;
         boolean hasStorm = world != null && world.hasStorm();
         boolean isThundering = world != null && world.isThundering();
         boolean ignoreTimeWeather = bait == FishBait.WEATHER;
         int effectiveLuck = luckOfTheSea + switch (bait) {
             case RARE -> 3;
-            case TREASURE -> 1;
+            case TREASURE, HEATPROOF -> 1;
             case null, default -> 0;
         };
 
@@ -483,7 +511,11 @@ public record FishSpecies(
         double totalWeight = 0.0;
 
         for (FishSpecies species : speciesPool) {
-            if (species.habitat != Habitat.ANY && species.habitat != habitat) continue;
+            if (lavaFishing) {
+                if (species.habitat != habitat) continue;
+            } else {
+                if (species.habitat != Habitat.ANY && species.habitat != habitat) continue;
+            }
             if (!ignoreTimeWeather) {
                 if (species.time == TimeCondition.DAY && isNight) continue;
                 if (species.time == TimeCondition.NIGHT && !isNight) continue;
@@ -494,6 +526,15 @@ public record FishSpecies(
             double weight = weightFor(species, habitat, effectiveLuck);
             candidates.add(species);
             totalWeight += weight;
+        }
+
+        if (candidates.isEmpty() && lavaFishing) {
+            for (FishSpecies species : speciesPool) {
+                if (!species.habitat.isNether()) continue;
+                double weight = weightFor(species, habitat, effectiveLuck);
+                candidates.add(species);
+                totalWeight += weight;
+            }
         }
 
         if (candidates.isEmpty()) {

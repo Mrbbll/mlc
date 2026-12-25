@@ -12,7 +12,7 @@ public record CameraState(Mode mode, double anchorX, double anchorY, double anch
         anchorZ = limit(anchorZ, -30_000_000, 30_000_000);
         pitch = limit(pitch, 10, 89);
         yaw = Math.IEEEremainder(limit(yaw, -Double.MAX_VALUE, Double.MAX_VALUE), 360);
-        distance = limit(distance, 4, 80);
+        distance = limit(distance, 4, Double.MAX_VALUE);
         fov = limit(fov, 15, 90);
         lerpMs = Math.clamp(lerpMs, 0, 5000);
     }

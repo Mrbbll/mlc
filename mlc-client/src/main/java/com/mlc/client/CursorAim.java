@@ -90,8 +90,7 @@ public final class CursorAim {
 
         var direction = camera.getNearPlane(camera.getFov())
                 .getPointOnPlane((float)(2 * x / width - 1), (float)(1 - 2 * y / height)).normalize();
-        var block = client.level.clip(new ClipContext(origin, origin.add(direction.scale(256)),
-                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        var block = client.level.clip(CameraOcclusion.cursorRay(client, origin, origin.add(direction.scale(256))));
         // Only search as far as the first block. Bound sky rays to avoid querying distant chunks.
         double length = Math.min(origin.distanceTo(block.getLocation()), origin.distanceTo(player.position()) + 16);
         var end = origin.add(direction.scale(length));

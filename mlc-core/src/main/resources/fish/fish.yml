@@ -18,7 +18,7 @@ pricing:
 # - 内置鱼种（与 FishType 枚举同 id）可只修改需要覆盖的字段（如 base-price），也可加 enabled: false 禁用
 # - 也可以直接按相同格式新增自定义鱼种
 # - rarity 可选: COMMON, UNCOMMON, RARE, EPIC, LEGENDARY
-# - habitat 可选: ANY, RIVER, OCEAN, DEEP_OCEAN, WARM_OCEAN, COAST, SWAMP, JUNGLE, COLD, CAVE, PLAINS, FOREST, DARK_FOREST, CHERRY, HIGHLAND, ARID, MUSHROOM, END
+# - habitat 可选: ANY, RIVER, OCEAN, DEEP_OCEAN, WARM_OCEAN, COAST, SWAMP, JUNGLE, COLD, CAVE, PLAINS, FOREST, DARK_FOREST, CHERRY, HIGHLAND, ARID, MUSHROOM, END, NETHER_WASTES, CRIMSON_FOREST, WARPED_FOREST, SOUL_SAND_VALLEY, BASALT_DELTAS
 # - time 可选: ANY, DAY, NIGHT
 # - weather 可选: ANY, RAIN, THUNDER
 # - item-model（可选）: 预留自定义资源包模型，如 "mlc:fish/river_carp"
@@ -1534,3 +1534,303 @@ species:
     time: ANY
     weather: ANY
     flavor: 诞生于末地虚空边缘水脉的传说巨鳗，周身萦绕星辰紫焰。
+
+  magma_loach:
+    name: 熔岩泥鳅
+    material: COD
+    rarity: COMMON
+    min-cm: 18.0
+    max-cm: 40.0
+    base-price: 14.0
+    habitat: NETHER_WASTES
+    time: ANY
+    weather: ANY
+    flavor: 在滚烫岩浆表层穿梭自如的耐火小鱼，鱼皮带着余温。
+
+  quartz_dace:
+    name: 石英银鲦
+    material: COD
+    rarity: UNCOMMON
+    min-cm: 22.0
+    max-cm: 48.0
+    base-price: 22.0
+    habitat: NETHER_WASTES
+    time: ANY
+    weather: ANY
+    flavor: 鳞片如同下界石英般洁白闪亮，常在岩浆岸边集群游动。
+
+  glowstone_puffer:
+    name: 荧石河豚
+    material: PUFFERFISH
+    rarity: RARE
+    min-cm: 20.0
+    max-cm: 44.0
+    base-price: 38.0
+    habitat: NETHER_WASTES
+    time: ANY
+    weather: ANY
+    flavor: 鼓起时腹内宛如点亮一簇荧石，把暗红熔岩映得金亮。
+
+  blaze_barracuda:
+    name: 烈焰梭鱼
+    material: SALMON
+    rarity: EPIC
+    min-cm: 75.0
+    max-cm: 145.0
+    base-price: 72.0
+    habitat: NETHER_WASTES
+    time: ANY
+    weather: ANY
+    flavor: 背鳍燃着烈焰般的火纹，咬钩瞬间仿佛扯动烧红的铁链。
+
+  nether_gold_koi:
+    name: 赤金炎鲤
+    material: TROPICAL_FISH
+    rarity: LEGENDARY
+    min-cm: 88.0
+    max-cm: 175.0
+    base-price: 175.0
+    habitat: NETHER_WASTES
+    time: ANY
+    weather: ANY
+    flavor: 吸纳下界金矿脉与熔火灵气蜕变而成的神异锦鲤。
+
+  crimson_minnow:
+    name: 绯红小鱼
+    material: TROPICAL_FISH
+    rarity: COMMON
+    min-cm: 10.0
+    max-cm: 24.0
+    base-price: 15.0
+    habitat: CRIMSON_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 通体绯红如垂泪藤蔓，常躲在绯红菌岸边的熔岩湾里。
+
+  shroomlight_carp:
+    name: 菌光鲤
+    material: TROPICAL_FISH
+    rarity: UNCOMMON
+    min-cm: 30.0
+    max-cm: 62.0
+    base-price: 24.0
+    habitat: CRIMSON_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 鳞片间透着暖橙菌光，在暗红森林的火海旁格外显眼。
+
+  hoglin_catfish:
+    name: 獠牙熔鲶
+    material: SALMON
+    rarity: RARE
+    min-cm: 55.0
+    max-cm: 112.0
+    base-price: 42.0
+    habitat: CRIMSON_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 生着一对弯曲耐火獠牙的凶猛熔岩鲶鱼，脾气极其暴躁。
+
+  weeping_eel:
+    name: 垂泪焰鳗
+    material: SALMON
+    rarity: EPIC
+    min-cm: 90.0
+    max-cm: 175.0
+    base-price: 76.0
+    habitat: CRIMSON_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 尾鳍拖曳着炽红火星，如垂泪藤般在岩浆中缓缓舒展。
+
+  crimson_phoenix_fish:
+    name: 赤凰火龙鱼
+    material: TROPICAL_FISH
+    rarity: LEGENDARY
+    min-cm: 115.0
+    max-cm: 220.0
+    base-price: 185.0
+    habitat: CRIMSON_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 展开羽扇般燃烧鱼鳍的绯红王者，跃出岩浆时火雨纷飞。
+
+  warped_guppy:
+    name: 诡异孔雀鱼
+    material: TROPICAL_FISH
+    rarity: COMMON
+    min-cm: 8.0
+    max-cm: 18.0
+    base-price: 15.5
+    habitat: WARPED_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 青蓝与紫纹交织的奇特小鱼，丝毫不畏惧周遭炽热岩浆。
+
+  twisting_needlefish:
+    name: 缠怨针鱼
+    material: SALMON
+    rarity: UNCOMMON
+    min-cm: 38.0
+    max-cm: 76.0
+    base-price: 25.0
+    habitat: WARPED_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 细长青绿的身躯在熔岩中扭转穿行，速度极快。
+
+  ender_flame_puffer:
+    name: 青焰末影豚
+    material: PUFFERFISH
+    rarity: RARE
+    min-cm: 22.0
+    max-cm: 46.0
+    base-price: 44.0
+    habitat: WARPED_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 散发诡异青紫微光的河豚，偶会在鱼钩旁短距闪现。
+
+  warped_manta:
+    name: 幽蓝熔鲼
+    material: TROPICAL_FISH
+    rarity: EPIC
+    min-cm: 120.0
+    max-cm: 215.0
+    base-price: 80.0
+    habitat: WARPED_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 翼展如蓝绿菌伞的熔岩巨鲼，滑翔过岩浆时几乎无声。
+
+  abyssal_warp_dragon:
+    name: 诡林溟龙鱼
+    material: SALMON
+    rarity: LEGENDARY
+    min-cm: 155.0
+    max-cm: 290.0
+    base-price: 192.0
+    habitat: WARPED_FOREST
+    time: ANY
+    weather: ANY
+    flavor: 栖息在诡异森林深处岩浆湖的幽蓝神兽，鳞片透着虚空火光。
+
+  ash_goby:
+    name: 玄灰虾虎
+    material: COD
+    rarity: COMMON
+    min-cm: 12.0
+    max-cm: 26.0
+    base-price: 16.0
+    habitat: SOUL_SAND_VALLEY
+    time: ANY
+    weather: ANY
+    flavor: 覆着一层灰白骨灰般保护膜的底栖小鱼，静伏在灵魂沙畔。
+
+  soul_lantern_fish:
+    name: 魂火灯鱼
+    material: TROPICAL_FISH
+    rarity: UNCOMMON
+    min-cm: 20.0
+    max-cm: 44.0
+    base-price: 26.0
+    habitat: SOUL_SAND_VALLEY
+    time: ANY
+    weather: ANY
+    flavor: 额前挂着幽蓝灵魂火光囊，在峡谷浓雾下显得格外凄美。
+
+  bone_sturgeon:
+    name: 白骨冥鲟
+    material: SALMON
+    rarity: RARE
+    min-cm: 72.0
+    max-cm: 145.0
+    base-price: 45.0
+    habitat: SOUL_SAND_VALLEY
+    time: ANY
+    weather: ANY
+    flavor: 体表覆着骨板般坚硬的白甲，是灵魂沙峡谷古老的化石鱼。
+
+  ghast_ray:
+    name: 恶魂幽蝠鲼
+    material: TROPICAL_FISH
+    rarity: EPIC
+    min-cm: 110.0
+    max-cm: 205.0
+    base-price: 82.0
+    habitat: SOUL_SAND_VALLEY
+    time: ANY
+    weather: ANY
+    flavor: 苍白宽扁的鱼身带着长长哀鸣声，浮上岩浆面时宛如幽灵。
+
+  soul_reaper_eel:
+    name: 青魂冥皇鳗
+    material: SALMON
+    rarity: LEGENDARY
+    min-cm: 170.0
+    max-cm: 320.0
+    base-price: 198.0
+    habitat: SOUL_SAND_VALLEY
+    time: ANY
+    weather: ANY
+    flavor: 周身燃烧苍蓝灵魂烈焰的传说巨鳗，据说能吞吐峡谷回响。
+
+  cinder_smelt:
+    name: 余烬银鱼
+    material: COD
+    rarity: COMMON
+    min-cm: 14.0
+    max-cm: 30.0
+    base-price: 16.0
+    habitat: BASALT_DELTAS
+    time: ANY
+    weather: ANY
+    flavor: 在玄武岩柱间飞溅的岩浆塘中穿梭，全身泛着暗红炭光。
+
+  obsidian_snapper:
+    name: 黑曜石鲷
+    material: COD
+    rarity: UNCOMMON
+    min-cm: 32.0
+    max-cm: 68.0
+    base-price: 26.5
+    habitat: BASALT_DELTAS
+    time: ANY
+    weather: ANY
+    flavor: 鳞片坚硬如冷却后的黑曜石，咬合力惊人。
+
+  magma_cube_puffer:
+    name: 熔浆弹跳豚
+    material: PUFFERFISH
+    rarity: RARE
+    min-cm: 24.0
+    max-cm: 52.0
+    base-price: 46.0
+    habitat: BASALT_DELTAS
+    time: ANY
+    weather: ANY
+    flavor: 会像岩浆怪一样鼓胀弹跳的奇特河豚，表皮裂纹渗出火光。
+
+  basalt_coelacanth:
+    name: 玄武古棘鱼
+    material: SALMON
+    rarity: EPIC
+    min-cm: 115.0
+    max-cm: 210.0
+    base-price: 84.0
+    habitat: BASALT_DELTAS
+    time: ANY
+    weather: ANY
+    flavor: 披着厚重火山岩甲的古老鱼类，在最狂暴的熔岩池中依旧沉稳。
+
+  netherite_leviathan:
+    name: 残骸熔龙鲟
+    material: SALMON
+    rarity: LEGENDARY
+    min-cm: 195.0
+    max-cm: 360.0
+    base-price: 215.0
+    habitat: BASALT_DELTAS
+    time: ANY
+    weather: ANY
+    flavor: 啃食远古残骸锻就合金鳞甲的熔海至尊，拉竿重若千钧。

@@ -16,28 +16,29 @@ baits:
   rare: 35.0
   weather: 40.0
   treasure: 45.0
+  heatproof: 30.0
 
 # 钓鱼图鉴阶梯奖励（最多展示前 4 档）
 milestones:
-  tier_15:
-    required: 15
+  tier_20:
+    required: 20
     title: 初入渔门
     money: 150.0
     chests: 1
-  tier_45:
-    required: 45
+  tier_60:
+    required: 60
     title: 湖海游钓
     money: 450.0
     chests: 2
-  tier_85:
-    required: 85
+  tier_105:
+    required: 105
     title: 垂钓宗师
     money: 1000.0
     chests: 4
   tier_all:
-    required: 126
+    required: 151
     title: 万鱼图鉴全收集
-    money: 3000.0
+    money: 3500.0
     chests: 6
 
 # 钓鱼宝箱（沉船宝箱）掉落与奖池配置
@@ -59,7 +60,7 @@ treasure:
   #   money    - 水晶币（amount-min ~ amount-max）
   #   material - 原版物品（id 为 Material 名称，amount-min ~ amount-max）
   #   mlcitem  - Mlcitems 编号（16强化符文 / 17保护符文 / 19修复符文 / 20稳定符文 / 21~24属性核心 / 27黄金什锦果）
-  #   bait     - 鱼饵（id 为 swift / rare / weather / treasure）
+  #   bait     - 鱼饵（id 为 swift / rare / weather / treasure / heatproof）
   rewards:
     coins_small:
       type: money
@@ -210,3 +211,11 @@ treasure:
       amount-min: 2
       amount-max: 4
       name: 寻宝鱼饵
+
+    bait_heatproof:
+      type: bait
+      id: heatproof
+      weight: 8
+      amount-min: 2
+      amount-max: 4
+      name: 耐高温鱼饵

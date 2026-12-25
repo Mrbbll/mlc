@@ -28,7 +28,9 @@ public enum FishBait {
     WEATHER("weather", "异象鱼饵", Material.GLOW_INK_SAC, "<#4cc9f0>", 30.0,
             "无视昼夜与雨雷限制，体长额外 +5%"),
     TREASURE("treasure", "寻宝鱼饵", Material.AMETHYST_SHARD, "<#ffd166>", 35.0,
-            "大幅提升沉船宝箱掉率，略微提升稀有度");
+            "大幅提升沉船宝箱掉率，略微提升稀有度"),
+    HEATPROOF("heatproof", "耐高温鱼饵", Material.MAGMA_CREAM, "<#ff7b39>", 30.0,
+            "下界岩浆垂钓专用（需搭配下界合金钓竿），略微提升稀有度");
 
     public static final NamespacedKey KEY_FISH_BAIT = new NamespacedKey(Mlc.instance, "fish_bait");
 

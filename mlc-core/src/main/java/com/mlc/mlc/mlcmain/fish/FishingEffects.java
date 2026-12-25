@@ -15,14 +15,23 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPa
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
+import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Vector;
+
+import static com.mlc.mlc.Mlc.miniMessage;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -110,7 +119,29 @@ public final class FishingEffects {
 
     /** 抛竿事件发生在实体加入世界之前，首次检查留到下一个 tick。 */
     public void cast(Player player, FishHook hook) {
-        hooks.put(player.getUniqueId(), new FloatState(player, hook, nextDelay()));
+        cast(player, hook, EquipmentSlot.HAND);
+    }
+
+    public void cast(Player player, FishHook hook, EquipmentSlot rodHand) {
+        hooks.put(player.getUniqueId(), new FloatState(player, hook, rodHand == null ? EquipmentSlot.HAND : rodHand, nextDelay()));
+    }
+
+    public boolean isLavaBiting(Player player, FishHook hook) {
+        if (player == null) return false;
+        FloatState state = hooks.get(player.getUniqueId());
+        return state != null
+                && state.inLavaMode
+                && !state.paused
+                && state.lavaBiteTicks > 0
+                && (hook == null || state.hook.getUniqueId().equals(hook.getUniqueId()));
+    }
+
+    public boolean isLavaHook(Player player, FishHook hook) {
+        if (player == null) return false;
+        FloatState state = hooks.get(player.getUniqueId());
+        return state != null
+                && state.inLavaMode
+                && (hook == null || state.hook.getUniqueId().equals(hook.getUniqueId()));
     }
 
     /** 仅响应真正的原版咬钩事件；不会取消事件或修改其战利品。 */
@@ -134,6 +165,7 @@ public final class FishingEffects {
         FloatState state = hooks.get(player.getUniqueId());
         if (state != null) {
             state.paused = true;
+            state.lavaBiteTicks = 0;
             if (state.fakeTicks > 0) {
                 state.fakeTicks = 0;
                 resetVisualPosition(state);
@@ -167,7 +199,42 @@ public final class FishingEffects {
             Location location = hook.getLocation();
             worlds.computeIfAbsent(location.getWorld().getUID(), ignored -> new ArrayList<>())
                     .add(new HookPosition(location.getX(), location.getY(), location.getZ()));
+            if (state.inLavaMode) {
+                hook.setFireTicks(0);
+                hook.setVisualFire(TriState.FALSE);
+            }
             if (state.paused) return false;
+
+            if (!state.inLavaMode && isHookInLava(location)) {
+                ItemStack rod = state.player.getInventory().getItem(state.rodHand);
+                EquipmentSlot baitHand = state.rodHand == EquipmentSlot.HAND ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
+                FishBait bait = FishBait.fromItem(state.player.getInventory().getItem(baitHand));
+                if (!FishItemFactory.isNetheriteRod(rod) || bait != FishBait.HEATPROOF) {
+                    if (!state.warnedMissingGear) {
+                        state.warnedMissingGear = true;
+                        state.player.sendActionBar(miniMessage.deserialize(
+                                "<#ff7b39>岩浆太烫了！需手持 <#ffd166>下界合金钓竿 <#ff7b39>并副手携带 <#ffd166>耐高温鱼饵"));
+                    }
+                    return false;
+                }
+                state.inLavaMode = true;
+                state.lavaSurfaceY = findLavaSurfaceY(location);
+                state.lavaWaitTicks = rollLavaWaitTicks(rod);
+                state.lavaBiteTicks = 0;
+                state.lavaTickAge = 0;
+                hook.setInvulnerable(true);
+                hook.setVisualFire(TriState.FALSE);
+                hook.setFireTicks(0);
+                hook.setGravity(false);
+                Location surfLoc = location.clone();
+                surfLoc.setY(state.lavaSurfaceY);
+                hook.teleport(surfLoc);
+                return false;
+            }
+
+            if (state.inLavaMode) {
+                return tickLavaHook(state, hook, location);
+            }
 
             if (state.fakeTicks > 0) {
                 int elapsed = FAKE_ANIMATION_TICKS - state.fakeTicks + 1;
@@ -263,6 +330,138 @@ public final class FishingEffects {
                 || (type == ApproachType.SPLASH && (count == 2 || count == 3) && speed == 0.0f);
     }
 
+    private boolean tickLavaHook(FloatState state, FishHook hook, Location location) {
+        Player player = state.player;
+        if (!player.isOnline() || player.isDead() || !player.getWorld().equals(location.getWorld())
+                || player.getLocation().distanceSquared(location) > 36.0 * 36.0) {
+            hook.remove();
+            return true;
+        }
+        ItemStack rod = player.getInventory().getItem(state.rodHand);
+        EquipmentSlot baitHand = state.rodHand == EquipmentSlot.HAND ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
+        if (!FishItemFactory.isNetheriteRod(rod) || FishBait.fromItem(player.getInventory().getItem(baitHand)) != FishBait.HEATPROOF) {
+            hook.setGravity(true);
+            state.inLavaMode = false;
+            state.lavaBiteTicks = 0;
+            return false;
+        }
+        if (!isHookNearLava(location, state.lavaSurfaceY)) {
+            hook.setGravity(true);
+            state.inLavaMode = false;
+            state.lavaBiteTicks = 0;
+            return false;
+        }
+
+        state.lavaTickAge++;
+        World world = location.getWorld();
+
+        if (state.lavaBiteTicks > 0) {
+            state.lavaBiteTicks--;
+            double targetY = state.lavaSurfaceY - 0.28 + 0.08 * Math.sin(state.lavaTickAge * 0.8);
+            hook.setVelocity(new Vector(0.0, (targetY - location.getY()) * 0.45, 0.0));
+            if (state.lavaTickAge % 3 == 0) {
+                world.spawnParticle(Particle.LAVA, location.getX(), state.lavaSurfaceY + 0.05, location.getZ(),
+                        2, 0.15, 0.05, 0.15, 0.02);
+                world.spawnParticle(Particle.FLAME, location.getX(), state.lavaSurfaceY + 0.1, location.getZ(),
+                        3, 0.16, 0.05, 0.16, 0.02);
+            }
+            if (state.lavaBiteTicks == 0) {
+                state.lavaWaitTicks = rollLavaWaitTicks(rod);
+                player.sendActionBar(miniMessage.deserialize("<#aab8b0>岩浆中的鱼松口游走了……"));
+            }
+            return false;
+        }
+
+        if (state.fakeTicks > 0) {
+            int elapsed = FAKE_ANIMATION_TICKS - state.fakeTicks + 1;
+            double offset = fakeOffset(elapsed);
+            double prevOffset = elapsed == 1 ? 0.0 : fakeOffset(elapsed - 1);
+            sendVisualMotion(state, offset, offset - prevOffset);
+            state.fakeTicks--;
+            if (state.fakeTicks == 0) {
+                resetVisualPosition(state);
+            }
+        } else if (state.lavaWaitTicks > 60 && --state.delay <= 0) {
+            state.fakeTicks = FAKE_ANIMATION_TICKS;
+            state.delay = nextDelay();
+            double firstOffset = fakeOffset(1);
+            sendVisualMotion(state, firstOffset, -0.35);
+            world.spawnParticle(Particle.LAVA, location.getX(), state.lavaSurfaceY + 0.06, location.getZ(),
+                    3, 0.14, 0.04, 0.14, 0.02);
+            player.playSound(location, Sound.BLOCK_LAVA_POP, 0.35f, 1.2f);
+            state.fakeTicks--;
+        }
+
+        double targetY = state.lavaSurfaceY + 0.04 * Math.sin(state.lavaTickAge * 0.16);
+        hook.setVelocity(new Vector(0.0, (targetY - location.getY()) * 0.35, 0.0));
+        if (state.lavaTickAge % 8 == 0) {
+            world.spawnParticle(Particle.SMOKE, location.getX(), state.lavaSurfaceY + 0.08, location.getZ(),
+                    1, 0.08, 0.03, 0.08, 0.01);
+        }
+
+        state.lavaWaitTicks--;
+        if (state.lavaWaitTicks <= 0) {
+            if (state.fakeTicks > 0) {
+                state.fakeTicks = 0;
+                resetVisualPosition(state);
+            }
+            state.delay = 60 + nextDelay();
+            state.lavaBiteTicks = 45;
+            player.playSound(location, Sound.BLOCK_LAVA_POP, 1.0f, 0.8f);
+            player.playSound(location, Sound.ENTITY_FISHING_BOBBER_SPLASH, 0.7f, 0.7f);
+            world.spawnParticle(Particle.LAVA, location.getX(), state.lavaSurfaceY + 0.1, location.getZ(),
+                    8, 0.2, 0.05, 0.2, 0.05);
+            world.spawnParticle(Particle.FLAME, location.getX(), state.lavaSurfaceY + 0.12, location.getZ(),
+                    12, 0.22, 0.06, 0.22, 0.04);
+            player.showTitle(Title.title(miniMessage.deserialize("<#ff7b39>岩浆中有鱼咬钩！"),
+                    Component.text("右键收竿", NamedTextColor.YELLOW), BITE_TIMES));
+        }
+        return false;
+    }
+
+    private static boolean isHookInLava(Location loc) {
+        if (loc.getWorld() == null) return false;
+        Material here = loc.getBlock().getType();
+        Material above = loc.clone().add(0, 0.35, 0).getBlock().getType();
+        Material below = loc.clone().add(0, -0.25, 0).getBlock().getType();
+        return here == Material.LAVA || above == Material.LAVA || below == Material.LAVA;
+    }
+
+    private static boolean isHookNearLava(Location loc, double surfaceY) {
+        if (loc.getWorld() == null) return false;
+        if (Math.abs(loc.getY() - surfaceY) > 2.0) return false;
+        int bx = loc.getBlockX();
+        int bz = loc.getBlockZ();
+        int by = (int) Math.floor(surfaceY - 0.1);
+        World world = loc.getWorld();
+        return world.getBlockAt(bx, by, bz).getType() == Material.LAVA
+                || world.getBlockAt(bx, by - 1, bz).getType() == Material.LAVA;
+    }
+
+    private static double findLavaSurfaceY(Location loc) {
+        World world = loc.getWorld();
+        int x = loc.getBlockX();
+        int z = loc.getBlockZ();
+        int y = loc.getBlockY();
+        if (world.getBlockAt(x, y, z).getType() != Material.LAVA && world.getBlockAt(x, y - 1, z).getType() == Material.LAVA) {
+            y = y - 1;
+        }
+        for (int i = 0; i < 5; i++) {
+            if (world.getBlockAt(x, y + 1, z).getType() == Material.LAVA) {
+                y++;
+            } else {
+                break;
+            }
+        }
+        return y + 0.88;
+    }
+
+    private static int rollLavaWaitTicks(ItemStack rod) {
+        int lure = rod != null ? rod.getEnchantmentLevel(Enchantment.LURE) : 0;
+        int base = ThreadLocalRandom.current().nextInt(100, 321);
+        return Math.max(40, base - lure * 45);
+    }
+
     private static int nextDelay() {
         return ThreadLocalRandom.current().nextInt(FAKE_MIN_TICKS, FAKE_MAX_TICKS + 1);
     }
@@ -270,13 +469,21 @@ public final class FishingEffects {
     private static final class FloatState {
         private final Player player;
         private final FishHook hook;
+        private final EquipmentSlot rodHand;
         private int delay;
         private int fakeTicks;
         private boolean paused;
+        private boolean inLavaMode;
+        private boolean warnedMissingGear;
+        private double lavaSurfaceY;
+        private int lavaWaitTicks;
+        private int lavaBiteTicks;
+        private int lavaTickAge;
 
-        private FloatState(Player player, FishHook hook, int delay) {
+        private FloatState(Player player, FishHook hook, EquipmentSlot rodHand, int delay) {
             this.player = player;
             this.hook = hook;
+            this.rodHand = rodHand;
             this.delay = delay;
         }
     }

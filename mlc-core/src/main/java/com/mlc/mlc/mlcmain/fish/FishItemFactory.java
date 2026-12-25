@@ -3,8 +3,10 @@ package com.mlc.mlc.mlcmain.fish;
 import com.mlc.mlc.Mlc;
 import com.mlc.mlc.mlcmain.fish.FishSpecies.FishRarity;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -32,6 +34,8 @@ public final class FishItemFactory {
     public static final NamespacedKey KEY_FISH_PRICE = new NamespacedKey(Mlc.instance, "fish_price");
     public static final NamespacedKey KEY_FISH_CRIT = new NamespacedKey(Mlc.instance, "fish_crit");
     public static final NamespacedKey KEY_FISH_TRAIT = new NamespacedKey(Mlc.instance, "fish_trait");
+    public static final NamespacedKey KEY_NETHERITE_ROD = new NamespacedKey(Mlc.instance, "netherite_fishing_rod");
+    public static final int NETHERITE_ROD_MAX_DURABILITY = 384;
 
     private static final String[] TRAITS = {
             "活蹦乱跳", "鳞光闪耀", "肥美饱满", "身手矫健",
@@ -119,6 +123,33 @@ public final class FishItemFactory {
 
         item.setItemMeta(meta);
         return item;
+    }
+
+    public static ItemStack createNetheriteRod() {
+        ItemStack rod = ItemStack.of(Material.FISHING_ROD);
+        ItemMeta meta = rod.getItemMeta();
+        meta.itemName(miniMessage.deserialize("<b><#ff7b39>下界合金钓竿"));
+        meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        meta.setFireResistant(true);
+        if (meta instanceof Damageable damageable) {
+            damageable.setMaxDamage(NETHERITE_ROD_MAX_DURABILITY);
+        }
+        meta.lore(List.of(
+                miniMessage.deserialize("<!i><#aab8b0>以远古合金与耐火丝线锻造而成的特制钓竿"),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>免疫火焰与岩浆烧毁，最大耐久提升至 <#ffd166>"
+                        + NETHERITE_ROD_MAX_DURABILITY),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>副手携带 <#ff7b39>耐高温鱼饵 <#d8e3dc>可在下界岩浆中垂钓"),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>垂钓时额外提供 <#ffd166>+1 <#d8e3dc>等效海之眷顾")
+        ));
+        meta.getPersistentDataContainer().set(KEY_NETHERITE_ROD, PersistentDataType.BYTE, (byte) 1);
+        rod.setItemMeta(meta);
+        return rod;
+    }
+
+    public static boolean isNetheriteRod(ItemStack item) {
+        if (item == null || item.getType() != Material.FISHING_ROD || !item.hasItemMeta()) return false;
+        ItemMeta meta = item.getItemMeta();
+        return meta != null && meta.getPersistentDataContainer().has(KEY_NETHERITE_ROD, PersistentDataType.BYTE);
     }
 
     public static boolean isCustomFish(ItemStack item) {

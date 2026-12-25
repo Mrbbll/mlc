@@ -2,6 +2,7 @@ package com.mlc.client.mixin;
 
 import com.mlc.client.CameraController;
 import com.mlc.client.CameraControls;
+import com.mlc.client.CameraOcclusion;
 import com.mlc.client.CursorAim;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -42,6 +43,7 @@ abstract class CameraMixin {
         setPosition(pose.pos().x(), pose.pos().y(), pose.pos().z());
         fov = (float) pose.fov();
         detached = true;
+        if (center != null) CameraOcclusion.update(pose.pos(), getCameraEntityPartialTicks(delta));
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))

@@ -62,7 +62,7 @@ public final class FishingListener implements Listener {
                         hook.setWaitTime(minWait, maxWait);
                     }
                 }
-                effects.cast(player, hook);
+                effects.cast(player, hook, rodHand);
             }
             case BITE -> effects.bite(player, event.getHook());
             case LURED, FAILED_ATTEMPT -> { }
@@ -80,9 +80,20 @@ public final class FishingListener implements Listener {
                     }
                 }
                 event.setCancelled(true);
-                service.startMinigame(player, event.getHook(), rodHand, bonusTreasure);
+                service.startMinigame(player, event.getHook(), rodHand, bonusTreasure, false);
             }
-            case CAUGHT_ENTITY, REEL_IN, IN_GROUND -> effects.remove(player);
+            case REEL_IN, IN_GROUND -> {
+                if (effects.isLavaBiting(player, event.getHook())) {
+                    EquipmentSlot rodHand = resolveRodHand(player, event.getHand());
+                    if (rodHand != null) {
+                        event.setCancelled(true);
+                        service.startMinigame(player, event.getHook(), rodHand, null, true);
+                        return;
+                    }
+                }
+                effects.remove(player);
+            }
+            case CAUGHT_ENTITY -> effects.remove(player);
         }
     }
 

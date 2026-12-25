@@ -25,6 +25,9 @@ public final class CameraControls {
     private static CameraProfile profile = new CameraProfile();
     private static CameraState base;
 
+    static int overheadRadius() { return profile.overheadRadius; }
+    static double occlusionConeAngle() { return profile.occlusionConeAngle; }
+
     private enum Control {
         RESET(KEY_HOME), SAVE(KEY_END), TOGGLE(KEY_F7);
 
@@ -51,6 +54,7 @@ public final class CameraControls {
     }
 
     static void apply(CameraState state) {
+        if (state.mode() == CameraState.Mode.NORMAL) CameraOcclusion.clear();
         CursorAim.changeMode(state.mode() == CameraState.Mode.ARENA_FIXED);
         if (state.mode() == CameraState.Mode.ARENA_FIXED) {
             // The wire format keeps its legacy anchor. Follow mode uses player-relative offsets.
@@ -67,6 +71,7 @@ public final class CameraControls {
     }
 
     static void reset(boolean disconnect) {
+        CameraOcclusion.clear();
         base = null;
         CAMERA.reset();
         CursorAim.reset(disconnect);
