@@ -31,10 +31,13 @@ import java.util.Set;
 public final class ClientCropRenderer {
     private static final double CENTER_Y_OFFSET = 1.4375;
     private static final int CHECK_INTERVAL_TICKS = 20;
+    private static final long PREDICT_TTL_NANOS = 2_000_000_000L;
+    private static final Identifier WATERING_CAN_MODEL = Identifier.parse("mlc:crops/watering_can");
 
     private static final Map<CropKey, String> desiredModels = new HashMap<>();
     private static final Map<CropKey, Boolean> cropWatered = new HashMap<>();
     private static final Set<CropKey> wateredFarmland = new HashSet<>();
+    private static final Map<CropKey, Long> predictedWetUntil = new HashMap<>();
     private static final Map<CropKey, Integer> spawnedIds = new HashMap<>();
     private static int nextLocalId = -2_000_000;
     private static int tickCounter = 0;
@@ -61,6 +64,7 @@ public final class ClientCropRenderer {
         for (CropSyncState.CropPos pos : state.wateredRemove()) {
             CropKey key = new CropKey(pos.x(), pos.y(), pos.z());
             wateredFarmland.remove(key);
+            predictedWetUntil.remove(key);
             if (!Boolean.TRUE.equals(cropWatered.get(key))) {
                 applyMoisture(level, key, false);
             }
@@ -68,12 +72,14 @@ public final class ClientCropRenderer {
         for (CropSyncState.CropPos pos : state.wateredUpsert()) {
             CropKey key = new CropKey(pos.x(), pos.y(), pos.z());
             wateredFarmland.add(key);
+            predictedWetUntil.remove(key);
             applyMoisture(level, key, true);
         }
         for (CropSyncState.CropEntry entry : state.upsert()) {
             CropKey key = new CropKey(entry.x(), entry.y(), entry.z());
             desiredModels.put(key, entry.modelKey());
             cropWatered.put(key, entry.watered());
+            predictedWetUntil.remove(key);
             applyMoisture(level, key, entry.watered() || wateredFarmland.contains(key));
             if (level != null && level.hasChunk(entry.x() >> 4, entry.z() >> 4)) {
                 spawnOrUpdate(level, key, entry.modelKey());
@@ -84,19 +90,50 @@ public final class ClientCropRenderer {
     }
 
     /**
+     * 本地乐观预测：玩家手持铁制水壶右键耕地时 0ms 变湿，等待服务端权威包覆盖（超时自动回滚）。
+     */
+    public static void predictWatering(ClientLevel level, ItemStack handItem, BlockPos pos) {
+        if (level == null || handItem == null || handItem.isEmpty()) {
+            return;
+        }
+        Identifier model = handItem.get(DataComponents.ITEM_MODEL);
+        if (!WATERING_CAN_MODEL.equals(model)) {
+            return;
+        }
+        if (!level.getBlockState(pos).is(Blocks.FARMLAND)) {
+            return;
+        }
+        CropKey key = new CropKey(pos.getX(), pos.getY(), pos.getZ());
+        predictedWetUntil.put(key, System.nanoTime() + PREDICT_TTL_NANOS);
+        applyMoisture(level, key, true);
+    }
+
+    /**
      * 定期对已加载/已卸载区块做作物模型与耕地湿润度对账，防止区块重加载后状态丢失。
      */
     public static void tick(ClientLevel level) {
         if (level == null) {
             return;
         }
-        if (desiredModels.isEmpty() && spawnedIds.isEmpty() && wateredFarmland.isEmpty()) {
+        if (desiredModels.isEmpty() && spawnedIds.isEmpty() && wateredFarmland.isEmpty() && predictedWetUntil.isEmpty()) {
             return;
         }
         if (++tickCounter < CHECK_INTERVAL_TICKS) {
             return;
         }
         tickCounter = 0;
+
+        long now = System.nanoTime();
+        Iterator<Map.Entry<CropKey, Long>> predIt = predictedWetUntil.entrySet().iterator();
+        while (predIt.hasNext()) {
+            Map.Entry<CropKey, Long> pe = predIt.next();
+            if (now >= pe.getValue()) {
+                CropKey key = pe.getKey();
+                predIt.remove();
+                boolean serverWet = Boolean.TRUE.equals(cropWatered.get(key)) || wateredFarmland.contains(key);
+                applyMoisture(level, key, serverWet);
+            }
+        }
 
         Iterator<Map.Entry<CropKey, Integer>> it = spawnedIds.entrySet().iterator();
         while (it.hasNext()) {
@@ -118,7 +155,9 @@ public final class ClientCropRenderer {
             if (!spawnedIds.containsKey(key)) {
                 spawnOrUpdate(level, key, e.getValue());
             }
-            applyMoisture(level, key, Boolean.TRUE.equals(cropWatered.get(key)) || wateredFarmland.contains(key));
+            if (!predictedWetUntil.containsKey(key)) {
+                applyMoisture(level, key, Boolean.TRUE.equals(cropWatered.get(key)) || wateredFarmland.contains(key));
+            }
         }
 
         for (CropKey key : wateredFarmland) {
@@ -138,6 +177,7 @@ public final class ClientCropRenderer {
         desiredModels.clear();
         cropWatered.clear();
         wateredFarmland.clear();
+        predictedWetUntil.clear();
         tickCounter = 0;
     }
 

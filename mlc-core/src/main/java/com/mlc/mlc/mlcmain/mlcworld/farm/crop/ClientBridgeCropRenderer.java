@@ -7,21 +7,40 @@ import com.mlc.mlc.mlcmain.mlcworld.farm.FarmService;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 /**
- * 基于 {@code mlc:bridge} 协议的纯客户端作物渲染同步器（服务端 0 实体）。
+ * 作物与耕地湿润度双轨渲染分发器（服务端 0 实体、0 额外方块写入）：
+ * <ul>
+ *   <li>已安装 {@code mlc-client} MOD 的玩家：走 {@code mlc:bridge} 协议纯客户端渲染。</li>
+ *   <li>未安装 MOD 的原版玩家：走 {@link PacketEventsCropFallback} 虚拟发包兼容渲染。</li>
+ * </ul>
  */
 public final class ClientBridgeCropRenderer implements CropRenderer {
     private static final int MAX_ENTRIES_PER_PACKET = 200;
 
     private final FarmService farmService;
+    private final CropDatabase database;
+    private final PacketEventsCropFallback fallback;
 
-    public ClientBridgeCropRenderer(FarmService farmService) {
+    public ClientBridgeCropRenderer(JavaPlugin plugin, FarmService farmService,
+                                    CropItemFactory itemFactory, CropDatabase database, CropRegistry registry) {
         this.farmService = farmService;
+        this.database = database;
+        this.fallback = new PacketEventsCropFallback(plugin, itemFactory, this, database, registry);
+    }
+
+    void shutdown() {
+        fallback.shutdown();
+    }
+
+    boolean isFallbackViewer(Player player) {
+        return player != null && farmService.isFarmWorld(player.getWorld()) && !isClientConnected(player);
     }
 
     @Override
@@ -30,8 +49,12 @@ public final class ClientBridgeCropRenderer implements CropRenderer {
             return;
         }
         CropSyncState packet = CropSyncState.singleUpsert(
-                crop.x(), crop.y(), crop.z(), definition.stageModelAt(crop.stage()));
-        broadcastInFarmWorld(packet);
+                crop.x(), crop.y(), crop.z(), definition.stageModelAt(crop.stage()), crop.watered());
+        broadcastModded(packet);
+        List<Player> unmodded = unmoddedViewers();
+        if (!unmodded.isEmpty()) {
+            fallback.broadcastUpsert(unmodded, crop, definition);
+        }
     }
 
     @Override
@@ -39,30 +62,80 @@ public final class ClientBridgeCropRenderer implements CropRenderer {
         if (world == null) {
             return;
         }
-        broadcastInFarmWorld(CropSyncState.singleRemove(x, y, z));
+        broadcastModded(CropSyncState.singleRemove(x, y, z));
+        List<Player> unmodded = unmoddedViewers();
+        if (!unmodded.isEmpty()) {
+            boolean keepWet = database.isWateredFarmland(x, y, z);
+            fallback.broadcastRemove(unmodded, x, y, z, keepWet);
+        }
     }
 
-    public void syncAllTo(Player player, Collection<CropInstance> crops, CropRegistry registry) {
+    public void upsertWatered(int x, int y, int z) {
+        broadcastModded(CropSyncState.singleWateredUpsert(x, y, z));
+        List<Player> unmodded = unmoddedViewers();
+        if (!unmodded.isEmpty()) {
+            fallback.broadcastMoisture(unmodded, x, y, z, true);
+        }
+    }
+
+    public void removeWatered(int x, int y, int z) {
+        broadcastModded(CropSyncState.singleWateredRemove(x, y, z));
+        List<Player> unmodded = unmoddedViewers();
+        if (!unmodded.isEmpty()) {
+            boolean keepWet = false;
+            CropInstance crop = database.get(x, y, z);
+            if (crop != null && crop.watered()) {
+                keepWet = true;
+            }
+            if (!keepWet) {
+                fallback.broadcastMoisture(unmodded, x, y, z, false);
+            }
+        }
+    }
+
+    public boolean isClientConnected(Player player) {
+        ClientHandshake handshake = handshake();
+        return handshake != null && handshake.isConnected(player);
+    }
+
+    public void syncAllTo(Player player, Collection<CropInstance> crops,
+                          Collection<int[]> wateredPositions, CropRegistry registry) {
         ClientHandshake handshake = handshake();
         if (handshake == null || !handshake.isConnected(player)) {
+            fallback.syncAllTo(player, crops, wateredPositions);
             return;
         }
+        // 玩家完成 Mod 握手后清理可能提前发送的 PacketEvents 虚拟实体。
+        fallback.clearFor(player, true);
+
         List<CropSyncState.CropEntry> entries = new ArrayList<>(crops.size());
         for (CropInstance crop : crops) {
             CropDefinition def = registry.get(crop.cropId());
             if (def != null) {
                 entries.add(new CropSyncState.CropEntry(
-                        crop.x(), crop.y(), crop.z(), def.stageModelAt(crop.stage())));
+                        crop.x(), crop.y(), crop.z(), def.stageModelAt(crop.stage()), crop.watered()));
             }
         }
-        if (entries.isEmpty()) {
+        List<CropSyncState.CropPos> watered = new ArrayList<>(wateredPositions.size());
+        for (int[] pos : wateredPositions) {
+            watered.add(new CropSyncState.CropPos(pos[0], pos[1], pos[2]));
+        }
+
+        if (entries.isEmpty() && watered.isEmpty()) {
             handshake.send(player, CropSyncState.emptyClear());
             return;
         }
+
+        boolean first = true;
         for (int i = 0; i < entries.size(); i += MAX_ENTRIES_PER_PACKET) {
             int end = Math.min(entries.size(), i + MAX_ENTRIES_PER_PACKET);
-            boolean clear = (i == 0);
-            handshake.send(player, new CropSyncState(clear, entries.subList(i, end), List.of()));
+            handshake.send(player, new CropSyncState(first, entries.subList(i, end), List.of(), List.of(), List.of()));
+            first = false;
+        }
+        for (int i = 0; i < watered.size(); i += MAX_ENTRIES_PER_PACKET) {
+            int end = Math.min(watered.size(), i + MAX_ENTRIES_PER_PACKET);
+            handshake.send(player, new CropSyncState(first, List.of(), List.of(), watered.subList(i, end), List.of()));
+            first = false;
         }
     }
 
@@ -70,10 +143,16 @@ public final class ClientBridgeCropRenderer implements CropRenderer {
         ClientHandshake handshake = handshake();
         if (handshake != null && handshake.isConnected(player)) {
             handshake.send(player, CropSyncState.emptyClear());
+        } else {
+            fallback.clearFor(player, true);
         }
     }
 
-    private void broadcastInFarmWorld(CropSyncState packet) {
+    public void forgetViewer(UUID playerUuid) {
+        fallback.forgetViewer(playerUuid);
+    }
+
+    private void broadcastModded(CropSyncState packet) {
         ClientHandshake handshake = handshake();
         if (handshake == null) {
             return;
@@ -83,6 +162,18 @@ public final class ClientBridgeCropRenderer implements CropRenderer {
                 handshake.send(player, packet);
             }
         }
+    }
+
+    private List<Player> unmoddedViewers() {
+        ClientHandshake handshake = handshake();
+        List<Player> viewers = new ArrayList<>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (farmService.isFarmWorld(player.getWorld())
+                    && (handshake == null || !handshake.isConnected(player))) {
+                viewers.add(player);
+            }
+        }
+        return viewers;
     }
 
     private ClientHandshake handshake() {

@@ -15,6 +15,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
@@ -121,6 +122,14 @@ public final class CropListener implements Listener {
         com.mlc.mlc.mlcmain.mlcworld.farm.FarmService farm = com.mlc.mlc.mlcmain.mlcworld.farm.FarmService.instance();
         if (service != null && farm != null && farm.isFarmWorld(event.getPlayer().getWorld())) {
             service.syncAllTo(event.getPlayer());
+        }
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        CropService service = CropService.instance();
+        if (service != null) {
+            service.forgetViewer(event.getPlayer());
         }
     }
 

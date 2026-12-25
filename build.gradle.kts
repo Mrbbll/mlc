@@ -5,7 +5,7 @@ plugins {
 }
 
 // ============================================================
-// Auto-increment patch version (每次构建版本号+1)
+// Auto-increment patch version (本地构建自动+1；CI 或指定 -PbuildVersion 时保持不变)
 // ============================================================
 val versionPropsFile = file("version.properties")
 var currentVersion = "1.0.0"
@@ -16,9 +16,18 @@ if (versionPropsFile.exists()) {
         }
     }
 }
-val parts = currentVersion.split(".").map { it.toInt() }
-val newVersion = "${parts[0]}.${parts[1]}.${parts[2] + 1}"
-versionPropsFile.writeText("version=$newVersion\n")
+val overrideVersion = providers.gradleProperty("buildVersion").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val isCi = System.getenv("CI")?.equals("true", ignoreCase = true) == true
+val newVersion = if (overrideVersion != null) {
+    overrideVersion
+} else if (isCi) {
+    currentVersion
+} else {
+    val parts = currentVersion.split(".").map { it.toInt() }
+    val bumped = "${parts[0]}.${parts[1]}.${parts[2] + 1}"
+    versionPropsFile.writeText("version=$bumped\n")
+    bumped
+}
 
 // Root project produces no jar
 tasks.withType<Jar> {

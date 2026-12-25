@@ -98,7 +98,6 @@ public final class CursorAim {
                 EntitySelector.CAN_BE_PICKED, length * length);
         if (entity == null && block.getType() == HitResult.Type.MISS) return block;
         HitResult hit = entity == null ? block : entity;
-        if (entity == null) outline = block;
         target = hit.getLocation();
         var eye = player.getEyePosition(partialTick);
         var look = CameraMath.lookAt(target.x() - eye.x(), target.y() - eye.y(), target.z() - eye.z(), player.getYRot());
@@ -107,7 +106,7 @@ public final class CursorAim {
         player.setYBodyRot(look.yaw());
         player.setXRot(look.pitch());
 
-        // Preview range is independent of interaction range. Check reach and obstruction from the player.
+        // Only highlight blocks that are within interaction range and unobstructed.
         if (hit instanceof EntityHitResult) {
             var range = player.getActiveItem().get(DataComponents.ATTACK_RANGE);
             if (!target.closerThan(eye, player.entityInteractionRange())
@@ -119,6 +118,7 @@ public final class CursorAim {
                 ClipContext.Fluid.NONE, player));
         if (obstruction.getType() == HitResult.Type.BLOCK
                 && (entity != null || !obstruction.getBlockPos().equals(block.getBlockPos()))) return miss(target);
+        if (entity == null) outline = block;
         return hit;
     }
 }
