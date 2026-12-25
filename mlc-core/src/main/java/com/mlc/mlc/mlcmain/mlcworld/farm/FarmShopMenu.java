@@ -43,6 +43,7 @@ public final class FarmShopMenu implements Listener {
     private static final int SLOT_HOE = 48;
     private static final int SLOT_BALANCE = 49;
     private static final int SLOT_CAN = 50;
+    private static final int SLOT_SELL = 52;
 
     private static final double HOE_PRICE = 50.0;
     private static final double CAN_PRICE = 80.0;
@@ -128,6 +129,13 @@ public final class FarmShopMenu implements Listener {
                 CAN_PRICE,
                 "右键水源装满 / 右键耕地或作物浇水"
         ));
+        inv.setItem(SLOT_SELL, icon(Material.CHEST_MINECART,
+                "<#ffd166><b>出售作物 · 今日行情",
+                "<#aab8b0>打开收购箱出售收获的农场作物",
+                "<#ffb4a8>今日滞销 ×0.5 <#71877a>| <#b8ffde>今日热销 ×1.3",
+                "<#aab8b0>跨季作物 ×0.8",
+                "",
+                "<#ffd166>点击前往出售"));
         updateBalanceIcon(player, inv);
 
         player.openInventory(inv);
@@ -169,6 +177,10 @@ public final class FarmShopMenu implements Listener {
         if (slot == SLOT_CAN) {
             purchase(player, holder.inventory, CAN_PRICE, "铁制水壶",
                     cropService.itemFactory().createWateringCan(CropItemFactory.DEFAULT_CAN_CAPACITY), 1);
+            return;
+        }
+        if (slot == SLOT_SELL) {
+            FarmSellMenu.open(player);
             return;
         }
 

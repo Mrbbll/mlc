@@ -1,7 +1,7 @@
 {
   "required": true,
   "package": "com.mlc.client.mixin",
-  "client": ["CameraMixin", "GameRendererMixin", "LocalPlayerMixin", "SprintJumpMixin", "MouseHandlerMixin",
+  "client": ["CameraMixin", "ClientPacketListenerMixin", "GameRendererMixin", "LocalPlayerMixin", "SprintJumpMixin", "MouseHandlerMixin",
     "MinecraftMixin", "LevelExtractorMixin", "LevelRendererMixin", "RenderSectionRegionMixin", "SodiumLevelSliceMixin"],
   "injectors": { "defaultRequire": 1 }
 }

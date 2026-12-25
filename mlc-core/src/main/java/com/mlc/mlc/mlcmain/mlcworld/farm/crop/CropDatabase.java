@@ -34,6 +34,8 @@ public final class CropDatabase {
     private final ExecutorService writeExecutor;
     private final Map<String, CropInstance> byPos = new HashMap<>();
     private final Map<String, int[]> wateredEmpty = new HashMap<>();
+    private final Map<Long, Map<String, Integer>> dailySales = new HashMap<>();
+    private final Map<Long, String> oversuppliedByDay = new HashMap<>();
 
     public CropDatabase(File dbFile) throws SQLException {
         if (dbFile.getParentFile() != null) {
@@ -80,12 +82,28 @@ public final class CropDatabase {
                         PRIMARY KEY (x, y, z)
                     )
                     """);
+            stmt.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS farm_crop_sales_daily (
+                        epoch_day INTEGER NOT NULL,
+                        crop_id TEXT NOT NULL,
+                        quantity INTEGER NOT NULL,
+                        PRIMARY KEY (epoch_day, crop_id)
+                    )
+                    """);
+            stmt.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS farm_market_state (
+                        epoch_day INTEGER PRIMARY KEY,
+                        oversupplied_crop_id TEXT NOT NULL
+                    )
+                    """);
         }
     }
 
     private synchronized void loadAll() throws SQLException {
         byPos.clear();
         wateredEmpty.clear();
+        dailySales.clear();
+        oversuppliedByDay.clear();
         String sql = """
                 SELECT x, y, z, plot_index, crop_id, stage, watered, planted_day, last_grown_day
                 FROM farm_crops
@@ -114,6 +132,19 @@ public final class CropDatabase {
                     int y = rs.getInt("y");
                     int z = rs.getInt("z");
                     wateredEmpty.put(CropInstance.keyOf(x, y, z), new int[]{x, y, z});
+                }
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT epoch_day, crop_id, quantity FROM farm_crop_sales_daily")) {
+                while (rs.next()) {
+                    long day = rs.getLong("epoch_day");
+                    String cropId = rs.getString("crop_id");
+                    int qty = rs.getInt("quantity");
+                    dailySales.computeIfAbsent(day, k -> new HashMap<>()).put(cropId, qty);
+                }
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT epoch_day, oversupplied_crop_id FROM farm_market_state")) {
+                while (rs.next()) {
+                    oversuppliedByDay.put(rs.getLong("epoch_day"), rs.getString("oversupplied_crop_id"));
                 }
             }
         }
@@ -225,6 +256,61 @@ public final class CropDatabase {
                 stmt.executeUpdate("DELETE FROM farm_watered_farmland");
             } catch (SQLException e) {
                 LOGGER.log(Level.WARNING, "异步清空已浇水空耕地失败", e);
+            }
+        });
+    }
+
+    public synchronized Map<String, Integer> salesForDay(long epochDay) {
+        Map<String, Integer> map = dailySales.get(epochDay);
+        return (map == null || map.isEmpty()) ? Map.of() : Map.copyOf(map);
+    }
+
+    public synchronized void recordSale(long epochDay, String cropId, int quantity) {
+        if (cropId == null || cropId.isBlank() || quantity <= 0) {
+            return;
+        }
+        int nextTotal = dailySales
+                .computeIfAbsent(epochDay, k -> new HashMap<>())
+                .merge(cropId, quantity, Integer::sum);
+        writeExecutor.execute(() -> {
+            String sql = """
+                    INSERT INTO farm_crop_sales_daily (epoch_day, crop_id, quantity)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(epoch_day, crop_id) DO UPDATE SET quantity = excluded.quantity
+                    """;
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setLong(1, epochDay);
+                ps.setString(2, cropId);
+                ps.setInt(3, nextTotal);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                LOGGER.log(Level.WARNING, "异步记录作物销量失败: day=" + epochDay + " crop=" + cropId, e);
+            }
+        });
+    }
+
+    public synchronized String getOversuppliedCrop(long epochDay) {
+        return oversuppliedByDay.get(epochDay);
+    }
+
+    public synchronized void setOversuppliedCrop(long epochDay, String cropId) {
+        if (cropId == null || cropId.isBlank()) {
+            return;
+        }
+        oversuppliedByDay.put(epochDay, cropId);
+        writeExecutor.execute(() -> {
+            String sql = """
+                    INSERT OR REPLACE INTO farm_market_state (epoch_day, oversupplied_crop_id)
+                    VALUES (?, ?)
+                    """;
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setLong(1, epochDay);
+                ps.setString(2, cropId);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                LOGGER.log(Level.WARNING, "异步保存每日滞销作物失败: day=" + epochDay, e);
             }
         });
     }

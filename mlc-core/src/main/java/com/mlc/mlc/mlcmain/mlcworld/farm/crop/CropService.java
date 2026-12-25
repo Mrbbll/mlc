@@ -38,6 +38,7 @@ public final class CropService {
     private final CropRegistry registry;
     private final CropItemFactory itemFactory;
     private final CropDatabase database;
+    private final CropMarketService marketService;
     private final ClientBridgeCropRenderer renderer;
     private final java.util.function.Consumer<Player> connectListener;
 
@@ -48,6 +49,7 @@ public final class CropService {
         this.registry.reload(plugin);
         this.itemFactory = new CropItemFactory(plugin);
         this.database = new CropDatabase(new File(plugin.getDataFolder(), "farm/farm_data.db"));
+        this.marketService = new CropMarketService(database, registry);
         this.renderer = new ClientBridgeCropRenderer(plugin, farmService, itemFactory, database, registry);
         this.connectListener = player -> {
             if (this.farmService.isFarmWorld(player.getWorld())) {
@@ -80,6 +82,7 @@ public final class CropService {
     public static void shutdown() {
         CropService service = instance;
         if (service != null) {
+            com.mlc.mlc.mlcmain.mlcworld.farm.FarmSellMenu.closeAll();
             if (service.plugin instanceof Mlc mlc && mlc.clientHandshake() != null) {
                 mlc.clientHandshake().removeConnectListener(service.connectListener);
             }
@@ -130,6 +133,10 @@ public final class CropService {
 
     public CropDatabase database() {
         return database;
+    }
+
+    public CropMarketService market() {
+        return marketService;
     }
 
     public CropRenderer renderer() {
@@ -405,7 +412,9 @@ public final class CropService {
                 renderer.syncAllTo(player, database.all(), database.wateredFarmlandPositions(), registry);
             }
         }
-        plugin.getLogger().info("[mlcworld-crop] 跨天生长结算完成：推进 " + grown + " 株作物（降雨自动浇水：" + raining + "）。");
+        CropMarketService.MarketSnapshot market = marketService.currentMarket(newDay, season);
+        plugin.getLogger().info("[mlcworld-crop] 跨天生长结算完成：推进 " + grown + " 株作物（降雨自动浇水：" + raining
+                + "，滞销：" + market.oversuppliedCropIds().size() + " 种，热销：" + market.hotCropIds().size() + " 种）。");
     }
 
     /**

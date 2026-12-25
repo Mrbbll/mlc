@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -130,6 +131,7 @@ public final class CropItemFactory {
         applyModel(meta, "mlc:crops/watering_can");
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
         updateCanLore(meta, clamped);
+        applyCanDurability(meta, clamped);
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
         pdc.set(toolKey, PersistentDataType.STRING, TOOL_WATERING_CAN);
         pdc.set(waterKey, PersistentDataType.INTEGER, clamped);
@@ -157,6 +159,26 @@ public final class CropItemFactory {
         return pdc.get(cropIdKey, PersistentDataType.STRING);
     }
 
+    public String produceCropId(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) {
+            return null;
+        }
+        PersistentDataContainer pdc = item.getItemMeta().getPersistentDataContainer();
+        String role = pdc.get(roleKey, PersistentDataType.STRING);
+        if (!ROLE_PRODUCE.equals(role)) {
+            return null;
+        }
+        return pdc.get(cropIdKey, PersistentDataType.STRING);
+    }
+
+    public String produceQuality(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) {
+            return "NORMAL";
+        }
+        String q = item.getItemMeta().getPersistentDataContainer().get(qualityKey, PersistentDataType.STRING);
+        return (q == null || q.isBlank()) ? "NORMAL" : q;
+    }
+
     public String toolId(ItemStack item) {
         if (item == null || !item.hasItemMeta()) {
             return null;
@@ -180,7 +202,15 @@ public final class CropItemFactory {
         ItemMeta meta = item.getItemMeta();
         meta.getPersistentDataContainer().set(waterKey, PersistentDataType.INTEGER, clamped);
         updateCanLore(meta, clamped);
+        applyCanDurability(meta, clamped);
         item.setItemMeta(meta);
+    }
+
+    private void applyCanDurability(ItemMeta meta, int waterLevel) {
+        if (meta instanceof Damageable damageable) {
+            damageable.setMaxDamage(DEFAULT_CAN_CAPACITY);
+            damageable.setDamage(Math.max(0, DEFAULT_CAN_CAPACITY - waterLevel));
+        }
     }
 
     private void updateCanLore(ItemMeta meta, int level) {

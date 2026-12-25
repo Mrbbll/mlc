@@ -4,12 +4,14 @@ import com.mlc.common.CropSyncState;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FarmlandBlock;
@@ -103,9 +105,22 @@ public final class ClientCropRenderer {
         if (!level.getBlockState(pos).is(Blocks.FARMLAND)) {
             return;
         }
+        if (!hasWater(handItem)) {
+            return;
+        }
         CropKey key = new CropKey(pos.getX(), pos.getY(), pos.getZ());
         predictedWetUntil.put(key, System.nanoTime() + PREDICT_TTL_NANOS);
         applyMoisture(level, key, true);
+    }
+
+    private static boolean hasWater(ItemStack handItem) {
+        CustomData customData = handItem.get(DataComponents.CUSTOM_DATA);
+        if (customData == null) {
+            return false;
+        }
+        CompoundTag root = customData.copyTag();
+        CompoundTag bukkitValues = root.getCompoundOrEmpty("PublicBukkitValues");
+        return bukkitValues.getIntOr("mlc:water_level", 0) > 0;
     }
 
     /**
@@ -179,6 +194,26 @@ public final class ClientCropRenderer {
         wateredFarmland.clear();
         predictedWetUntil.clear();
         tickCounter = 0;
+    }
+
+    /**
+     * 服务端因取消右键交互等原因下发 {@code BlockUpdate}（带真实的 dry moisture=0）后，
+     * 立即在本地维持已知的湿润状态，防止右键作物时耕地闪烁变干。
+     */
+    public static void reconcileBlock(ClientLevel level, BlockPos pos) {
+        if (level == null || pos == null) {
+            return;
+        }
+        CropKey key = new CropKey(pos.getX(), pos.getY(), pos.getZ());
+        Long predUntil = predictedWetUntil.get(key);
+        boolean predictedWet = predUntil != null && System.nanoTime() < predUntil;
+        boolean knownCrop = cropWatered.containsKey(key);
+        boolean knownEmptyWet = wateredFarmland.contains(key);
+        if (!predictedWet && !knownCrop && !knownEmptyWet) {
+            return;
+        }
+        boolean wet = predictedWet || Boolean.TRUE.equals(cropWatered.get(key)) || knownEmptyWet;
+        applyMoisture(level, key, wet);
     }
 
     private static void applyMoisture(ClientLevel level, CropKey key, boolean wet) {

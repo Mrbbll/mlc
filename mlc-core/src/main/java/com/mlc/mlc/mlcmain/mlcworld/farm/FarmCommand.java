@@ -72,6 +72,14 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
                 FarmShopMenu.open(player);
                 yield true;
             }
+            case "sell" -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开出售菜单。", NamedTextColor.RED));
+                    yield true;
+                }
+                FarmSellMenu.open(player);
+                yield true;
+            }
             case "trust", "invite", "add" -> handleTrust(sender, service, args);
             case "untrust", "remove", "kick" -> handleUntrust(sender, service, args);
             case "members", "list" -> handleMembers(sender, service);
@@ -383,7 +391,7 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
     }
 
     private static final List<String> SUBCOMMANDS =
-            List.of("menu", "shop", "trust", "untrust", "members", "privacy", "info", "repaste", "give", "grow");
+            List.of("menu", "shop", "sell", "trust", "untrust", "members", "privacy", "info", "repaste", "give", "grow");
 
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,

@@ -9,6 +9,7 @@ import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
+import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
 import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockChange;
@@ -76,9 +77,25 @@ final class PacketEventsCropFallback {
         this.parent = parent;
         this.database = database;
         this.registry = registry;
-        this.chunkListener = new PacketListenerAbstract(PacketListenerPriority.MONITOR) {
+        this.chunkListener = new PacketListenerAbstract(PacketListenerPriority.NORMAL) {
             @Override
             public void onPacketSend(PacketSendEvent event) {
+                if (event.getPacketType() == PacketType.Play.Server.BLOCK_CHANGE) {
+                    if (!(event.getPlayer() instanceof Player player) || !parent.isFallbackViewer(player)) {
+                        return;
+                    }
+                    WrapperPlayServerBlockChange bc = new WrapperPlayServerBlockChange(event);
+                    if (bc.getBlockState().getType() != StateTypes.FARMLAND) {
+                        return;
+                    }
+                    Vector3i pos = bc.getBlockPosition();
+                    boolean shouldBeWet = isPositionWatered(pos.getX(), pos.getY(), pos.getZ());
+                    if (shouldBeWet && bc.getBlockState().getMoisture() != 7) {
+                        bc.setBlockState(wetState());
+                        event.markForReEncode(true);
+                    }
+                    return;
+                }
                 if (event.getPacketType() != PacketType.Play.Server.CHUNK_DATA) {
                     return;
                 }
@@ -230,6 +247,14 @@ final class PacketEventsCropFallback {
             )));
         }
         sendMoisture(viewer, crop.x(), crop.y(), crop.z(), crop.watered());
+    }
+
+    private boolean isPositionWatered(int x, int y, int z) {
+        CropInstance crop = database.get(x, y, z);
+        if (crop != null) {
+            return crop.watered();
+        }
+        return database.isWateredFarmland(x, y, z);
     }
 
     private void sendMoisture(Player viewer, int x, int y, int z, boolean wet) {
