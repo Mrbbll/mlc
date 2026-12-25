@@ -79,7 +79,7 @@ final class AiWorldActions {
             if (!BotNavigator.isOpenableDoorOrGate(block)) continue;
             if (!(block.getBlockData() instanceof Openable openable) || openable.isOpen()) continue;
             PlayerInteractEvent interact = new PlayerInteractEvent(
-                    bot, Action.RIGHT_CLICK_BLOCK, bot.getInventory().getItemInMainHand(), block, BlockFace.NORTH, EquipmentSlot.HAND);
+                    bot, Action.RIGHT_CLICK_BLOCK, bot.getInventory().getItemInMainHand(), block, BlockFace.NORTH, EquipmentSlot.OFF_HAND);
             Bukkit.getPluginManager().callEvent(interact);
             if (interact.useInteractedBlock() == Event.Result.DENY) continue;
             openable.setOpen(true);
@@ -173,7 +173,7 @@ final class AiWorldActions {
         boolean lever = type == Material.LEVER;
         if (!door && !button && !lever) return "INTERACTION_UNSUPPORTED";
         PlayerInteractEvent event = new PlayerInteractEvent(bot, Action.RIGHT_CLICK_BLOCK,
-                bot.getInventory().getItemInMainHand(), block, BlockFace.UP, EquipmentSlot.HAND);
+                bot.getInventory().getItemInMainHand(), block, BlockFace.UP, EquipmentSlot.OFF_HAND);
         Bukkit.getPluginManager().callEvent(event);
         if (event.useInteractedBlock() == Event.Result.DENY) return "INTERACTION_PROTECTED";
         if (block.getType() != type) return "INTERACTION_TARGET_CHANGED";

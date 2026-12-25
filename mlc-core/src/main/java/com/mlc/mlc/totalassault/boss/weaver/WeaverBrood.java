@@ -35,6 +35,13 @@ final class WeaverBrood {
 
     boolean active() { return !brood.isEmpty(); }
 
+    boolean contains(java.util.UUID entityId) {
+        for (Young young : brood) {
+            if (young.model.entity.getUniqueId().equals(entityId)) return true;
+        }
+        return false;
+    }
+
     void advance(Player player, Location origin, int age, int t) {
         if (t == 1 || t == 10) {
             player.playSound(body.entity.getLocation(), "minecraft:entity.slime.squish", 1f, .85f);

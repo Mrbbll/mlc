@@ -1,6 +1,6 @@
 package com.mlc.mlcbot.management.pvp;
 
-import com.mlc.mlcbot.practice.BotTrait;
+import com.mlc.mlcbot.BotIdentity;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 
@@ -11,7 +11,9 @@ public final class BotTargets {
 
     public static boolean isEligible(Player bot, Player candidate) {
         return candidate != null && candidate != bot && candidate.getGameMode() == GameMode.SURVIVAL
-                && BotTrait.isLiveHumanTarget(candidate) && bot.getWorld().equals(candidate.getWorld())
+                && candidate.isValid() && !candidate.isDead() && candidate.isOnline()
+                && !BotIdentity.isBot(candidate) && !candidate.hasMetadata("NPC")
+                && bot.getWorld().equals(candidate.getWorld())
                 && bot.getLocation().distanceSquared(candidate.getLocation()) <= RANGE * RANGE;
     }
 

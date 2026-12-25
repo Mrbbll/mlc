@@ -2,6 +2,11 @@ package com.mlc.mlc.mlcmain.fish;
 
 import com.mlc.mlc.Mlc;
 import com.mlc.mlc.mlcmain.fish.FishSpecies.FishRarity;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.DamageResistant;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.keys.tags.DamageTypeTagKeys;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -130,7 +135,6 @@ public final class FishItemFactory {
         ItemMeta meta = rod.getItemMeta();
         meta.itemName(miniMessage.deserialize("<b><#ff7b39>下界合金钓竿"));
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
-        meta.setFireResistant(true);
         if (meta instanceof Damageable damageable) {
             damageable.setMaxDamage(NETHERITE_ROD_MAX_DURABILITY);
         }
@@ -143,6 +147,10 @@ public final class FishItemFactory {
         ));
         meta.getPersistentDataContainer().set(KEY_NETHERITE_ROD, PersistentDataType.BYTE, (byte) 1);
         rod.setItemMeta(meta);
+        var fireDamageTypes = RegistryAccess.registryAccess()
+                .getRegistry(RegistryKey.DAMAGE_TYPE)
+                .getTag(DamageTypeTagKeys.IS_FIRE);
+        rod.setData(DataComponentTypes.DAMAGE_RESISTANT, DamageResistant.damageResistant(fireDamageTypes));
         return rod;
     }
 

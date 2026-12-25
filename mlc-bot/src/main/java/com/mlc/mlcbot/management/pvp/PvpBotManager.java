@@ -5,7 +5,6 @@ import com.mlc.mlcbot.BotStrength;
 import com.mlc.mlcbot.BotType;
 import com.mlc.mlcbot.combat.CombatRuntime;
 import com.mlc.mlcbot.nms.BotPlayer;
-import com.mlc.mlcbot.practice.PracticeBotPlugin;
 import io.papermc.paper.event.entity.EntityKnockbackEvent;
 import java.util.UUID;
 import java.util.HashMap;
@@ -15,6 +14,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.entity.EnderPearl;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -32,7 +33,6 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
     private final BotService entities;
     private final BooleanSupplier entitiesClosed;
     private final Map<UUID, BotSession> aiSessions = new HashMap<>();
-    private PracticeBotPlugin combat;
 
     public PvpBotManager(JavaPlugin plugin, Function<UUID, BotSession> sessions,
                          BotService entities, BooleanSupplier entitiesClosed) {
@@ -70,10 +70,9 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
         Player bot = handle.getBukkitEntity();
         if (!BotTargets.isEligible(bot, target)) return false;
         stopAiCombat(handle.getUUID());
-        if (combat == null) combat = new PracticeBotPlugin(plugin);
         BotSession session = createSession(owner, BotType.ADVANCED, BotStrength.EXPERT, handle);
         try {
-            session.brain.initialize(combat, session, true);
+            session.brain.initialize(session, true);
             session.brain.selectTarget(target);
             aiSessions.put(handle.getUUID(), session);
             return true;
@@ -105,9 +104,8 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
     }
 
     public void initialize(BotSession session) {
-        if (combat == null) combat = new PracticeBotPlugin(plugin);
         DefaultKits.equip(session.handle.getBukkitEntity(), session.type);
-        session.brain.initialize(combat, session);
+        session.brain.initialize(session);
     }
 
     public boolean isStopped(BotSession session) {
@@ -148,6 +146,18 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onProjectile(ProjectileLaunchEvent event) {
         CombatRuntime.trackProjectile(event.getEntity());
+        if (event.getEntity() instanceof EnderPearl pearl && pearl.getShooter() instanceof Player shooter) {
+            for (BotSession active : aiSessions.values()) {
+                active.brain.onEnemyPearl(pearl);
+            }
+            for (Entity nearby : shooter.getWorld().getNearbyEntities(
+                    shooter.getLocation(), BotTargets.RANGE, BotTargets.RANGE, BotTargets.RANGE)) {
+                if (nearby instanceof Player p) {
+                    BotSession s = sessions.apply(p.getUniqueId());
+                    if (s != null) s.brain.onEnemyPearl(pearl);
+                }
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -164,10 +174,6 @@ public final class PvpBotManager implements Listener, WildBotAccess, AutoCloseab
             catch (RuntimeException | LinkageError failure) {
                 plugin.getLogger().log(java.util.logging.Level.WARNING, "无法清理 AI 战斗会话 " + id, failure);
             }
-        }
-        if (combat != null) {
-            PracticeBotPlugin.shutdown();
-            combat = null;
         }
     }
 }

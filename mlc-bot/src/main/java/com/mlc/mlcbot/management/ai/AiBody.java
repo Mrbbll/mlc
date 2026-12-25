@@ -1473,7 +1473,7 @@ final class AiBody {
             inventory.setItem(handSlot, food); inventory.setItem(slot, oldHand);
         }
         ItemStack original = inventory.getItemInMainHand().clone();
-        PlayerInteractEvent event = new PlayerInteractEvent(bot, Action.RIGHT_CLICK_AIR, original.clone(), null, BlockFace.SELF, EquipmentSlot.HAND);
+        PlayerInteractEvent event = new PlayerInteractEvent(bot, Action.RIGHT_CLICK_AIR, original.clone(), null, BlockFace.SELF, EquipmentSlot.OFF_HAND);
         Bukkit.getPluginManager().callEvent(event);
         if (!bot.isValid() || bot.isDead() || event.useItemInHand() == Event.Result.DENY || inventory.getHeldItemSlot() != handSlot
                 || !inventory.getItemInMainHand().equals(original)) return false;

@@ -479,6 +479,14 @@ public record FishSpecies(
         return Habitat.ANY;
     }
 
+    public static Habitat resolveHabitat(Location hookLoc, boolean lavaFishing) {
+        Habitat detected = detectHabitat(hookLoc);
+        if (lavaFishing) {
+            return detected.isNether() ? detected : Habitat.NETHER_WASTES;
+        }
+        return detected.isNether() ? Habitat.ANY : detected;
+    }
+
     public static FishSpecies rollSpecies(Location hookLoc, int luckOfTheSea) {
         return rollSpecies(hookLoc, luckOfTheSea, null, false);
     }
@@ -488,15 +496,14 @@ public record FishSpecies(
     }
 
     public static FishSpecies rollSpecies(Location hookLoc, int luckOfTheSea, FishBait bait, boolean lavaFishing) {
+        Habitat habitat = resolveHabitat(hookLoc, lavaFishing);
+        return rollSpecies(hookLoc, habitat, luckOfTheSea, bait, lavaFishing);
+    }
+
+    public static FishSpecies rollSpecies(Location hookLoc, Habitat habitat, int luckOfTheSea,
+                                          FishBait bait, boolean lavaFishing) {
         List<FishSpecies> speciesPool = loadedSpecies;
         World world = hookLoc.getWorld();
-        Habitat detected = detectHabitat(hookLoc);
-        Habitat habitat;
-        if (lavaFishing) {
-            habitat = detected.isNether() ? detected : Habitat.NETHER_WASTES;
-        } else {
-            habitat = detected.isNether() ? Habitat.ANY : detected;
-        }
         boolean isNight = world != null && world.getTime() >= 13000L && world.getTime() <= 23000L;
         boolean hasStorm = world != null && world.hasStorm();
         boolean isThundering = world != null && world.isThundering();

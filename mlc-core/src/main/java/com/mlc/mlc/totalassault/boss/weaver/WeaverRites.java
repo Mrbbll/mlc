@@ -83,7 +83,7 @@ final class WeaverRites implements Listener {
 
     List<Block> sites() { return templePlan.bases(); }
 
-    void tick(int age) {
+    void tick(int age, Location protectedOrigin) {
         this.age = age;
         rain.tick(player, age);
         if (!pillarBases.isEmpty()) {
@@ -91,12 +91,19 @@ final class WeaverRites implements Listener {
                 player.playSound(templePlan.center(), "minecraft:block.deepslate_bricks.break", 1.5f, .7f);
                 for (Block base : pillarBases) WeaverLightShow.debris(player, base.getLocation().add(.5, 1, .5), Material.MOSSY_STONE_BRICKS, 8);
                 clearPillars();
-            } else pillars.solidify();
+            } else pillars.solidify(protectedOrigin);
         }
         if (age % 12 == 0) {
             for (Block base : pillarBases) WeaverLightShow.rune(player, base, age);
         }
         tickFields();
+    }
+
+    boolean ownsFlower(java.util.UUID entityId) {
+        for (Field field : fields) {
+            if (field.flower != null && field.flower.getUniqueId().equals(entityId)) return true;
+        }
+        return false;
     }
 
     void pushAside(Player player) { TemplePillars.pushAside(player, templePlan); }
@@ -198,9 +205,17 @@ final class WeaverRites implements Listener {
             block.setType(STONE, false);
         }
 
-        void solidify() {
+        void solidify(Location protectedOrigin) {
             pending.removeIf(entry -> {
                 if (occupied(entry.block())) return false;
+                if (protectedOrigin != null
+                        && entry.block().getWorld().equals(protectedOrigin.getWorld())
+                        && entry.block().getX() == protectedOrigin.getBlockX()
+                        && entry.block().getZ() == protectedOrigin.getBlockZ()
+                        && entry.block().getY() >= protectedOrigin.getBlockY()
+                        && entry.block().getY() <= protectedOrigin.getBlockY() + 2) {
+                    return false;
+                }
                 if (protectedBlock(entry.block())) overlays.add(entry.display());
                 else {
                     replace(entry.block());
@@ -304,8 +319,9 @@ final class WeaverRites implements Listener {
             Location feet = player.getLocation();
             feet.setYaw(0);
             feet.setPitch(0);
+            // 无论下坠还是禁锢期都同步蛛网位置，避免玩家用末影珍珠位移后视觉与禁锢脱节。
+            cocoon.teleport(feet);
             if (falling()) {
-                cocoon.teleport(feet);
                 if (player.collidesAt(feet.clone().subtract(0, .04, 0))) {
                     releaseAt = age + WeaverDifficulty.RAIN_ROOT_TICKS;
                     player.playSound(feet, "minecraft:block.slime_block.fall", 1f, .6f);

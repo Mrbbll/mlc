@@ -100,7 +100,7 @@ public final class RuinsWeaver implements AssaultBoss {
             throw new IllegalStateException("BetterModel 未启用，无法使用蛛王模型");
         }
         var required = new java.util.LinkedHashSet<>(List.of("idle", "walk", "stunned",
-                "wall_stop", "wall_idle", "wall_start"));
+                "wall_stop", "wall_idle"));
         for (var skill : WeaverDifficulty.Skill.values()) required.add(skill.animation);
         checkModel(MOTHER, required);
         checkModel(YOUNG, List.of("spawn", "idle", "walk"));

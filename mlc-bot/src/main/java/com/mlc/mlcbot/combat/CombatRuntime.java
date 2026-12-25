@@ -19,8 +19,13 @@ import org.bukkit.block.data.type.RespawnAnchor;
 import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Firework;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.SplashPotion;
+import org.bukkit.entity.ThrownExpBottle;
+import org.bukkit.entity.WindCharge;
+import org.bukkit.entity.minecart.ExplosiveMinecart;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -85,20 +90,21 @@ public final class CombatRuntime implements AutoCloseable {
         CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
         if (runtime == null || runtime.closed || !loaded(block) || !block.getWorld().getWorldBorder().isInside(block.getLocation())
                 || runtime.blocks.size() >= 256 && !runtime.blocks.containsKey(block)) return false;
-        HeldItem held = runtime.session.finiteSupplies ? held(bot, material) : null;
-        if (runtime.session.finiteSupplies && held == null) return false;
+        HeldItem held = held(bot, material);
+        if (held == null) return false;
         BlockState old = block.getState();
         block.setType(material, false);
+        ItemStack handItem = held.item().clone();
         BlockPlaceEvent event = new BlockPlaceEvent(block, old, block.getRelative(BlockFace.DOWN),
-                held == null ? new ItemStack(material) : held.item().clone(), bot, true, EquipmentSlot.HAND);
+                handItem, bot, true, EquipmentSlot.HAND);
         try { Bukkit.getPluginManager().callEvent(event); }
         catch (RuntimeException | LinkageError failure) {
             if (block.getType() == material) old.update(true, false);
             throw failure;
         }
         if (event.isCancelled() || !event.canBuild() || block.getType() != material
-                || (held != null && !held.item().equals(event.getItemInHand()))
-                || (held != null && !consume(bot, held))) {
+                || !held.item().equals(event.getItemInHand())
+                || !consume(bot, held)) {
             if (block.getType() == material) old.update(true, false);
             return false;
         }
@@ -110,15 +116,15 @@ public final class CombatRuntime implements AutoCloseable {
         CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
         if (runtime != null) runtime.pruneEntities();
         if (runtime == null || runtime.closed || runtime.entities.size() >= 128) return null;
-        HeldItem held = runtime.session.finiteSupplies ? held(bot, Material.END_CRYSTAL) : null;
-        if (runtime.session.finiteSupplies && held == null) return null;
+        HeldItem held = held(bot, Material.END_CRYSTAL);
+        if (held == null) return null;
         Block base = at.clone().add(0, -1, 0).getBlock();
         if (!loaded(base) || !interact(bot, base, Material.END_CRYSTAL)) return null;
         EnderCrystal crystal = at.getWorld().spawn(at, EnderCrystal.class, entity -> {
             entity.setShowingBottom(false);
             entity.setPersistent(false);
         });
-        if (!crystal.isValid() || (held != null && !consume(bot, held))) { crystal.remove(); return null; }
+        if (!crystal.isValid() || !consume(bot, held)) { crystal.remove(); return null; }
         runtime.track(crystal);
         runtime.crystals.add(crystal.getUniqueId());
         return crystal;
@@ -127,12 +133,128 @@ public final class CombatRuntime implements AutoCloseable {
     public static EnderPearl launchPearl(Player bot, Vector velocity) {
         CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
         if (runtime == null || runtime.closed) return null;
-        HeldItem held = runtime.session.finiteSupplies ? held(bot, Material.ENDER_PEARL) : null;
-        if (runtime.session.finiteSupplies && held == null) return null;
+        HeldItem held = held(bot, Material.ENDER_PEARL);
+        if (held == null) return null;
         EnderPearl pearl = bot.launchProjectile(EnderPearl.class, velocity);
         if (pearl == null || !pearl.isValid()) return null;
-        if (held != null && !consume(bot, held)) { pearl.remove(); return null; }
+        if (!consume(bot, held)) { pearl.remove(); return null; }
         return pearl;
+    }
+
+    public static WindCharge launchWindCharge(Player bot, Vector velocity) {
+        CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
+        if (runtime == null || runtime.closed) return null;
+        HeldItem held = held(bot, Material.WIND_CHARGE);
+        if (held == null) return null;
+        WindCharge charge = bot.launchProjectile(WindCharge.class, velocity);
+        if (charge == null || !charge.isValid()) return null;
+        if (!consume(bot, held)) { charge.remove(); return null; }
+        return charge;
+    }
+
+    public static SplashPotion launchSplashPotion(Player bot, int slot, ItemStack potionTemplate, Vector velocity) {
+        CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
+        if (runtime == null || runtime.closed || potionTemplate == null) return null;
+        ItemStack current = bot.getInventory().getItem(slot);
+        if (current == null || current.getType() != Material.SPLASH_POTION || current.getAmount() < 1) return null;
+        SplashPotion thrown = bot.launchProjectile(SplashPotion.class, velocity);
+        if (thrown == null || !thrown.isValid()) return null;
+        ItemStack thrownItem = potionTemplate.clone();
+        thrownItem.setAmount(1);
+        thrown.setItem(thrownItem);
+        if (current.getAmount() <= 1) bot.getInventory().setItem(slot, null);
+        else current.setAmount(current.getAmount() - 1);
+        return thrown;
+    }
+
+    public static ThrownExpBottle launchExpBottle(Player bot, Vector velocity) {
+        CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
+        if (runtime == null || runtime.closed) return null;
+        HeldItem held = held(bot, Material.EXPERIENCE_BOTTLE);
+        if (held == null) return null;
+        ThrownExpBottle bottle = bot.launchProjectile(ThrownExpBottle.class, velocity);
+        if (bottle == null || !bottle.isValid()) return null;
+        if (!consume(bot, held)) { bottle.remove(); return null; }
+        return bottle;
+    }
+
+    public static boolean placeWater(Player bot, Block block) {
+        CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
+        if (runtime == null || runtime.closed || !loaded(block)
+                || !block.getWorld().getWorldBorder().isInside(block.getLocation())
+                || (runtime.blocks.size() >= 256 && !runtime.blocks.containsKey(block))) return false;
+        int bucketSlot = AimSteeringHelper.findInventorySlot(bot.getInventory(), Material.WATER_BUCKET);
+        if (bucketSlot < 0) return false;
+        BlockState old = block.getState();
+        block.setType(Material.WATER, true);
+        BlockPlaceEvent event = new BlockPlaceEvent(block, old, block.getRelative(BlockFace.DOWN),
+                new ItemStack(Material.WATER_BUCKET), bot, true, EquipmentSlot.HAND);
+        try { Bukkit.getPluginManager().callEvent(event); }
+        catch (RuntimeException | LinkageError failure) {
+            if (block.getType() == Material.WATER) old.update(true, false);
+            throw failure;
+        }
+        if (event.isCancelled() || !event.canBuild() || block.getType() != Material.WATER) {
+            if (block.getType() == Material.WATER) old.update(true, false);
+            return false;
+        }
+        bot.getInventory().setItem(bucketSlot, new ItemStack(Material.BUCKET));
+        runtime.record(block, old);
+        return true;
+    }
+
+    public static boolean pickupWater(Player bot, Block block) {
+        CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
+        if (runtime == null || runtime.closed || !loaded(block)) return false;
+        if (block.getType() != Material.WATER) return false;
+        if (!interact(bot, block, Material.BUCKET)) return false;
+        BlockState old = block.getState();
+        block.setType(Material.AIR, true);
+        int empty = AimSteeringHelper.findInventorySlot(bot.getInventory(), Material.BUCKET);
+        if (empty >= 0) bot.getInventory().setItem(empty, new ItemStack(Material.WATER_BUCKET));
+        runtime.record(block, old);
+        return true;
+    }
+
+    public static ExplosiveMinecart spawnTntMinecart(Player bot, Block railBlock) {
+        CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
+        if (runtime != null) runtime.pruneEntities();
+        if (runtime == null || runtime.closed || runtime.entities.size() >= 128 || !loaded(railBlock)) return null;
+        HeldItem held = held(bot, Material.TNT_MINECART);
+        if (held == null) return null;
+        if (!interact(bot, railBlock, Material.TNT_MINECART)) return null;
+        Location spawnAt = railBlock.getLocation().add(0.5, 0.15, 0.5);
+        ExplosiveMinecart cart = railBlock.getWorld().spawn(spawnAt, ExplosiveMinecart.class, entity -> entity.setPersistent(false));
+        if (!cart.isValid() || !consume(bot, held)) {
+            cart.remove();
+            return null;
+        }
+        runtime.track(cart);
+        return cart;
+    }
+
+    public static boolean boostElytraFirework(Player bot) {
+        CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
+        if (runtime == null || runtime.closed || !bot.isGliding()) return false;
+        HeldItem held = held(bot, Material.FIREWORK_ROCKET);
+        if (held == null) return false;
+        Vector look = bot.getEyeLocation().getDirection();
+        if (look.lengthSquared() < 1e-4) look = new Vector(0, 0.2, 1);
+        look.normalize();
+        Vector current = bot.getVelocity();
+        Vector boosted = current.multiply(0.5).add(look.multiply(1.45));
+        bot.setVelocity(boosted);
+        Firework fw = bot.getWorld().spawn(bot.getLocation(), Firework.class, entity -> {
+            entity.setPersistent(false);
+            entity.setAttachedTo(bot);
+            entity.setTicksToDetonate(18);
+        });
+        runtime.track(fw);
+        if (!consume(bot, held)) {
+            fw.remove();
+            return false;
+        }
+        return true;
     }
 
     public static void trackProjectile(Projectile entity) {
@@ -158,13 +280,13 @@ public final class CombatRuntime implements AutoCloseable {
         if (runtime == null || runtime.closed || !loaded(block)
                 || runtime.blocks.size() >= 256 && !runtime.blocks.containsKey(block)
                 || !(block.getBlockData() instanceof RespawnAnchor anchor)) return false;
-        HeldItem held = runtime.session.finiteSupplies ? held(bot, Material.GLOWSTONE) : null;
-        if (runtime.session.finiteSupplies && held == null) return false;
+        HeldItem held = held(bot, Material.GLOWSTONE);
+        if (held == null) return false;
         BlockData before = block.getBlockData().clone();
         if (!interact(bot, block, Material.GLOWSTONE)) return false;
         if (!before.equals(block.getBlockData())) return false;
         BlockState old = block.getState();
-        if (anchor.getCharges() < 1 && held != null && !consume(bot, held)) return false;
+        if (anchor.getCharges() < 1 && !consume(bot, held)) return false;
         anchor.setCharges(Math.max(1, anchor.getCharges()));
         block.setBlockData(anchor, false);
         runtime.record(block, old);
@@ -197,8 +319,9 @@ public final class CombatRuntime implements AutoCloseable {
         CombatRuntime runtime = RUNTIMES.get(bot.getUniqueId());
         ItemStack used = runtime != null && runtime.session.finiteSupplies
                 ? bot.getInventory().getItemInMainHand().clone() : new ItemStack(item);
+        // Use OFF_HAND so FAWE's WorldEditListener skips Vault/LuckPerms lookups for embedded bots while region protection still runs.
         PlayerInteractEvent event = new PlayerInteractEvent(bot, Action.RIGHT_CLICK_BLOCK,
-                used, block, BlockFace.UP, EquipmentSlot.HAND);
+                used, block, BlockFace.UP, EquipmentSlot.OFF_HAND);
         Bukkit.getPluginManager().callEvent(event);
         return event.useInteractedBlock() != Event.Result.DENY && event.useItemInHand() != Event.Result.DENY;
     }

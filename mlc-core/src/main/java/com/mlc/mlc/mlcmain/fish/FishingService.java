@@ -38,15 +38,16 @@ public final class FishingService {
     private static final long STRIKE_DEBOUNCE_MS = 150L;
     private static final double MAX_HOOK_DISTANCE_SQ = 36.0 * 36.0;
 
+    private final JavaPlugin plugin;
     private final FishingEffects effects;
     private final FishDatabase database;
     private final Map<UUID, MinigameSession> sessions = new HashMap<>();
-    private final BukkitTask ticker;
+    private BukkitTask ticker;
 
     public FishingService(JavaPlugin plugin, FishingEffects effects, FishDatabase database) {
+        this.plugin = plugin;
         this.effects = effects;
         this.database = database;
-        this.ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
     public boolean isInMinigame(Player player) {
@@ -86,11 +87,8 @@ public final class FishingService {
 
         int luck = rod.getEnchantmentLevel(Enchantment.LUCK_OF_THE_SEA) + (netheriteRod ? 1 : 0);
         Location hookLoc = hook.getLocation();
-        Habitat detected = FishSpecies.detectHabitat(hookLoc);
-        Habitat effectiveHabitat = lavaFishing
-                ? (detected.isNether() ? detected : Habitat.NETHER_WASTES)
-                : (detected.isNether() ? Habitat.ANY : detected);
-        FishSpecies species = FishSpecies.rollSpecies(hookLoc, luck, activeBait, lavaFishing);
+        Habitat effectiveHabitat = FishSpecies.resolveHabitat(hookLoc, lavaFishing);
+        FishSpecies species = FishSpecies.rollSpecies(hookLoc, effectiveHabitat, luck, activeBait, lavaFishing);
 
         effects.pause(player);
 
@@ -99,6 +97,7 @@ public final class FishingService {
         );
         setupRound(session);
         sessions.put(uid, session);
+        ensureTicker();
 
         player.playSound(player.getLocation(),
                 lavaFishing ? Sound.BLOCK_LAVA_POP : Sound.ENTITY_FISHING_BOBBER_RETRIEVE, 0.7f, 1.3f);
@@ -133,6 +132,7 @@ public final class FishingService {
 
             if (session.currentRound >= session.totalRounds) {
                 sessions.remove(player.getUniqueId());
+                stopTickerIfIdle();
                 completeCatch(session);
                 return true;
             }
@@ -160,6 +160,7 @@ public final class FishingService {
         if (player == null) return;
         MinigameSession removed = sessions.remove(player.getUniqueId());
         if (removed == null) return;
+        stopTickerIfIdle();
         cleanupHook(player, removed.hook);
         if (reason != null && !reason.isEmpty()) {
             player.sendActionBar(miniMessage.deserialize(reason));
@@ -170,7 +171,10 @@ public final class FishingService {
     }
 
     public void shutdown() {
-        ticker.cancel();
+        if (ticker != null) {
+            ticker.cancel();
+            ticker = null;
+        }
         for (MinigameSession session : sessions.values()) {
             if (session.hook.isValid()) {
                 session.hook.remove();
@@ -182,8 +186,24 @@ public final class FishingService {
         sessions.clear();
     }
 
+    private void ensureTicker() {
+        if (ticker == null) {
+            ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
+        }
+    }
+
+    private void stopTickerIfIdle() {
+        if (sessions.isEmpty() && ticker != null) {
+            ticker.cancel();
+            ticker = null;
+        }
+    }
+
     private void tick() {
-        if (sessions.isEmpty()) return;
+        if (sessions.isEmpty()) {
+            stopTickerIfIdle();
+            return;
+        }
 
         Iterator<Map.Entry<UUID, MinigameSession>> it = sessions.entrySet().iterator();
         while (it.hasNext()) {
@@ -230,6 +250,7 @@ public final class FishingService {
 
             renderActionBar(session);
         }
+        stopTickerIfIdle();
     }
 
     private void setupRound(MinigameSession session) {

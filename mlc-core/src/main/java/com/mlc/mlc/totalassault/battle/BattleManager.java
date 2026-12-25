@@ -908,7 +908,7 @@ public final class BattleManager implements Listener {
         Player attacker = attackingPlayer(event.getDamager());
         if (attacker != null) {
             Battle battle = battles.get(attacker.getUniqueId());
-            if (battle == null || !battle.boss().entityId().equals(event.getEntity().getUniqueId())) return;
+            if (battle == null || !battle.boss().isCombatTarget(event.getEntity().getUniqueId())) return;
             AssaultBoss definition = bosses.find(battle.battleActivity().bossId()).orElse(null);
             if (definition == null || event.getDamage() <= 0) return;
             var attackerAttrs = accessoryEffects.applyOffHand(equipmentAttributes.read(event.getDamager()),

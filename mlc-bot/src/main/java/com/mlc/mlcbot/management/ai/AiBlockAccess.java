@@ -41,7 +41,7 @@ final class AiBlockAccess {
         var type = block.getType();
         Inventory before = inventory(block);
         var event = new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK,
-                player.getInventory().getItemInMainHand(), block, org.bukkit.block.BlockFace.UP, EquipmentSlot.HAND);
+                player.getInventory().getItemInMainHand(), block, org.bukkit.block.BlockFace.UP, EquipmentSlot.OFF_HAND);
         player.getServer().getPluginManager().callEvent(event);
         return event.useInteractedBlock() != Event.Result.DENY && reachable(player.getEyeLocation(), block)
                 && block.getType() == type && usable(block) && java.util.Objects.equals(before, inventory(block));

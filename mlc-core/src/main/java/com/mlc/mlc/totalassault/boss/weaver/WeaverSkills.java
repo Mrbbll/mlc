@@ -122,6 +122,9 @@ final class WeaverSkills implements BossHandle, Listener {
     }
 
     @Override public UUID entityId() { return boss.getUniqueId(); }
+    @Override public boolean isCombatTarget(UUID entityId) {
+        return boss.getUniqueId().equals(entityId) || brood.contains(entityId) || rites.ownsFlower(entityId);
+    }
     @Override public double health() { return boss.getHealth(); }
     @Override public String saveStateJson() { return GSON.toJson(new Progress(stun, charge, cursor, enraged)); }
 
@@ -221,7 +224,7 @@ final class WeaverSkills implements BossHandle, Listener {
         }
         if (enraged && age % 5 == 0 && skill != BURROW) rageAura();
         bar.update(health(), stats.health(), stun, charge);
-        rites.tick(age);
+        rites.tick(age, skill == ULTIMATE ? origin : null);
         if (removed) return;
         brood.tick(player, age, enraged, source -> {
             rites.poison();
@@ -272,7 +275,7 @@ final class WeaverSkills implements BossHandle, Listener {
         boolean sight = boss.hasLineOfSight(player);
         boolean climb = stats.skills().contains(WALL) && age >= nextWallScan;
         here.setY(from.getY());
-        landing = arena.path(from, here, 10);
+        landing = arena.groundTarget(arena.path(from, here, 10), from);
         boolean jump = sight && landing.distanceSquared(here) <= SLAM.radius * SLAM.radius;
         boolean flowerAlive = rites.flowerAlive();
         while (true) {
@@ -356,7 +359,7 @@ final class WeaverSkills implements BossHandle, Listener {
             body.face(target);
         }
         if (next == SLAM) target = landing;
-        if (next == DASH) target = arena.path(origin, target, 13);
+        if (next == DASH) target = arena.groundTarget(arena.path(origin, target, 13), origin);
         if (next == BLOOM || next == BURROW) target = arena.groundTarget(player.getLocation(), origin.clone());
         if (next == WALL) {
             pounceImpact = WALL.impact - (enraged ? 8 : 0);
@@ -392,7 +395,7 @@ final class WeaverSkills implements BossHandle, Listener {
             if (t == 14) clearWarnings();
             if (t >= 8 && t <= 14) {
                 Location previous = boss.getLocation();
-                Location step = between(origin, target, (t - 7) / 7.0);
+                Location step = arena.groundTarget(between(origin, target, (t - 7) / 7.0), previous);
                 if (!boss.teleport(step)) { finish(); return; }
                 WeaverLightShow.debris(player, step, Material.STONE, 5);
                 WeaverLightShow.slipstream(player, previous, step, false);
@@ -555,6 +558,8 @@ final class WeaverSkills implements BossHandle, Listener {
         if (t < SLAM.impact) return;
         if (t == SLAM.impact) {
             warning.clear();
+            target = arena.groundTarget(target, target);
+            boss.teleport(target);
             flight(false);
             heavyImpact(target);
             WeaverLightShow.debris(player, target, Material.STONE, 35);
@@ -612,7 +617,10 @@ final class WeaverSkills implements BossHandle, Listener {
             sound("minecraft:block.rooted_dirt.break", .8f);
         }
         if (t == BURROW.duration) {
-            if (boss.collidesAt(target) || !boss.teleport(target)) { finish(); return; }
+            Location emergeAt = arena.groundTarget(target, target);
+            if (boss.collidesAt(emergeAt)) emergeAt = origin;
+            if (boss.collidesAt(emergeAt) || !boss.teleport(emergeAt)) { finish(); return; }
+            target = emergeAt;
             body.face(player.getLocation());
             skill = EMERGE;
             elapsed = 0;
@@ -773,7 +781,7 @@ final class WeaverSkills implements BossHandle, Listener {
         int impact = pounceImpact;
         int launch = impact - POUNCE_TICKS;
         if (t <= 20) {
-            Location at = between(origin, wall, t / 20.0);
+            Location at = arena.groundTarget(between(origin, wall, t / 20.0), boss.getLocation());
             if (t == 20) at.setYaw(wall.getYaw());
             if (!boss.teleport(at)) { finish(); return; }
             if (t == 20) body.turn(wall.getYaw());

@@ -10,7 +10,7 @@ Paper **26.3 / Java 25** 的内部功能模块，随 mlc-core 的 Shadow JAR 打
 | --- | --- | --- |
 | 数据 | NPC 定义及 YAML 存储、AI 配置与 SQLite 记忆、营地生成标记 | `data/NpcData`、`NpcRepository`、`AiMemoryRepository`、`AiConfigRepository`、`CampSpawnRepository` 及其实现 |
 | 命令和路由管理 | 命令解析、权限、补全、菜单和玩家临时路线 | `management/command/` |
-| PvP 管理 | 战斗初始化、战斗事件、图腾供应、寻敌与野外营地生成 | `management/pvp/`；战斗策略在 `combat/`、`practice/` |
+| PvP 管理 | 战斗初始化、战斗事件、图腾供应、寻敌与野外营地生成 | `management/pvp/`；战斗策略在 `combat/` |
 | NPC 管理 | 持久 NPC 生命周期、外观、交互及客户端显示 | `management/npc/` |
 | 假人管理 | 共享实体生命周期、生成与清理、玩家操作 | `management/bot/`；原生实体在 `nms/`，导航在 `navigation/` |
 | AI 管理 | 对话、感知、行动、合成和异步记忆调用 | `management/ai/`；对外接口在 `aiplayer/api/` |
@@ -56,7 +56,7 @@ Paper **26.3 / Java 25** 的内部功能模块，随 mlc-core 的 Shadow JAR 打
 
 ## 固定 kits 与世界交互
 
-NORMAL/DUMMY 使用默认下界合金保护 IV 套装、锋利 V 剑、破盾斧，kit 中包含 2 个图腾（副手 1 个、背包 1 个）。CPVP 各预设直接使用 `CpvpInventoryController.java`（原版 `x/bs.java`）的内置装备生成：爆炸保护 IV 裤子、摔落保护 IV 靴子、锋利 V/击退 I 剑、破甲 IV/致密 V 重锤、效率 V 镐、水晶、黑曜石、金苹果及末影珍珠。锚预设的第 4/8 槽分别放锚和萤石，背包布局沿用原版；图腾保持现有 kit 的 65 个（副手 1 个、背包 64 个）。装备不可破坏；CPVP 普通消耗品按原版自动补充。图腾只从实际背包搬到空副手，搬运时扣除背包数量，不再有额外的 99 次虚拟储备，kit 内图腾耗尽后不会补充。装备生成完毕后按实际图腾数记录本次机器人生命周期的复活上限，每次未取消的图腾复活事件扣减一次，额度耗尽后取消再次复活；背包重建、切换目标不会重置额度，服务端或其他监听器没有扣除的多余图腾会在下一 tick 清除。
+`DefaultKits` 按国际主流竞技标准（MCTiers / PvP Legacy）为各模式分配合法附魔与装备：`normal`/`dummy` 为纯剑决斗（保护 IV 钻石甲 + 锋利 II 钻石剑，无盾/药水/图腾）；`cpvp`/`anchor` 为国际 Vanilla 水晶/锚套装（满配耐久 III + 经验修补下界合金甲、爆炸保护 IV 护腿、锋利 V + 击退 I + 横扫之刃 III 下界合金剑、快速装填 III + 多重射击弩配缓降箭、14 个实体图腾与附魔之瓶）；`mace` 为国际重锤套装（全套保护 IV 下界合金甲、致密 V + 风爆 I 重锤与破甲 IV 重锤分持、锋利 V + 火焰附加 II 剑、破盾斧、盾牌、2 图腾、风弹/珍珠/金苹果/速度力量药水与备用鞘翅烟花）；`advanced` 为全能混战套装。图腾只从实际背包搬到空副手，搬运时扣除背包数量，不再有虚拟储备；复活上限按实际图腾数记录，耗尽后取消再次复活。
 
 只在内存加载 JAR 内的固定默认战斗参数，不向服务器生成 config.yml、kits 文件、模板文件或 NPC 存档。机器人死亡不会掉落装备/经验，也不会触发 MLC 的假人回溯文件与死亡扣血逻辑。
 
@@ -64,34 +64,28 @@ NORMAL/DUMMY 使用默认下界合金保护 IV 套装、锋利 V 剑、破盾斧
 
 所有战斗延迟任务均属于当前机器人，移除时取消整个动作链并清除尚存水晶/珍珠。放置和拆除的临时方块记录原状态，清理时仅还原仍符合机器人最后修改状态的已加载方块，避免覆盖玩家后续改动。每个机器人最多记录 256 个修改位置、同时保留 128 个水晶实体；原有多机器人自适应扫描节流继续生效。
 
-## 移植来源与适配范围
+## 战斗系统架构（已移除旧反编译 PracticeBot 代码）
 
-直接从用户提供的 `PracticeBot-Source` 提取战斗策略/状态类，保持原算法。`practice/x` 中的 68 个类现已按职责重命名，类顶部标注用途及原文件名；方法与字段仍保留原名。完整对照见 [战斗类命名说明](src/main/java/com/mlc/mlcbot/practice/x/README.md)。主要入口如下：
+旧版来自 `PracticeBot-Source` 的 `practice/` 与 `practice/x/`（68 个反编译混淆类）已彻底删除。当前 `combat/` 围绕原生 `BotPlayer` 与 `CombatRuntime` 重构为高内聚的模块化原版 PvP 控制器：
 
-| 原源码 | 当前类名 | 模块中的作用 |
-| --- | --- | --- |
-| `BotTrait`、`x/u` 的战斗前置 tick | `BotTrait`、`CombatBrain` | 战斗状态、受击历史、暴击阶段与落地状态；去除持久化和编辑器生命周期 |
-| `x/v`、`x/x`、`x/y` | `MeleeCombatController`、`MeleeMovementController`、`ShieldController` | NORMAL 近战、地形/水中移动、破盾及盾牌控制 |
-| `x/av`、`x/au` | `CpvpCombatController`、`CpvpCombatLoop` | CPVP 策略门面与主状态机 |
-| `x/as`、`x/an`、`x/ao`、`x/ar` | `AnchorCombatController`、`AnchorCombatEvaluator`、`AnchorActionExecutor`、`AnchorCombatPlanner` | 高级锚计划、评估、动作链和恢复 |
-| `x/bv`、`x/f1` | `SwordMaceController`、`AerialMaceController` | 剑/重锤、空中状态与珍珠衔接 |
-| `x/g0`、`x/g1` | `PearlCombatController`、`PearlTrajectoryPredictor` | 珍珠决策、弹道与落点预测 |
-| `x/bo`、`x/bh`、`x/bf`、`x/ba` | `CrystalActionExecutor`、`ObsidianPlacementController`、`CrystalCombatController`、`CrystalCombatPlanner` | 黑曜石、水晶、拆障、爆炸收益与战斗计划 |
-| `x/br`、`x/bs`、`x/ae`、`x/ag` | `GoldenAppleController`、`CpvpInventoryController`、`CpvpSettings`、`CpvpDifficultyPreset` | 回血、原版固定 kits、难度和行为参数 |
+| 类 | 职责 |
+| :--- | :--- |
+| `CombatBrain` | 主战斗状态机协调入口，按优先级串联地形机动、生存回复、后勤装备、鞘翅空战、重锤/远程、爆破与近战控制器，并接入敌方珍珠落点事件 |
+| `CombatProfile` | 按 `BotType`（`normal` / `cpvp` / `anchor` / `mace` / `advanced` / `dummy`）与 `BotStrength`（`easy`..`expert`）配置转身平滑、冷却阈值、暴击率与自伤权衡 |
+| `CombatState` | 运行时冷却计时、目标速度预测、W-tap/S-tap 节拍、鞘翅/胸甲切换、落水回收与珍珠截击状态 |
+| `AimSteeringHelper` | 平滑转头、预判瞄准、`BotPlayer.steer` 与 `BotNavigator` 寻路联动、多机器人分散包围力与快捷栏切换 |
+| `TerrainMobilityModule` | 落水 MLG 及自动收水、摔落方块垫脚、着火灭火、水冲蛛网、1×1 围困紫颂果脱困、边跳边垫搭路及多机器人散开算法 |
+| `HealGearModule` | 副手图腾备战（满包安全交换）、快捷栏补货、金苹果风筝进食、喷溅治疗与速度/力量/抗火增益药水 |
+| `LogisticsGearModule` | 动态最佳/备用护甲评分与自动换甲、经验修补瓶修甲、潜影盒战中补给（放→拿→拆回）与附近敌方潜影盒劫掠 |
+| `ElytraCombatModule` | 鞘翅自动穿戴、烟花推进、前方碰撞防撞检测、空战重锤/剑俯冲掠袭与落地前自动切回胸甲 |
+| `MeleeCombatModule` | 1.9+ 攻击冷却、W-tap / S-tap、切斧破盾、举盾格挡、绕圈侧移与跳劈暴击 |
+| `ExplosiveCombatModule` | 脚下/常规末影水晶放置与自伤评估引爆、非下界重生锚充能引爆、TNT 矿车（铁轨→矿车→火矢引爆）、预判蛛网/头网封走位与爆破拉距防误切剑 |
+| `MaceRangedModule` | 敌方珍珠落点拦截、Stun Slam（空中斧破盾→瞬切重锤）、激流三叉戟腾空接重锤、风弹腾空重锤、投射物侧移躲避与弩/弓预判射击 |
+| `CombatRuntime` | Bukkit 放置/交互（`OFF_HAND` 避免触发 FAWE 离线权限查询）/爆炸/投射物/烟花/矿车事件、有限背包扣除与临时方块状态回滚 |
 
-本地源码的顶层类型只有 NORMAL、CPVP、DUMMY，模板资源也围绕这三类。未找到 UHC、矿车、弓箭或风弹的独立控制器，因此没有将宣传内容当作已实现模式。GUI、模板编辑、管理员命令、独立插件初始化和外部配置系统不在本模块移植范围。
+NPC 与导航继续沿用此前的 Citizens 提取实现（`nms/EmptyChannel`、`nms/EmptyPacketListener`、`navigation/BotNavigator`）。`BotTargets` 直接通过 `BotIdentity.isBot` 与 `NPC` 元数据过滤真人目标。
 
-NPC 与导航沿用此前的 Citizens 提取实现：
-
-- `nms/EmptyChannel`、`nms/EmptyPacketListener` 直接来自本地 Citizens2；空连接与 `BotPlayer` 按其 26.3 HumanController/EntityHumanNPC 流程适配。
-- `practice/bridge/` 提供原策略所需 NPC、FollowTrait、Navigator 接口，连接现有内置假人和 A*；不是外部 Citizens 插件依赖。FollowTrait 保留导航取消后的重新跟随行为。
-- `navigation/BotNavigator` 按 Citizens 分 tick A* 结构裁剪，每 tick 最多 96 个节点，总上限 2048、水平范围 24 格，只查询已加载区块。主要适用于完整方块地形，支持一格跳跃、最多三格下降；不包含 Citizens 所有楼梯、门和异步导航特性。
-
-`combat/CombatBrain` 负责入口和前置状态，`combat/PracticeProfiles` 负责指令预设，`combat/CombatRuntime` 负责世界保护事件、任务归属和清理。原策略放置/爆炸出口经过这些适配，故世界破坏与持久化行为和独立原插件存在差别。
-
-`nms/EntityGroundState` 从当前 Paper 26.3 的实体句柄读取着地标记，替代弃用的 `Player.isOnGround()`，沿用 CraftEntity 使用的原生标记。机器人身份由 `BotIdentity` 使用 PDC 的 `mlc:bot` 标记识别；标记在生成前写入，死亡和传送监听也使用同一入口，不依赖旧的 `FixedMetadataValue`。内置 NPC 注册表仍兼容外部插件已有的 `NPC` 元数据标记。
-
-Citizens 的 OSL-3.0 许可证随 JAR 保存于 `META-INF/mlc-bot/CITIZENS-LICENSE.txt`。Citizens 衍生部分遵循该许可证；PracticeBot 策略来源为用户提供的本地源码，未找到单独的许可证文件。
+Citizens 的 OSL-3.0 许可证随 JAR 保存于 `META-INF/mlc-bot/CITIZENS-LICENSE.txt`。
 
 ## 构建与验证
 

@@ -51,11 +51,12 @@ public final class FishingEffects {
     private static final Title.Times BITE_TIMES = Title.Times.times(
             Duration.ZERO, Duration.ofMillis(900), Duration.ofMillis(200));
 
+    private final JavaPlugin plugin;
     private final Map<UUID, FloatState> hooks = new HashMap<>();
     // 发包监听器可能运行在网络线程，因此只读取主线程生成的不可变快照。
     private volatile Map<UUID, List<HookPosition>> viewerHooks = Map.of();
     private volatile Map<UUID, Integer> fakeHookIds = Map.of();
-    private final BukkitTask ticker;
+    private BukkitTask ticker;
     private final PacketListenerAbstract packetListener = new PacketListenerAbstract() {
         @Override
         public void onPacketSend(PacketSendEvent event) {
@@ -113,8 +114,8 @@ public final class FishingEffects {
     };
 
     public FishingEffects(JavaPlugin plugin) {
+        this.plugin = plugin;
         PacketEvents.getAPI().getEventManager().registerListener(packetListener);
-        ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
     /** 抛竿事件发生在实体加入世界之前，首次检查留到下一个 tick。 */
@@ -124,6 +125,7 @@ public final class FishingEffects {
 
     public void cast(Player player, FishHook hook, EquipmentSlot rodHand) {
         hooks.put(player.getUniqueId(), new FloatState(player, hook, rodHand == null ? EquipmentSlot.HAND : rodHand, nextDelay()));
+        ensureTicker();
     }
 
     public boolean isLavaBiting(Player player, FishHook hook) {
@@ -166,6 +168,9 @@ public final class FishingEffects {
         if (state != null) {
             state.paused = true;
             state.lavaBiteTicks = 0;
+            if (state.inLavaMode && state.hook.isValid()) {
+                state.hook.setVelocity(new Vector(0.0, 0.0, 0.0));
+            }
             if (state.fakeTicks > 0) {
                 state.fakeTicks = 0;
                 resetVisualPosition(state);
@@ -180,28 +185,56 @@ public final class FishingEffects {
         if (removed != null && removed.fakeTicks > 0 && removed.hook.isValid()) {
             resetVisualPosition(removed);
         }
+        if (hooks.isEmpty()) {
+            if (!viewerHooks.isEmpty()) viewerHooks = Map.of();
+            if (!fakeHookIds.isEmpty()) fakeHookIds = Map.of();
+            stopTickerIfIdle();
+            return;
+        }
         syncFakeHookSnapshot();
     }
 
     public void shutdown() {
-        ticker.cancel();
+        if (ticker != null) {
+            ticker.cancel();
+            ticker = null;
+        }
         PacketEvents.getAPI().getEventManager().unregisterListener(packetListener);
         hooks.clear();
         viewerHooks = Map.of();
         fakeHookIds = Map.of();
     }
 
+    private void ensureTicker() {
+        if (ticker == null) {
+            ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
+        }
+    }
+
+    private void stopTickerIfIdle() {
+        if (hooks.isEmpty() && ticker != null) {
+            ticker.cancel();
+            ticker = null;
+        }
+    }
+
     private void tick() {
+        if (hooks.isEmpty()) {
+            if (!viewerHooks.isEmpty()) viewerHooks = Map.of();
+            if (!fakeHookIds.isEmpty()) fakeHookIds = Map.of();
+            stopTickerIfIdle();
+            return;
+        }
         Map<UUID, List<HookPosition>> worlds = new HashMap<>();
         hooks.values().removeIf(state -> {
             FishHook hook = state.hook;
             if (!hook.isValid() || hook.isDead()) return true;
             Location location = hook.getLocation();
-            worlds.computeIfAbsent(location.getWorld().getUID(), ignored -> new ArrayList<>())
-                    .add(new HookPosition(location.getX(), location.getY(), location.getZ()));
-            if (state.inLavaMode) {
+            if (!state.inLavaMode) {
+                worlds.computeIfAbsent(location.getWorld().getUID(), ignored -> new ArrayList<>())
+                        .add(new HookPosition(location.getX(), location.getY(), location.getZ()));
+            } else if (hook.getFireTicks() > 0) {
                 hook.setFireTicks(0);
-                hook.setVisualFire(TriState.FALSE);
             }
             if (state.paused) return false;
 
@@ -226,6 +259,7 @@ public final class FishingEffects {
                 hook.setVisualFire(TriState.FALSE);
                 hook.setFireTicks(0);
                 hook.setGravity(false);
+                hook.setVelocity(new Vector(0.0, 0.0, 0.0));
                 Location surfLoc = location.clone();
                 surfLoc.setY(state.lavaSurfaceY);
                 hook.teleport(surfLoc);
@@ -256,12 +290,20 @@ public final class FishingEffects {
             }
             return false;
         });
-        Map<UUID, List<HookPosition>> snapshot = new HashMap<>();
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            List<HookPosition> positions = worlds.get(viewer.getWorld().getUID());
-            if (positions != null) snapshot.put(viewer.getUniqueId(), List.copyOf(positions));
+        if (hooks.isEmpty()) {
+            if (!viewerHooks.isEmpty()) viewerHooks = Map.of();
+            if (!fakeHookIds.isEmpty()) fakeHookIds = Map.of();
+            stopTickerIfIdle();
+            return;
         }
-        viewerHooks = Map.copyOf(snapshot);
+        Map<UUID, List<HookPosition>> snapshot = new HashMap<>();
+        if (!worlds.isEmpty()) {
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                List<HookPosition> positions = worlds.get(viewer.getWorld().getUID());
+                if (positions != null) snapshot.put(viewer.getUniqueId(), List.copyOf(positions));
+            }
+        }
+        viewerHooks = snapshot.isEmpty() ? Map.of() : Map.copyOf(snapshot);
         syncFakeHookSnapshot();
     }
 
@@ -339,16 +381,10 @@ public final class FishingEffects {
         }
         ItemStack rod = player.getInventory().getItem(state.rodHand);
         EquipmentSlot baitHand = state.rodHand == EquipmentSlot.HAND ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
-        if (!FishItemFactory.isNetheriteRod(rod) || FishBait.fromItem(player.getInventory().getItem(baitHand)) != FishBait.HEATPROOF) {
-            hook.setGravity(true);
-            state.inLavaMode = false;
-            state.lavaBiteTicks = 0;
-            return false;
-        }
-        if (!isHookNearLava(location, state.lavaSurfaceY)) {
-            hook.setGravity(true);
-            state.inLavaMode = false;
-            state.lavaBiteTicks = 0;
+        if (!FishItemFactory.isNetheriteRod(rod)
+                || FishBait.fromItem(player.getInventory().getItem(baitHand)) != FishBait.HEATPROOF
+                || !isHookNearLava(location, state.lavaSurfaceY)) {
+            exitLavaMode(state, hook);
             return false;
         }
 
@@ -386,14 +422,16 @@ public final class FishingEffects {
             state.delay = nextDelay();
             double firstOffset = fakeOffset(1);
             sendVisualMotion(state, firstOffset, -0.35);
-            world.spawnParticle(Particle.LAVA, location.getX(), state.lavaSurfaceY + 0.06, location.getZ(),
+            player.spawnParticle(Particle.LAVA, location.getX(), state.lavaSurfaceY + 0.06, location.getZ(),
                     3, 0.14, 0.04, 0.14, 0.02);
             player.playSound(location, Sound.BLOCK_LAVA_POP, 0.35f, 1.2f);
             state.fakeTicks--;
         }
 
-        double targetY = state.lavaSurfaceY + 0.04 * Math.sin(state.lavaTickAge * 0.16);
-        hook.setVelocity(new Vector(0.0, (targetY - location.getY()) * 0.35, 0.0));
+        if (state.fakeTicks == 0) {
+            double targetY = state.lavaSurfaceY + 0.04 * Math.sin(state.lavaTickAge * 0.16);
+            hook.setVelocity(new Vector(0.0, (targetY - location.getY()) * 0.35, 0.0));
+        }
         if (state.lavaTickAge % 8 == 0) {
             world.spawnParticle(Particle.SMOKE, location.getX(), state.lavaSurfaceY + 0.08, location.getZ(),
                     1, 0.08, 0.03, 0.08, 0.01);
@@ -419,12 +457,29 @@ public final class FishingEffects {
         return false;
     }
 
+    private static void exitLavaMode(FloatState state, FishHook hook) {
+        if (state.fakeTicks > 0) {
+            state.fakeTicks = 0;
+            resetVisualPosition(state);
+        }
+        hook.setGravity(true);
+        hook.setInvulnerable(false);
+        hook.setVisualFire(TriState.NOT_SET);
+        state.inLavaMode = false;
+        state.lavaBiteTicks = 0;
+    }
+
     private static boolean isHookInLava(Location loc) {
-        if (loc.getWorld() == null) return false;
-        Material here = loc.getBlock().getType();
-        Material above = loc.clone().add(0, 0.35, 0).getBlock().getType();
-        Material below = loc.clone().add(0, -0.25, 0).getBlock().getType();
-        return here == Material.LAVA || above == Material.LAVA || below == Material.LAVA;
+        World world = loc.getWorld();
+        if (world == null) return false;
+        int bx = loc.getBlockX();
+        int bz = loc.getBlockZ();
+        int by = loc.getBlockY();
+        if (world.getBlockAt(bx, by, bz).getType() == Material.LAVA) return true;
+        int aboveY = (int) Math.floor(loc.getY() + 0.35);
+        if (aboveY != by && world.getBlockAt(bx, aboveY, bz).getType() == Material.LAVA) return true;
+        int belowY = (int) Math.floor(loc.getY() - 0.25);
+        return belowY != by && world.getBlockAt(bx, belowY, bz).getType() == Material.LAVA;
     }
 
     private static boolean isHookNearLava(Location loc, double surfaceY) {

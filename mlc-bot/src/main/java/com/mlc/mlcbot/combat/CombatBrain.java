@@ -1,150 +1,122 @@
 package com.mlc.mlcbot.combat;
 
-import com.mlc.mlcbot.management.pvp.BotSession;
 import com.mlc.mlcbot.BotType;
+import com.mlc.mlcbot.management.pvp.BotSession;
 import com.mlc.mlcbot.management.pvp.BotTargets;
-import com.mlc.mlcbot.management.pvp.DefaultKits;
-import com.mlc.mlcbot.management.pvp.TotemInventory;
 import com.mlc.mlcbot.management.pvp.TotemSupply;
-import com.mlc.mlcbot.practice.BotTrait;
-import com.mlc.mlcbot.practice.PracticeBotPlugin;
-import com.mlc.mlcbot.practice.bridge.NPC;
-import com.mlc.mlcbot.practice.x.PracticeBotMode;
-import com.mlc.mlcbot.practice.x.CpvpCombatController;
-import com.mlc.mlcbot.practice.x.MeleeCombatController;
-import com.mlc.mlcbot.practice.x.MeleeMovementController;
-import com.mlc.mlcbot.practice.x.ShieldController;
 import java.util.UUID;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
-/** Drives the extracted PracticeBot controllers against the embedded Citizens-derived player. */
+/**
+ * Clean modular combat brain driving {@code BotPlayer} via focused sub-controllers
+ * (healing/totem guard, mace/wind-charge/pearl/ranged, crystal/anchor explosives, and 1.9+ melee).
+ */
 public final class CombatBrain {
-    private final BotTrait trait = new BotTrait();
+    private final CombatState state = new CombatState();
+    private CombatProfile profile;
     private CombatRuntime runtime;
-    private NPC npc;
-    private CpvpCombatController cpvp;
-    private MeleeCombatController melee;
-    private MeleeMovementController movement;
-    private ShieldController shield;
     private BotSession session;
+    private long lastTick;
 
-    public void initialize(PracticeBotPlugin plugin, BotSession session) {
-        initialize(plugin, session, false);
+    public void initialize(BotSession session) {
+        initialize(session, false);
     }
 
     /** Finite mode uses the existing survival inventory and never creates a practice kit. */
-    public void initialize(PracticeBotPlugin plugin, BotSession session, boolean finiteSupplies) {
+    public void initialize(BotSession session, boolean finiteSupplies) {
         this.session = session;
         session.finiteSupplies = finiteSupplies;
-        runtime = new CombatRuntime(session);
-        npc = new NPC(session);
-        trait.attach(npc);
-        trait.setOwner(session.owner);
-        trait.setGuiEnabled(false);
-        trait.setTotemCount(session.type.isCpvp() && !finiteSupplies ? DefaultKits.CPVP_TOTEMS
-                : TotemInventory.count(session.handle.getBukkitEntity().getInventory()));
-        trait.setBotType(session.type.isCpvp() ? PracticeBotMode.CPVP : session.type == BotType.DUMMY ? PracticeBotMode.DUMMY : PracticeBotMode.NORMAL);
-        trait.onSpawn();
-        cpvp = new CpvpCombatController(plugin, finiteSupplies);
-        shield = new ShieldController(plugin);
-        melee = new MeleeCombatController(plugin, shield);
-        movement = new MeleeMovementController(plugin);
-        if (session.type.isCpvp()) {
-            trait.setCpvpSettings(PracticeProfiles.cpvp(session.type, session.strength, plugin.getConfigManager().e()));
-            trait.setCpvpEnabled(true);
-            if (!finiteSupplies) cpvp.c(session.handle.getBukkitEntity(), trait);
-        } else if (session.type == BotType.NORMAL) {
-            PracticeProfiles.applyMelee(trait, session.strength);
-        }
+        this.profile = CombatProfile.of(session.type, session.strength);
+        this.runtime = new CombatRuntime(session);
         session.totems = new TotemSupply(session.handle.getBukkitEntity().getInventory());
+        state.resetTransient();
     }
 
     public void tick(BotSession session, Player target, long tick) {
-        if (runtime.isClosed()) return;
+        if (runtime == null || runtime.isClosed()) return;
+        lastTick = tick;
         runtime.run(() -> {
             Player bot = session.handle.getBukkitEntity();
             session.handle.steer(new Vector(), false);
-            trait.setTotemCount(TotemInventory.count(bot.getInventory()));
             if (session.type == BotType.DUMMY) {
-                Vector delta = target.getEyeLocation().toVector().subtract(bot.getEyeLocation().toVector());
-                bot.setRotation((float)Math.toDegrees(Math.atan2(-delta.getX(), delta.getZ())),
-                        (float)-Math.toDegrees(Math.atan2(delta.getY(), Math.hypot(delta.getX(), delta.getZ()))));
+                AimSteeringHelper.aimAt(bot, target.getEyeLocation(), 40.0f);
                 return;
             }
-            long now = System.currentTimeMillis();
-            updateStates(bot, target, now);
-            shield.a(npc, bot, trait, target, now);
-            if (session.type.isCpvp()) cpvp.a(npc, bot, target, trait);
-            else {
-                if (session.handle.onGround() && npc.getNavigator().isNavigating()
-                        && !melee.a(bot, target, trait, now)) movement.d(bot, target, trait, now);
-                melee.b(npc, bot, target, trait, now);
+
+            state.updateTargetKinematics(target.getLocation());
+
+            // 1. Terrain survival & mobility (water auto-pickup, MLG, block clutch, fire/web/chorus escape, jump-place).
+            if (TerrainMobilityModule.tick(session, bot, target, state, profile, tick)) {
+                return;
             }
-            npc.tick(tick);
+
+            // 2. Survival healing, totem readiness, buffs, and hotbar restock.
+            if (HealGearModule.tick(session, bot, target, state, profile, tick)) {
+                return;
+            }
+
+            // 3. Logistics (dynamic armor swap, Mending XP bottles, shulker restock & raid).
+            if (LogisticsGearModule.tick(session, bot, target, state, profile, tick)) {
+                return;
+            }
+
+            // 4. Elytra aerial pursuit, firework boost, obstacle guard, and elytra-mace dive.
+            if (ElytraCombatModule.tick(session, bot, target, state, profile, tick)) {
+                return;
+            }
+
+            // 5. Vertical / ranged / stun-slam mace / riptide / pearl catch & mobility.
+            if (MaceRangedModule.tick(session, bot, target, state, profile, tick)) {
+                return;
+            }
+
+            // 6. End Crystal, Respawn Anchor, TNT Minecart & prediction cobweb combat.
+            if (ExplosiveCombatModule.tick(session, bot, target, state, profile, tick)) {
+                return;
+            }
+
+            // 7. Core 1.9+ melee spacing, combo break, W-tap/S-tap, shield breaking, and jump crits.
+            MeleeCombatModule.tick(session, bot, target, state, profile, tick);
         });
     }
 
-    /** Extracted pre-controller state updates from PracticeBot x/u.java. */
-    private void updateStates(Player bot, Player target, long now) {
-        boolean grounded = MeleeMovementController.a(bot);
-        double velocityY = bot.getVelocity().getY(), height = bot.getLocation().getY();
-        trait.isInWater = false;
-        if (bot.isInWater()) movement.a(bot, target, trait, npc);
-        if (grounded) {
-            trait.lastGroundTime = now;
-            trait.airTicks = 0;
-            trait.isLaunched = false;
-        } else trait.airTicks++;
-        trait.lastY = height;
-        if (!grounded) {
-            if (velocityY > 0 && trait.critPhase == 0) { trait.critPhase = 1; trait.peakY = height; }
-            else if (velocityY > 0) trait.peakY = Math.max(trait.peakY, height);
-            else if (velocityY < -.1 && trait.critPhase == 1) trait.critPhase = 2;
-        }
-        if (trait.wasInAir && grounded) {
-            trait.lastLandingTime = now;
-            trait.critPhase = 0;
-            trait.attemptingCrit = false;
-            trait.clearCritFallback();
-        }
-        trait.wasInAir = !grounded;
-        if (trait.isPvpSTap() && trait.sTapActive && now < trait.sTapEndTime && grounded) {
-            movement.a(bot, trait, npc.getNavigator());
-        } else if (now >= trait.sTapEndTime) { trait.sTapActive = false; trait.sTapDirection = null; }
-        if (trait.shouldRetreat && now >= trait.retreatUntil) trait.endRetreat();
-        if (trait.wasKnockedBack && (trait.airTicks > 40 || now - trait.knockbackTime > 500 && velocityY < .05 && grounded)) {
-            trait.wasKnockedBack = false;
-            trait.isLaunched = false;
-            bot.setGravity(true);
-        }
-    }
-
     public void hit(double damage, boolean byPlayer) {
-        long now = System.currentTimeMillis();
-        trait.triggerKnockback(now);
-        trait.setKnockback(150);
-        trait.lastHitTime = now;
-        trait.registerHitTaken(now, damage);
-        if (byPlayer) trait.lastHitByPlayerTime = now;
-        faceAfterHit();
+        state.onHit(damage, byPlayer, System.currentTimeMillis(), lastTick);
+        faceTargetImmediately();
     }
 
     public void knockedBack() {
-        trait.triggerKnockback(System.currentTimeMillis());
-        trait.setKnockback(300);
-        faceAfterHit();
+        state.onKnockback(lastTick);
+        faceTargetImmediately();
     }
 
-    private void faceAfterHit() {
-        if (npc != null && session != null && session.target != null) {
-            npc.getNavigator().cancelNavigation();
-            Player bot = session.handle.getBukkitEntity(), target = Bukkit.getPlayer(session.target);
-            if (!BotTargets.isEligible(bot, target)) return;
-            if (session.type.isCpvp()) cpvp.b(npc, bot, target, trait.getCpvpSettings());
-            else if (session.type == BotType.NORMAL) melee.a(npc, bot, target);
+    /** Predicts the landing spot of a pearl thrown by our current target for Pearl Catch pursuit. */
+    public void onEnemyPearl(EnderPearl pearl) {
+        if (session == null || pearl == null || session.target == null) return;
+        if (!(pearl.getShooter() instanceof Player shooter) || !session.target.equals(shooter.getUniqueId())) return;
+        Location pos = pearl.getLocation().clone();
+        Vector vel = pearl.getVelocity().clone();
+        for (int step = 0; step < 50; step++) {
+            pos.add(vel);
+            if (!pos.getWorld().isChunkLoaded(pos.getBlockX() >> 4, pos.getBlockZ() >> 4)) break;
+            if (pos.getBlock().getType().isSolid()) break;
+            vel.multiply(0.99);
+            vel.setY(vel.getY() - 0.03);
         }
+        state.enemyPearlLanding = pos;
+        state.enemyPearlCatchUntilTick = lastTick + 55;
+    }
+
+    private void faceTargetImmediately() {
+        if (session == null || session.target == null || profile == null) return;
+        Player bot = session.handle.getBukkitEntity();
+        Player target = Bukkit.getPlayer(session.target);
+        if (!BotTargets.isEligible(bot, target)) return;
+        AimSteeringHelper.aimAt(bot, target.getEyeLocation(), Math.max(profile.aimTurnDegPerTick(), 45.0f));
     }
 
     public void selectTarget(Player target) {
@@ -152,35 +124,37 @@ public final class CombatBrain {
         if (java.util.Objects.equals(session.target, next)) return;
         pause();
         session.target = next;
-        trait.setBoundTarget(next);
     }
 
     public void pause() {
         if (runtime != null) runtime.cancelActions();
-        if (session != null && session.type == BotType.NORMAL && trait.isSwitchingToAxe && trait.previousMainHand != null) {
-            session.handle.getBukkitEntity().getInventory().setItemInMainHand(trait.previousMainHand.clone());
-        }
-        trait.cancelDelayedAttack();
-        trait.resetAllStates();
-        if (session != null && cpvp != null) cpvp.d(session.handle.getUUID());
-        if (npc != null) {
-            npc.getOrAddTrait(com.mlc.mlcbot.practice.bridge.FollowTrait.class).follow(null);
-            npc.getNavigator().cancelNavigation();
-        }
+        state.resetTransient();
         if (session != null) {
+            Player bot = session.handle.getBukkitEntity();
+            ElytraCombatModule.restoreChestplate(bot.getInventory(), state);
+            bot.setGliding(false);
+            if (bot.hasActiveItem()) bot.clearActiveItem();
+            bot.setSprinting(false);
+            bot.setGravity(true);
             session.handle.steer(new Vector(), false);
-            session.handle.getBukkitEntity().setGravity(true);
+            session.navigator.stop();
         }
     }
 
-    public boolean isStopped() { return runtime != null && runtime.isClosed(); }
-    public boolean ownsCrystal(UUID id) { return runtime != null && runtime.ownsCrystal(id); }
+    public boolean isStopped() {
+        return runtime != null && runtime.isClosed();
+    }
+
+    public boolean ownsCrystal(UUID id) {
+        return runtime != null && runtime.ownsCrystal(id);
+    }
 
     public void close() {
-        trait.cancelDelayedAttack();
-        trait.resetAllStates();
+        state.resetTransient();
         if (runtime != null) runtime.close();
-        if (session != null && cpvp != null) cpvp.d(session.handle.getUUID());
-        if (npc != null) npc.close();
+        if (session != null) {
+            session.handle.steer(new Vector(), false);
+            session.navigator.stop();
+        }
     }
 }
