@@ -157,6 +157,7 @@ public final class Saint implements AssaultBoss {
         private final Set<String> reportedFailures = new HashSet<>();
         private String currentAnimation;
         final boolean enhanced;
+        private final Set<String> animations;
         private String resting = IDLE;
 
         Model(Mannequin entity) {
@@ -166,7 +167,8 @@ public final class Saint implements AssaultBoss {
         Model(Mannequin entity, boolean mirror) {
             var renderer = BetterModel.model(MODEL_ID)
                     .orElseThrow(() -> new IllegalStateException("BetterModel 中未找到圣徒模型：" + MODEL_ID));
-            enhanced = Saint.enhanced(renderer.animations().keySet());
+            animations = Set.copyOf(renderer.animations().keySet());
+            enhanced = Saint.enhanced(animations);
             tracker = renderer.getOrCreate(BukkitAdapter.adapt(entity));
             try {
                 if (mirror) {
@@ -212,8 +214,18 @@ public final class Saint implements AssaultBoss {
 
         /** 新技能会替换上一技能的动画，避免循环动画在技能结束后继续播放。 */
         void play(String animation) {
+            if (!animations.contains(animation)) {
+                animation = switch (animation) {
+                    case "hover" -> resting;
+                    case "glide_forward", "glide_back", "dodge_left", "dodge_right" -> "walk";
+                    case "shield_break" -> "hurt";
+                    case "counter" -> "shockwave";
+                    default -> animation;
+                };
+            }
+            if (animation.equals(resting)) { idle(); return; }
             var modifier = switch (animation) {
-                case "stunned", "walk", "move" -> IDLE_LOOP;
+                case "stunned", "walk", "move", "hover", "glide_forward", "glide_back" -> IDLE_LOOP;
                 default -> AnimationModifier.DEFAULT;
             };
             if (switchAnimation(animation, modifier)) return;

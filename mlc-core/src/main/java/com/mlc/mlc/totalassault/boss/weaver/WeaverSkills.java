@@ -3,6 +3,7 @@ package com.mlc.mlc.totalassault.boss.weaver;
 import com.google.gson.Gson;
 import com.mlc.mlc.totalassault.boss.AssaultBossBar;
 import com.mlc.mlc.totalassault.boss.BossArea;
+import com.mlc.mlc.totalassault.boss.BossTactics;
 import com.mlc.mlc.totalassault.boss.BossHandle;
 import com.mlc.mlc.totalassault.boss.BossTelegraph;
 import com.mlc.mlc.totalassault.boss.weaver.RuinsWeaver.Model;
@@ -49,6 +50,8 @@ final class WeaverSkills implements BossHandle, Listener {
     private static final List<Skill> ROTATION = List.of(SILK, DASH, BITE, SLAM, SUMMON, PULL, STAB, WALL, BURROW, BLOOM, AWAKEN);
     private final List<Skill> rotation;
     private final Tactics tactics;
+    private final BossTactics<Skill> memory = new BossTactics<>(Skill.class);
+    private boolean falling;
     private final Arena arena;
     private final Arena.Movement movement;
     private final WeaverRites rites;
@@ -132,6 +135,8 @@ final class WeaverSkills implements BossHandle, Listener {
         if (task != null || removed) throw new IllegalStateException("蛛王控制器已启动或关闭");
         this.player = player;
         this.plugin = plugin;
+        memory.start(plugin,player);
+        lastHealth = health();
         retainChunk(boss.getLocation());
         plugin.getLogger().info("ruins_weaver spawned " + entityId() + " at " + boss.getLocation());
         Progress p = parseProgress(savedStateJson);
@@ -209,6 +214,16 @@ final class WeaverSkills implements BossHandle, Listener {
         if (!player.isOnline() || player.isDead()
                 || !boss.getWorld().equals(player.getWorld())) return;
         age++;
+        memory.sample(player.getLocation(),boss.getLocation().distance(player.getLocation()),boss.hasLineOfSight(player));
+        if (stats.skills().contains(WALL) && age > WeaverDifficulty.ACTIVATION_DELAY_TICKS && stunned == 0) {
+            eligibleTicks++;
+            if (skill == WALL && elapsed >= 21 && elapsed < pounceImpact-POUNCE_TICKS) wallTicks++;
+        }
+        if (health() < lastHealth && skill == null && !scriptedFlight && stunned == 0 && wait > 13 && age >= hurtUntil) {
+            hurtUntil = age+7;
+            body.play("hurt");
+        }
+        lastHealth = health();
         if (plugin != null) {
             retainChunk(boss.getLocation());
             if (age % 20 == 0) checkVisibility();
@@ -235,21 +250,28 @@ final class WeaverSkills implements BossHandle, Listener {
         // 落地前不再用寻路或固定高度的技能传送覆盖原生下落。
         if (!scriptedFlight && !Arena.grounded(boss)) {
             if (skill != null) interrupt();
-            if (stunned == 0) body.play("idle");
+            if (stunned == 0 && !falling) body.play("idle");
             return;
+        }
+        if (falling) {
+            falling = false;
+            heavyImpact(boss.getLocation());
+            body.play("stunned");
         }
         if (stunned > 0) {
             if (--stunned == 0) body.play("idle");
             return;
         }
         if (stun >= 100) {
+            falling = scriptedFlight && skill == WALL;
             interrupt();
             stunned = WeaverDifficulty.STUN_TICKS;
             stun = charge = 0;
-            body.play("stunned");
+            body.play(falling ? "wall_fall" : "stunned");
             return;
         }
-        if (ragePending && !(skill == WALL && elapsed >= pounceImpact)) {
+        if (leapFrom != null) { leap(); return; }
+        if (ragePending && skill != WALL) {
             ragePending = false;
             interrupt();
             begin(RAGE);
@@ -274,10 +296,12 @@ final class WeaverSkills implements BossHandle, Listener {
         double distance = from.distance(here);
         boolean sight = boss.hasLineOfSight(player);
         boolean climb = stats.skills().contains(WALL) && age >= nextWallScan;
+        here = memory.predict(here,SLAM.impact);
         here.setY(from.getY());
         landing = arena.groundTarget(arena.path(from, here, 10), from);
         boolean jump = sight && landing.distanceSquared(here) <= SLAM.radius * SLAM.radius;
         boolean flowerAlive = rites.flowerAlive();
+        if (wallTicks > eligibleTicks*.35) climb = false;
         while (true) {
             Skill next = tactics.select(cursor, distance, brood.active(), flowerAlive,
                     age - campSince >= 60, climb, sight, jump, rites.pillarsActive());
@@ -303,11 +327,102 @@ final class WeaverSkills implements BossHandle, Listener {
         }
     }
 
+    private int dodgeUntil, nextLeap, leapTick, stuckTicks, hurtUntil, defendUntil, huntUntil, controlUntil;
+    private Location leapFrom, leapTo;
+    private double stride, lastHealth;
+    private int side = 1;
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTargetHit(org.bukkit.event.entity.EntityDamageByEntityEvent event) {
+        if (removed || player == null) return;
+        var source = event.getDamager();
+        if (!source.equals(player) && !(source instanceof org.bukkit.entity.Projectile shot && player.equals(shot.getShooter()))) return;
+        var id = event.getEntity().getUniqueId();
+        if (rites.ownsFlower(id)) defendUntil = age+85;
+        else if (brood.contains(id)) huntUntil = age+70;
+    }
+
+    private void leap() {
+        Location next = jump(leapFrom,leapTo,++leapTick/12.0,1.05);
+        if (boss.collidesAt(next) || !boss.teleport(next) || leapTick >= 12) {
+            leapFrom = null;
+            flight(false);
+            body.play("idle");
+        }
+    }
+
     private void reposition(boolean canWalk) {
-        boolean moving = canWalk && movement.step(player, enraged, age);
-        // 侧移、后退和绕障时，位移方向不代表身体朝向。
-        body.face(player.getLocation());
-        body.play(moving ? "walk" : "idle");
+        Location from = boss.getLocation(), target = player.getLocation();
+        if (age < hurtUntil && wait > 6) return;
+        if (!canWalk) {
+            body.face(target);
+            body.play("idle");
+            stride = 0;
+            return;
+        }
+        Vector forward = target.toVector().subtract(from.toVector()).setY(0);
+        if (forward.lengthSquared()<.001) forward = new Vector(0,0,1);
+        forward.normalize();
+        if (memory.pressed() && age >= nextLeap && !rites.rootedOrPending() && wait >= 13) {
+            nextLeap = age+105;
+            Location end = arena.path(from,from.clone().subtract(forward.clone().multiply(3.8)),3.8);
+            if (end.distanceSquared(from)>4 && arena.jumpHeight(from,end)>=1.05) {
+                leapFrom = from;
+                leapTo = end;
+                leapTick = 0;
+                flight(true);
+                body.face(target);
+                body.play("back_jump");
+                sound("minecraft:entity.breeze.jump",1.2f);
+                return;
+            }
+        }
+        if (memory.dodgeReady()) {
+            memory.dodged();
+            dodgeUntil = age+12;
+            side *= -1;
+            movement.reset();
+        }
+        boolean evade = age < dodgeUntil;
+        boolean chase = memory.kiting() || huntUntil > age || rites.rootedOrPending();
+        double desired = evade ? .31 : chase ? .27 : enraged ? .21 : .135;
+        stride += Math.clamp(desired-stride,-.05,.035);
+        Location flower = defendUntil > age ? rites.flowerPosition() : null;
+        boolean moving;
+        if (evade) {
+            Vector across = new Vector(-forward.getZ(),0,forward.getX()).multiply(side);
+            moving = arena.localStep(boss,from.clone().add(across),stride);
+            if (!moving) side *= -1;
+        } else if (flower != null && from.distanceSquared(flower)>6) {
+            moving = arena.step(boss,flower,stride,age);
+        } else if (chase && from.distanceSquared(target)>5) {
+            moving = arena.step(boss,target,stride,age);
+        } else {
+            moving = movement.step(player,enraged,age,stride);
+        }
+        if (!moving && from.distanceSquared(target)>16 && ++stuckTicks>=5) {
+            movement.reset();
+            side *= -1;
+            stuckTicks = 0;
+            moving = arena.step(boss,target,stride,age);
+        }
+        if (!moving) {
+            body.face(target);
+            body.play("stalk");
+            stride *= .65;
+            return;
+        }
+        stuckTicks = 0;
+        Vector delta = boss.getLocation().toVector().subtract(from.toVector()).setY(0);
+        double lateral = delta.getZ()*forward.getX()-delta.getX()*forward.getZ();
+        float goal = from.clone().setDirection(forward).getYaw();
+        float turn = (float)Math.IEEEremainder(goal-from.getYaw(),360);
+        body.turn(from.getYaw()+Math.clamp(turn,-18f,18f));
+        body.watch(target);
+        boolean strafe = Math.abs(lateral) > delta.length()*.62;
+        boolean sprint = delta.length() > .18;
+        body.stride(delta.length()/(strafe ? .16 : sprint ? .23 : .135));
+        body.play(strafe ? (lateral > 0 ? "strafe_right" : "strafe_left") : sprint ? "sprint" : "walk");
     }
 
     private void flight(boolean active) {
@@ -329,6 +444,10 @@ final class WeaverSkills implements BossHandle, Listener {
     }
 
     private void interrupt() {
+        memory.interrupt(skill);
+        memory.interrupt(perchAction);
+        leapFrom = null;
+        perchAction = null;
         if (skill == ULTIMATE) rites.rain.clearDrops();
         if (skill == AWAKEN) rites.clearPillars();
         clearWarnings();
@@ -343,6 +462,7 @@ final class WeaverSkills implements BossHandle, Listener {
 
     private void begin(Skill next) {
         skill = next;
+        memory.cast(next,next.multiplier > 0 && next != SUMMON && next != BLOOM);
         BossTelegraph.cast(player, RuinsWeaver.NAME, next.title);
         movement.reset();
         tether = volleyHit = waveHit = false;
@@ -352,7 +472,7 @@ final class WeaverSkills implements BossHandle, Listener {
         ramHit = false;
         body.face(next == WALL ? perch.base() : player.getLocation());
         origin = boss.getLocation();
-        target = player.getLocation().clone();
+        target = memory.predict(player.getLocation(),next.impact);
         target.setY(origin.getY());
         if (next == AWAKEN) {
             target = rites.prepareTemple(origin);
@@ -360,11 +480,10 @@ final class WeaverSkills implements BossHandle, Listener {
         }
         if (next == SLAM) target = landing;
         if (next == DASH) target = arena.groundTarget(arena.path(origin, target, 13), origin);
+        if (next == SLAM || next == DASH || next == PULL || next == SILK) body.face(target);
         if (next == BLOOM || next == BURROW) target = arena.groundTarget(player.getLocation(), origin.clone());
         if (next == WALL) {
-            pounceImpact = WALL.impact - (enraged ? 8 : 0);
-            wall = perch.base();
-            body.play("walk");
+            startPatrol();
         } else body.play(next.animation);
         sound("minecraft:entity.spider.ambient", .85f);
     }
@@ -484,7 +603,7 @@ final class WeaverSkills implements BossHandle, Listener {
         // 每发单独锁定方向，下一发预警不改变已离膛弹道。
         if (offset > 0 && offset < last) {
             if (offset % SILK_INTERVAL == 1) {
-                target = player.getLocation();
+                target = memory.predict(player.getLocation(),SILK_INTERVAL);
                 target.setY(origin.getY());
                 body.face(target);
             }
@@ -507,6 +626,7 @@ final class WeaverSkills implements BossHandle, Listener {
                     volleyHit = true;
                     // 先给击退留出移动时间，随后禁锢整两秒。
                     rites.root();
+                    controlUntil = age+WeaverDifficulty.ROOT_TICKS+44;
                     strike(SILK, shot.start, .95, .25);
                     if (removed || player.isDead()) return;
                 } else {
@@ -591,7 +711,7 @@ final class WeaverSkills implements BossHandle, Listener {
             sound("minecraft:block.gravel.break", .65f);
         }
         if (t <= 18) {
-            target = arena.groundTarget(player.getLocation(), target);
+            target = arena.groundTarget(memory.predict(player.getLocation(),15),target);
         }
         if (t == 18) {
             double angle = java.util.concurrent.ThreadLocalRandom.current().nextDouble(2 * Math.PI);
@@ -771,19 +891,142 @@ final class WeaverSkills implements BossHandle, Listener {
     }
 
     private void hurt(Skill action) {
+        memory.hit(action == EMERGE ? BURROW : action);
         player.damage(stats.damage() * action.multiplier, boss);
     }
 
-    private static final int WALL_LOCK = 81; // 贴墙待机 30 刻后锁定。
-    private static final int POUNCE_TICKS = 16;
+    private int wallLock, wallDirection, wallTicks, eligibleTicks, wallDecision;
+    private Skill perchAction;
+    private Location wallMark, eggBase;
+    private int wallActionAge;
 
+    static int patrolTicks(int wallTicks, int totalTicks) {
+        // 目标 30%，只调节下一次停留，不在眩晕或无墙场地强制上墙。
+        return 116 + Math.clamp((int)(totalTicks*.30-wallTicks),-38,54);
+    }
+
+    private void startPatrol() {
+        wallLock = 51 + patrolTicks(wallTicks,eligibleTicks);
+        pounceImpact = wallLock + (enraged ? 28 : 36);
+        wallDirection = java.util.concurrent.ThreadLocalRandom.current().nextBoolean() ? 1 : -1;
+        wallDecision = 68;
+        perchAction = null;
+        wall = perch.base();
+        body.stride(1.2);
+        body.play("walk");
+    }
+
+    private void patrol(int t) {
+        body.watch(player.getLocation());
+        if (perchAction != null) {
+            int at = ++wallActionAge;
+            if (perchAction == SUMMON) {
+                brood.advance(player,eggBase,age,at);
+            } else {
+                if (at < 20 && at % 3 == 1) ring(wallMark,SILK.radius);
+                if (at == 20) {
+                    clearWarnings();
+                    Location start = boss.getLocation().add(0,.85,0);
+                    Location end = wallMark.clone().add(0,.7,0);
+                    sound("minecraft:entity.breeze.shoot",1.1f);
+                    if (!blocked(start,end)) {
+                        strand(start,end);
+                        if (near(wallMark,SILK.radius) && !rites.rootedOrPending() && !rites.rain.bound(age)) {
+                            rites.root();
+                            controlUntil = age + WeaverDifficulty.ROOT_TICKS + 36;
+                            strike(SILK,start,.45,.16);
+                            if (removed) return;
+                        }
+                    }
+                }
+            }
+            if (at >= 30) {
+                perchAction = null;
+                body.play("wall_idle");
+            }
+            return;
+        }
+        if (t == wallDecision && wallLock-t > 60) {
+            // 只在本次贴墙期间做一次独立决策，不排队施放后续招式。
+            boolean eggs = stats.skills().contains(SUMMON) && !brood.active();
+            eggBase = arena.groundTarget(boss.getLocation(),null);
+            if (eggs && eggBase != null && arena.safe(eggBase) && (!boss.hasLineOfSight(player)
+                    || java.util.concurrent.ThreadLocalRandom.current().nextBoolean())) {
+                perchAction = SUMMON;
+                sound("minecraft:entity.spider.ambient",.6f);
+            } else if (stats.skills().contains(SILK) && boss.hasLineOfSight(player) && age >= controlUntil
+                    && !rites.rootedOrPending() && !rites.rain.bound(age)) {
+                wallMark = arena.groundTarget(memory.predict(player.getLocation(),20),null);
+                if (wallMark != null) {
+                    perchAction = SILK;
+                    body.play("wall_silk");
+                }
+            }
+            if (perchAction != null) {
+                wallActionAge = 0;
+                memory.cast(perchAction,perchAction == SILK);
+                tactics.used(perchAction);
+                return;
+            }
+        }
+        if (t >= wallLock-12 || t%48 < 8) { body.play("wall_idle"); return; }
+        Location at = boss.getLocation();
+        Vector normal = perch.face().getDirection();
+        Vector tangent = new Vector(-normal.getZ(),0,normal.getX()).multiply(wallDirection);
+        double rate = enraged ? .20 : .145;
+        double y = Math.clamp(wall.getY()+perch.height()-.65+.65*Math.sin(t*.105)-at.getY(),-.08,.08);
+        Location next = at.clone().add(tangent.clone().multiply(rate)).add(0,y,0);
+        if (!tryWallStep(next) && !tryWallStep(next.clone().subtract(0,y,0))) {
+            BlockFace turn = BlockFace.SELF;
+            for (BlockFace face : Arena.SIDES)
+                if (face.getDirection().dot(tangent) > .9) turn = face;
+            // 凹角在当前格换面；凸角只沿无碰撞的相邻格绕过。
+            if (!turnCorner(at,turn) && !outerCorner(at,tangent,normal,turn)) {
+                wallDirection *= -1;
+                body.play("wall_idle");
+            }
+        }
+    }
+
+    private boolean tryWallStep(Location at) {
+        if (!perch.supported(at) || boss.collidesAt(at) || at.distanceSquared(arena.spawn)>32*32
+                || arena.groundTarget(at,null)==null || !boss.teleport(at)) return false;
+        body.stride(enraged ? 1.25 : 1);
+        body.play("wall_walk");
+        return true;
+    }
+
+    private boolean outerCorner(Location at, Vector tangent, Vector normal, BlockFace turn) {
+        // 绕过凸角时先越过边线，再贴到相邻的墙面。全程检查碰撞和可落脚地面。
+        Location edge = at.getBlock().getLocation().add(.5,0,.5).add(tangent);
+        edge.setY(at.getY());
+        Location next = edge.clone().add(normal);
+        if (arena.groundTarget(next,null) == null || next.distanceSquared(arena.spawn)>32*32) return false;
+        for (int i=1; i<=6; i++)
+            if (boss.collidesAt(between(at,edge,i/6.0)) || boss.collidesAt(between(edge,next,i/6.0))) return false;
+        return turnCorner(next,turn.getOppositeFace());
+    }
+
+    private boolean turnCorner(Location at, BlockFace face) {
+        if (face == BlockFace.SELF) return false;
+        Arena.Wall change = new Arena.Wall(at,perch.height(),face);
+        if (!change.supported(at) || boss.collidesAt(at)) return false;
+        at.setDirection(face.getDirection());
+        if (!boss.teleport(at)) return false;
+        perch = change;
+        body.turn(at.getYaw());
+        body.play("wall_walk");
+        return true;
+    }
+
+    private static final int POUNCE_TICKS = 16;
     private void climb(int t) {
         int impact = pounceImpact;
         int launch = impact - POUNCE_TICKS;
         if (t <= 20) {
             Location at = arena.groundTarget(between(origin, wall, t / 20.0), boss.getLocation());
             if (t == 20) at.setYaw(wall.getYaw());
-            if (!boss.teleport(at)) { finish(); return; }
+            if (boss.collidesAt(at) || !boss.teleport(at)) { finish(); return; }
             if (t == 20) body.turn(wall.getYaw());
         }
         if (t >= 21 && t <= launch && !perch.supported(boss.getLocation())) {
@@ -800,19 +1043,23 @@ final class WeaverSkills implements BossHandle, Listener {
         }
         if (t == 45) body.play("wall_stop");
         if (t == 51) body.play("wall_idle");
-        if (t == WALL_LOCK) {
-            target = arena.groundTarget(player.getLocation(), null);
+        if (t >= 51 && t < wallLock) { patrol(t); return; }
+        if (t == wallLock) {
+            target = arena.groundTarget(memory.predict(player.getLocation(),impact-wallLock),null);
+            if (target == null || boss.collidesAt(target)) target = arena.groundTarget(player.getLocation(),null);
             if (target == null || boss.collidesAt(target)) { finish(); return; }
+            jumpHeight = arena.jumpHeight(boss.getLocation(),target);
+            if (jumpHeight == 0) { finish(); return; }
             sound("minecraft:entity.spider.hurt", .75f);
         }
-        if (t < WALL_LOCK) return;
-        if (t <= impact && (t - WALL_LOCK) % 3 == 0) ring(target, WALL.radius);
+        if (t < wallLock) return;
+        if (t <= impact && (t - wallLock) % 3 == 0) ring(target, WALL.radius);
         if (t == launch - 6) body.play(SLAM.animation);
         if (t == launch) {
             origin = boss.getLocation();
             Vector direction = target.toVector().subtract(origin.toVector()).setY(0);
             if (direction.lengthSquared() > .001) origin.setDirection(direction);
-            body.turn(origin.getYaw());
+            body.face(target);
             Location contact = origin.clone().add(perch.face().getDirection().multiply(.48)).add(0, .6, 0);
             player.spawnParticle(Particle.BLOCK, contact, 24, .35, .5, .35, .14,
                     origin.getBlock().getRelative(perch.face()).getBlockData());
@@ -820,7 +1067,7 @@ final class WeaverSkills implements BossHandle, Listener {
             sound("minecraft:entity.breeze.jump", .7f);
         }
         if (t > launch && t <= impact) {
-            Location next = jump(origin, target, (t - launch) / (double) POUNCE_TICKS, 1.5);
+            Location next = jump(origin, target, (t - launch) / (double) POUNCE_TICKS, jumpHeight);
             // 远距离飞扑每刻可能跨越多个方块，沿途也要检查碰撞。
             Location from = boss.getLocation();
             int steps = Math.max(1, (int) Math.ceil(from.distance(next) * 4));
@@ -897,6 +1144,9 @@ final class WeaverSkills implements BossHandle, Listener {
     @Override public void remove() {
         if (removed) return;
         removed = true;
+        memory.close(plugin);
+        if (plugin != null && eligibleTicks > 0)
+            plugin.getLogger().fine("蛛王贴墙占比 " + Math.round(wallTicks*1000.0/eligibleTicks)/10.0 + "%");
         stopIntro();
         HandlerList.unregisterAll(this);
         if (task != null) task.cancel();
@@ -913,7 +1163,7 @@ final class WeaverSkills implements BossHandle, Listener {
     }
 
     /** 只在已解锁且可施放的招式中选择。越久没用的招式优先级越高。 */
-    private static final class Tactics {
+    private final class Tactics {
         private final EnumMap<Skill, Integer> used = new EnumMap<>(Skill.class);
         private final List<Skill> skills;
         private int casts;
@@ -937,12 +1187,21 @@ final class WeaverSkills implements BossHandle, Listener {
                     case PULL -> clearSight && distance > 6 && distance <= 24 && since >= 2 ? 7 : -1;
                     case AWAKEN -> !pillarsActive && since >= 4 ? 5 : -1;
                     case SUMMON -> !broodAlive && since >= 3 ? 7 : -1;
-                    case WALL -> canClimb && since >= 5 ? 8 : -1;
+                    case WALL -> canClimb && since >= 4 ? (wallTicks < eligibleTicks*.25 ? 18 : 7) : -1;
                     case BURROW -> since >= 3 ? (clearSight ? 4 : 9) : -1;
                     case BLOOM -> !flowerAlive && since >= 3 ? (camping ? 10 : 2) : -1;
                     default -> -1;
                 };
-                if (priority >= 0 && priority + since > score) {
+                if (priority < 0) continue;
+                if ((s == PULL || s == SILK) && (age < controlUntil || rites.rain.bound(age) || rites.rootedOrPending())) continue;
+                priority += memory.score(s);
+                if (memory.camping() && (s == SILK || s == BURROW)) priority += 6;
+                if ((memory.kiting() || memory.archery()) && (s == SLAM || s == WALL || s == DASH)) priority += 6;
+                if (memory.covered() && s == BURROW) priority += 8;
+                if (rites.rootedOrPending() && (s == BITE || s == STAB)) priority += 6;
+                if (age < huntUntil && s == DASH) priority += 10;
+                if (age < defendUntil && (s == SILK || s == SLAM)) priority += 6;
+                if (priority + since > score) {
                     best = s;
                     score = priority + since;
                 }
@@ -1236,12 +1495,12 @@ final class WeaverSkills implements BossHandle, Listener {
                 return roll < .78 ? Mode.ORBIT : Mode.ROAM;
             }
 
-            boolean step(Player player, boolean rage, int age) {
+            boolean step(Player player, boolean rage, int age, double speed) {
                 Location from = boss.getLocation(), target = player.getLocation();
                 double distance = from.distance(target);
                 boolean sight = boss.hasLineOfSight(player);
                 boolean pursue = !sight || distance > 6 || Math.abs(from.getY() - target.getY()) > 1.5;
-                double speed = rage ? .21 : .125;
+
                 if (remaining <= 0 || (pursue && mode != Mode.CHASE)
                         || (mode == Mode.CHASE && sight && distance <= 2.3)) {
                     reset();
@@ -1262,7 +1521,10 @@ final class WeaverSkills implements BossHandle, Listener {
                 }
                 remaining--;
                 if (mode == Mode.PAUSE) return false;
-                if (mode == Mode.CHASE) return arena.step(boss, target, speed, age);
+                if (mode == Mode.CHASE) {
+                    if (distance > 2 && arena.path(from,target,1.4).distanceSquared(from)<.7) speed *= .65;
+                    return arena.step(boss,target,speed,age);
+                }
 
                 Vector forward = target.toVector().subtract(from.toVector()).setY(0);
                 if (distance < .001) forward = from.getDirection().setY(0);

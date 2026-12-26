@@ -1,6 +1,7 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
 import com.mlc.mlc.totalassault.boss.BossArea;
+import com.mlc.mlc.totalassault.boss.BossTactics;
 import com.mlc.mlc.totalassault.boss.BossTelegraph;
 import com.mlc.mlc.totalassault.boss.saint.SaintDifficulty.Skill;
 import kr.toxicity.model.api.BetterModel;
@@ -82,9 +83,58 @@ final class SaintRites implements Listener {
     double ordinaryDamage(double damage) {
         return stage >= 1 && difficulty.hasSkill(Skill.AWAKEN) ? damage * 1.25 : damage;
     }
-    private boolean due;
+    private boolean due, broken;
+    private Skill previous;
+    private final BossTactics<Skill> tactics;
+    boolean shieldBroken() { return broken; }
+    void interrupted() { tactics.interrupt(casting); }
 
-    SaintRites(Mannequin boss, Player player, Saint.Model model, SaintDifficulty difficulty, Saint.Progress progress) {
+    private Skill chooseRite() {
+        double distance = horizontal(player.getLocation(),boss.getLocation());
+        int high = Integer.MIN_VALUE;
+        Skill chosen = null;
+        for (int offset=0; offset<rotation.size(); offset++) {
+            Skill s = rotation.get((cursor+offset)%rotation.size());
+            if (s == Skill.STAR_RING && distance > 15) continue;
+            if (s == Skill.GRAVITY_PULL && (distance > 16 || !boss.hasLineOfSight(player))) continue;
+            int score = switch (s) {
+                case HOLY_PRISON -> tactics.camping() ? 11 : 4;
+                case CROSS_BURST -> tactics.camping() || tactics.covered() ? 10 : 6;
+                case BLINK -> (tactics.kiting() || tactics.covered() ? 10 : 4) + stage;
+                case STAR_RING -> distance >= 3 && distance <= 13 ? 8 : 3;
+                case SANCTUARY -> tactics.archery() ? 9 : 2;
+                case GRAVITY_PULL -> distance > 5 ? 7 : 3;
+                default -> 0;
+            };
+            score += tactics.score(s) - (s == previous ? 12 : 0);
+            if (score > high) { high = score; chosen = s; }
+        }
+        if (chosen != null) {
+            cursor = (rotation.indexOf(chosen)+1)%rotation.size();
+            previous = chosen;
+        }
+        return chosen;
+    }
+
+    private void blink() {
+        Vector forward = target.getDirection().setY(0);
+        if (forward.lengthSquared() < .001) forward.setZ(1);
+        forward.normalize();
+        for (int i : new int[]{0,1,-1,2,-2,3,-3,4}) {
+            Location next = target.clone().subtract(forward.clone().rotateAroundY(i*Math.PI/4).multiply(2.3));
+            for (int dy : new int[]{0,-1,1,-2,-3}) {
+                Location at = next.clone();
+                at.setY(next.getBlockY()+dy);
+                if (!SaintSkills.safe(boss,at,arena)) continue;
+                if (!SaintSkills.clearPath(boss,at,target)) continue;
+                at.setDirection(target.toVector().subtract(at.toVector()).setY(0));
+                if (boss.teleport(at)) return;
+            }
+        }
+    }
+
+    SaintRites(Mannequin boss, Player player, Saint.Model model, SaintDifficulty difficulty, Saint.Progress progress, BossTactics<Skill> tactics) {
+        this.tactics = tactics;
         this.boss = boss;
         arena = boss.getLocation();
         lights = new SaintLightShow(player);
@@ -112,14 +162,21 @@ final class SaintRites implements Listener {
         }
         if (casting == null) {
             if (!due) return false;
-            casting = rotation.get(cursor);
-            cursor = (cursor + 1) % rotation.size();
+            casting = chooseRite();
+            if (casting == null) return false;
         }
         due = false;
         started = now;
         last = -1;
         center = boss.getLocation();
         target = player.getLocation();
+        broken = false;
+        if (casting == Skill.BLINK || casting == Skill.CROSS_BURST || casting == Skill.HOLY_PRISON) {
+            Location candidate = tactics.predict(target,casting == Skill.BLINK ? 10 : 20);
+            if (candidate.getBlock().isPassable() && candidate.clone().subtract(0,1,0).getBlock().getType().isSolid())
+                target = candidate;
+        }
+        tactics.cast(casting,difficulty.rite(casting).damage()>0);
         BossTelegraph.cast(player, Saint.DISPLAY_NAME, casting.displayName());
         model.play(casting.animation());
         player.playSound(center, "minecraft:block.amethyst_block.chime", 1, .7f);
@@ -284,9 +341,7 @@ final class SaintRites implements Listener {
             case BLINK -> {
                 if (crossed(t, 6)) lights.afterimage(center);
                 if (crossed(t, 10)) {
-                    Location at = target.clone().subtract(target.getDirection().setY(0).multiply(2));
-                    if (at.getBlock().isPassable() && at.clone().add(0, 1, 0).getBlock().isPassable()
-                            && at.clone().subtract(0, 1, 0).getBlock().getType().isSolid()) boss.teleport(at);
+                    blink();
                     center = boss.getLocation();
                 }
                 if (t >= 10 && t < 22 && draw) circle(center, 3);
@@ -313,6 +368,7 @@ final class SaintRites implements Listener {
             case LAST_PRAYER -> {
                 double shield = boss.getAbsorptionAmount();
                 if (shield <= 0) {
+                    broken = true;
                     lights.breakShield(center);
                     return true;
                 }
@@ -342,6 +398,7 @@ final class SaintRites implements Listener {
         }
         last = t;
         if (hit) {
+            tactics.hit(casting);
             player.playSound(here, "minecraft:block.amethyst_block.break", 1, .8f);
             player.damage(settings.damage(), boss);
         }

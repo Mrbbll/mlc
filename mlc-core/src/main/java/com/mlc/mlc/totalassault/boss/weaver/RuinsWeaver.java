@@ -142,6 +142,10 @@ public final class RuinsWeaver implements AssaultBoss {
         private String current;
         // 渲染线程只读取主线程写入的角度，不查询 Bukkit 实体。
         private volatile ModelRotation facing;
+        private final Set<String> animations;
+        private volatile float headAngle, stride = 1;
+        private final AnimationModifier gait = AnimationModifier.builder()
+                .type(AnimationIterator.Type.LOOP).speed(() -> stride).build();
 
         Model(Location at, double max, double health, boolean young) {
             String model = young ? YOUNG : MOTHER;
@@ -159,7 +163,9 @@ public final class RuinsWeaver implements AssaultBoss {
             });
             try {
                 if (!entity.isValid()) throw new IllegalStateException(model + " spawn rejected at " + at);
-                tracker = BetterModel.model(model).orElseThrow().getOrCreate(BukkitAdapter.adapt(entity));
+                var renderer = BetterModel.model(model).orElseThrow();
+                animations = Set.copyOf(renderer.animations().keySet());
+                tracker = renderer.getOrCreate(BukkitAdapter.adapt(entity));
             } catch (RuntimeException | LinkageError e) {
                 entity.remove();
                 throw e;
@@ -167,6 +173,12 @@ public final class RuinsWeaver implements AssaultBoss {
             try {
                 facing = new ModelRotation(0, entity.getYaw());
                 tracker.rotation(() -> facing);
+                if (!young) for (var bone : tracker.bones()) {
+                    if (bone.name().name().equals("mask")) {
+                        bone.addLocalRotModifier(part -> part == bone, q -> q.rotateY(-headAngle));
+                        break;
+                    }
+                }
                 play(young ? "spawn" : "idle");
             } catch (RuntimeException | LinkageError e) {
                 close();
@@ -174,7 +186,17 @@ public final class RuinsWeaver implements AssaultBoss {
             }
         }
 
+        void watch(Location target) {
+            Location at = entity.getLocation();
+            float yaw = at.clone().setDirection(target.toVector().subtract(at.toVector())).getYaw();
+            double delta = Math.IEEEremainder(yaw-at.getYaw(),360);
+            headAngle = (float)Math.toRadians(Math.clamp(delta,-32,32));
+        }
+
+        void stride(double rate) { stride = (float)Math.clamp(rate,.55,1.55); }
+
         void face(Location target) {
+            headAngle = 0;
             Location here = entity.getLocation();
             double dx = target.getX() - here.getX(), dz = target.getZ() - here.getZ();
             if (dx * dx + dz * dz < .001) return;
@@ -213,11 +235,22 @@ public final class RuinsWeaver implements AssaultBoss {
         }
 
         void play(String animation) {
+            if (!animations.contains(animation)) {
+                animation = switch (animation) {
+                    case "wall_walk" -> "wall_climb";
+                    case "wall_silk" -> "wall_idle";
+                    case "wall_fall" -> "stunned";
+                    case "strafe_left", "strafe_right", "sprint", "back_jump" -> "walk";
+                    case "stalk", "hurt" -> "idle";
+                    default -> animation;
+                };
+            }
             if (animation.equals(current)) return;
             if (current != null) tracker.stopAnimation(current);
             current = null;
             var modifier = switch (animation) {
-                case "walk", "idle", "wall_idle", "wall_climb", "stunned" -> LOOP;
+                case "walk", "sprint", "strafe_left", "strafe_right", "wall_walk" -> gait;
+                case "idle", "wall_idle", "wall_climb", "stunned", "stalk" -> LOOP;
                 default -> AnimationModifier.DEFAULT;
             };
             if (tracker.animate(animation, modifier)) current = animation;

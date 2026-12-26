@@ -63,6 +63,10 @@ final class WeaverRites implements Listener {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
     }
 
+    Location flowerPosition() {
+        for (Field field : fields) if (field.kind == BLOOM && field.flower.isValid()) return field.center.clone();
+        return null;
+    }
     boolean flowerAlive() { return fields.stream().anyMatch(field -> field.kind == BLOOM); }
     void leaveWeb(Location at) { fields.add(new Field(at, WALL, age, null)); }
     boolean rootedOrPending() { return age < rootUntil; }

@@ -1,6 +1,7 @@
 package com.mlc.mlc.totalassault.boss.saint;
 
 import com.mlc.mlc.totalassault.boss.BossArea;
+import com.mlc.mlc.totalassault.boss.BossTactics;
 import com.mlc.mlc.totalassault.boss.BossTelegraph;
 import com.google.gson.Gson;
 import com.mlc.mlc.totalassault.boss.BossHandle;
@@ -35,7 +36,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * 移动追踪弹：每次施放依次经过难度表指定的全部固定点，途中发射追踪弹；未配置点位时跳过。
  * 头顶弹幕：在圣徒上方随机偏移的位置持续发射弹幕，弹幕沿发射时的方向飞行。
  *
- * 普通技能按难度表和冷却轮流选择；大招可以打断普通技能，眩晕会中断当前普通技能。
+ * 普通技能按距离、视线、命中情况和难度冷却加权选择；大招可以打断普通技能，眩晕会中断当前普通技能。
  * 各技能的伤害、范围、时间及可用技能在 SaintDifficulty 中按难度调整。
  * 技能音效使用原版声音，仅发送给本次挑战玩家；音效名称、音量和音调在下方统一调整。
  * 已生成的弹幕由本控制器维护，在出战结束时统一清理。
@@ -197,10 +198,11 @@ final class SaintSkills implements BossHandle {
         if (task != null) throw new IllegalStateException("圣徒控制器已经启动");
         this.player = player;
         this.plugin = plugin;
+        tactics.start(plugin,player);
         Saint.Progress progress = parseProgress(savedStateJson);
         previousHealth = entity.getHealth();
         if (model.enhanced) {
-            rites = new SaintRites(entity, player, model, difficulty, progress);
+            rites = new SaintRites(entity, player, model, difficulty, progress, tactics);
             if (difficulty.hasSkill(SaintDifficulty.Skill.HOLY_PRISON)) {
                 plugin.getServer().getPluginManager().registerEvents(rites, plugin);
             }
@@ -230,6 +232,8 @@ final class SaintSkills implements BossHandle {
         if (current == 3) pendingStun = true;
         else {
             long now = System.nanoTime();
+            if (current >= 0) tactics.interrupt(ROTATION[current >= 4 ? current-1 : current]);
+            if (rites != null) rites.interrupted();
             finishSkill(now);
             // 眩晕生效时打断蓄力；之后仍按原规则重新累计。
             ultimate = 0;
@@ -246,8 +250,129 @@ final class SaintSkills implements BossHandle {
         }
     }
 
+    private final BossTactics<SaintDifficulty.Skill> tactics = new BossTactics<>(SaintDifficulty.Skill.class);
+    private int strafe = 1, dodge, movementAge, blockedSteps, repeatCount;
+    private String locomotion;
+    private Vector drift = new Vector();
+
+    static boolean safe(Mannequin boss, Location at, Location home) {
+        if (at.getWorld() != home.getWorld() || at.distanceSquared(home) > 28*28
+                || at.getBlock().isLiquid() || boss.collidesAt(at)) return false;
+        for (double x : new double[]{-.31,.31}) for (double z : new double[]{-.31,.31}) {
+            if (!at.clone().add(x,-.15,z).getBlock().getType().isSolid()) return false;
+        }
+        return true;
+    }
+
+    static boolean clearPath(Mannequin boss, Location from, Location to) {
+        if (from.getWorld() != to.getWorld() || from.distanceSquared(to) > 32*32) return false;
+        int steps = Math.max(1,(int)Math.ceil(from.distance(to)*4));
+        Vector step = to.toVector().subtract(from.toVector()).multiply(1.0/steps);
+        Location p = from.clone();
+        for (int i = 0; i < steps; i++)
+            if (boss.collidesAt(p.add(step)) || p.getBlock().isLiquid()) return false;
+        return true;
+    }
+
+    private void glide() {
+        if (gestureUntil != 0 || !model.enhanced) return;
+        Location from = entity.getLocation();
+        Vector toward = player.getLocation().toVector().subtract(from.toVector()).setY(0);
+        double distance = toward.length();
+        if (distance < .01) toward = from.getDirection().setY(0);
+        if (toward.lengthSquared() < .001) return;
+        toward.normalize();
+        int stage = rites.stage();
+        if (tactics.dodgeReady()) {
+            tactics.dodged();
+            strafe *= -1;
+            dodge = 11;
+        }
+        boolean evade = dodge > 0;
+        if (evade) dodge--;
+        if (++movementAge % (stage >= 2 ? 29 : 44) == 0 && !evade) strafe *= -1;
+        double radial = distance < 8 ? -1 : distance > 14 ? 1 : 0;
+        if (tactics.covered()) radial = .65;
+        double side = evade ? .36 : tactics.covered() ? .17 : .065 + .014*stage;
+        Vector tangent = new Vector(-toward.getZ(),0,toward.getX()).multiply(strafe*side);
+        Vector desired = tangent.add(toward.multiply(radial*(.145+.02*stage)));
+        drift.multiply(.63).add(desired.multiply(.37));
+        boolean moved = false;
+        for (double angle : new double[]{0,strafe*1.15,-strafe*1.15,Math.PI}) {
+            Location at = from.clone().add(drift.clone().rotateAroundY(angle));
+            if (safe(entity,at,spawnLocation) && clearPath(entity,from,at) && entity.teleport(at)) {
+                if (angle != 0) drift.rotateAroundY(angle);
+                moved = true;
+                break;
+            }
+        }
+        if (moved) blockedSteps = 0;
+        else if (++blockedSteps >= 5) { strafe *= -1; drift.zero(); blockedSteps = 0; }
+        String action = !moved ? "hover" : evade ? (strafe > 0 ? "dodge_right" : "dodge_left")
+                : radial > 0 ? "glide_forward" : radial < 0 ? "glide_back" : "hover";
+        if (!action.equals(locomotion)) {
+            locomotion = action;
+            model.play(action);
+        }
+    }
+
+    private int chooseOrdinary(long now) {
+        double d = entity.getLocation().distance(player.getLocation());
+        boolean visible = entity.hasLineOfSight(player);
+        int best = -1, high = Integer.MIN_VALUE;
+        for (int i = 0; i < ROTATION.length; i++) {
+            int slot = (selection+i)%ROTATION.length;
+            var s = ROTATION[slot];
+            if (!difficulty.hasSkill(s) || ready[slot] > now) continue;
+            if (slot == 2 && (!visible || d > difficulty.area(s).radius())) continue;
+            if (slot == 3 && SaintDifficulty.MOVEMENT_POINTS.isEmpty()) continue;
+            if (slot == 4 && !visible) continue;
+            int score = switch (slot) {
+                case 0 -> 5;
+                case 1 -> tactics.camping() || !visible ? 11 : 6;
+                case 2 -> tactics.pressed() ? 16 : 9;
+                case 3 -> tactics.archery() || tactics.kiting() || !visible ? 12 : 5;
+                default -> d > 9 ? 8 : 5;
+            };
+            score += tactics.score(s) + ThreadLocalRandom.current().nextInt(3);
+            if (slot == (selection+ROTATION.length-1)%ROTATION.length && repeatCount > 0) score -= 8;
+            if (score > high) { best = slot; high = score; }
+        }
+        return best;
+    }
+
+    private Location predict(int ticks) {
+        Location actual = player.getLocation();
+        Location p = tactics.predict(actual,ticks);
+        return p.getBlock().isPassable() && p.clone().subtract(0,1,0).getBlock().getType().isSolid() ? p : actual;
+    }
+
+    private List<SaintDifficulty.Point> flightPoints() {
+        Location start = entity.getLocation();
+        var configured = SaintDifficulty.MOVEMENT_POINTS;
+        Location previous = start;
+        boolean valid = true;
+        for (var point : configured) {
+            Location next = new Location(entity.getWorld(),point.x(),point.y(),point.z());
+            if (next.distanceSquared(spawnLocation)>28*28 || !clearPath(entity,previous,next)) { valid=false; break; }
+            previous = next;
+        }
+        if (valid && safe(entity,previous,spawnLocation)) return configured;
+        List<SaintDifficulty.Point> points = new ArrayList<>();
+        previous = start;
+        for (int i=0; i<configured.size(); i++) {
+            double f = (i+1.0)/configured.size();
+            Location next = start.clone().add(Math.sin(2*Math.PI*f)*5, Math.sin(Math.PI*f)*3,0);
+            if (!clearPath(entity,previous,next)) next = start.clone();
+            points.add(new SaintDifficulty.Point(next.getX(),next.getY(),next.getZ()));
+            previous = next;
+        }
+        return points;
+    }
+
     private void tick() {
         if (!entity.isValid() || entity.isDead() || !player.isOnline() || !player.getWorld().equals(entity.getWorld())) return;
+        tactics.sample(player.getLocation(),entity.getLocation().distance(player.getLocation()),entity.hasLineOfSight(player));
         bossBar.update(entity.getHealth(), maximumHealth, stun, ultimate);
         // 持续朝向玩家；已锁定的范围技能方向仍沿用施法开始时的方向。
         facePlayer();
@@ -298,9 +423,13 @@ final class SaintSkills implements BossHandle {
         // 追加施法与原有技能互斥，分身的行动单独推进。
         if (rites != null && rites.active()) {
             if (rites.advance(now) && task != null) {
-                nextSkillAt = now + rites.recoveryTicks() * 50_000_000L;
+                boolean broken = rites.shieldBroken();
+                nextSkillAt = now + Math.max(rites.recoveryTicks(),broken ? 15 : 0) * 50_000_000L;
                 rites.cancel();
-                model.idle();
+                if (broken) {
+                    gestureUntil = now + 750_000_000L;
+                    model.play("shield_break");
+                } else model.idle();
             }
             return;
         }
@@ -323,7 +452,7 @@ final class SaintSkills implements BossHandle {
             SaintDifficulty.AreaSkill settings = areaSkill(current);
             if (++strikes < settings.strikes()) {
                 // 普通攻击的每一轮重新锁定玩家，其他技能沿用最初的目标位置。
-                if (current == 0) target = player.getLocation().clone();
+                if (current == 0) target = predict(settings.strikeIntervalTicks());
                 previewTicks = 0;
                 hitAt = now + settings.strikeIntervalTicks() * 50_000_000L;
                 return;
@@ -338,21 +467,23 @@ final class SaintSkills implements BossHandle {
             return;
         }
         if (now < nextSkillAt) {
+            glide();
             if (rites != null && hurt && gestureUntil == 0 && nextSkillAt - now > 400_000_000L) {
+                locomotion = null;
                 model.play("hurt");
                 gestureUntil = now + 400_000_000L;
             }
             return;
         }
-        if (rites != null && rites.beginIfReady(now)) return;
-        facePlayer();
-        double distance = entity.getLocation().distanceSquared(player.getLocation());
-        for (int i = 0; i < ROTATION.length; i++) {
-            int skill = (selection + i) % ROTATION.length;
-            if (!difficulty.hasSkill(ROTATION[skill])) continue;
-            double shockwaveRadius = skill == 2 ? difficulty.area(SaintDifficulty.Skill.SHOCKWAVE).radius() : 0;
-            if (now < ready[skill] || (skill == 2 && distance > shockwaveRadius * shockwaveRadius)) continue;
-            if (skill == 3 && SaintDifficulty.MOVEMENT_POINTS.isEmpty()) continue;
+        if (rites != null && rites.beginIfReady(now)) {
+            gestureUntil = 0;
+            locomotion = null;
+            dodge = 0;
+            return;
+        }
+        int skill = chooseOrdinary(now);
+        if (skill >= 0) {
+            repeatCount++;
             selection = (skill + 1) % ROTATION.length;
             // 3 保留给大招，普通技能编号 3、4 对应移动和弹幕。
             int actualSkill = skill >= 3 ? skill + 1 : skill;
@@ -366,8 +497,7 @@ final class SaintSkills implements BossHandle {
                 default -> difficulty.projectile(SaintDifficulty.Skill.BARRAGE).cooldownSeconds();
             };
             ready[skill] = now + (long) (cooldown * multiplier * 1_000_000_000L);
-            return;
-        }
+        } else glide();
     }
 
     /** 普通技能结束后等待该技能设置的间隔；大招仍由进度条独立触发。 */
@@ -394,25 +524,34 @@ final class SaintSkills implements BossHandle {
         Location ground = spawnLocation.clone();
         ground.setYaw(entity.getLocation().getYaw());
         ground.setPitch(entity.getLocation().getPitch());
-        entity.teleport(ground);
+        if (safe(entity,ground,spawnLocation)) entity.teleport(ground);
+        else if (safe(entity,entity.getLocation(),spawnLocation)) return;
+        else for (int radius=1; radius<=5; radius++) {
+            for (int i=0;i<8;i++) {
+                Location p = ground.clone().add(radius*Math.cos(i*Math.PI/4),0,radius*Math.sin(i*Math.PI/4));
+                if (safe(entity,p,spawnLocation) && entity.teleport(p)) return;
+            }
+        }
         facePlayer();
     }
 
     private void begin(int skill, long now) {
         warning.clear();
         gestureUntil = 0;
+        locomotion = null;
+        dodge = 0;
         current = skill;
         strikes = 0;
         previewTicks = 0;
         skillStart = now;
         nextAction = now;
         facePlayer();
-        target = player.getLocation().clone();
+        target = predict(skill <= 1 ? areaSkill(skill).warningTicks() : 0);
         direction = entity.getLocation().getDirection().setY(0).normalize();
         if (skill <= 3) hitAt = now + areaSkill(skill).warningTicks() * 50_000_000L;
         if (skill == 4) {
             moveStart = entity.getLocation().clone();
-            movePoints = SaintDifficulty.MOVEMENT_POINTS;
+            movePoints = flightPoints();
             movePoint = 0;
             SaintDifficulty.Point point = movePoints.get(movePoint);
             moveEnd = new Location(entity.getWorld(), point.x(), point.y(), point.z());
@@ -428,7 +567,8 @@ final class SaintSkills implements BossHandle {
             default -> throw new IllegalArgumentException("未知技能：" + skill);
         };
         BossTelegraph.cast(player, Saint.DISPLAY_NAME, casting.displayName());
-        model.play(casting.animation());
+        tactics.cast(casting,skill != 3);
+        model.play(skill == 2 && tactics.pressed() ? "counter" : casting.animation());
         playSound(entity.getLocation(), sounds(skill).start());
     }
 
@@ -648,6 +788,7 @@ final class SaintSkills implements BossHandle {
         if (settings.halfAngleDegrees() < 180 && delta.lengthSquared() > 0.0001) {
             if (direction.dot(delta.normalize()) < Math.cos(Math.toRadians(settings.halfAngleDegrees()))) return;
         }
+        tactics.hit(ROTATION[current]);
         if (current == 0) {
             // 只抵消普通攻击造成的速度变化，保留玩家受击前已有的移动速度。
             Vector previousVelocity = player.getVelocity().clone();
@@ -740,6 +881,7 @@ final class SaintSkills implements BossHandle {
             delta.setY(0);
             if (delta.lengthSquared() > zone.radius * zone.radius) continue;
             playSound(zone.center, LIGHTNING_ZONE_TICK);
+            tactics.hit(SaintDifficulty.Skill.LIGHTNING);
             player.damage(zone.damage, entity);
             if (task == null) return;
         }
@@ -771,7 +913,10 @@ final class SaintSkills implements BossHandle {
             Location next = moveStart.clone().add(offset);
             next.setYaw(entity.getLocation().getYaw());
             next.setPitch(entity.getLocation().getPitch());
-            entity.teleport(next);
+            if (!clearPath(entity,entity.getLocation(),next) || !entity.teleport(next)) {
+                finishSkill(now);
+                return;
+            }
             facePlayer();
             if (previewTicks++ % 2 == 0) {
                 var world = entity.getWorld();
@@ -915,6 +1060,7 @@ final class SaintSkills implements BossHandle {
                 spawnBulletImpact(bullet);
                 bullet.remove();
                 playSound(bullet.location, bullet.tracking ? MOVE_SOUNDS.hit() : BARRAGE_SOUNDS.hit());
+                tactics.hit(bullet.tracking ? SaintDifficulty.Skill.MOVE : SaintDifficulty.Skill.BARRAGE);
                 player.damage(bullet.damage, entity);
                 if (task == null) return;
                 if (bullet.freezeTicks > 0 && !player.isDead()) {
@@ -953,6 +1099,7 @@ final class SaintSkills implements BossHandle {
 
     @Override
     public void remove() {
+        tactics.close(plugin);
         if (task != null) { task.cancel(); task = null; }
         if (bossBar != null) { bossBar.remove(); bossBar = null; }
         bullets.forEach(Bullet::remove);
