@@ -186,4 +186,4 @@ MCPacks 要求 ZIP 根目录包含有效的 `pack.mcmeta`，且不能包含可�
 
 **未经书面授权，禁止商业使用。** 本版本中有权按此条款授权的 MLC 原创内容适用 [MLC 非商业使用许可协议](LICENSE)，包括代码和 Blockbench 模型。允许非商业使用、修改和免费分发，分发时须保留署名、来源和许可，并标注修改。
 
-历史版本曾附带[木兰宽松许可证第 2 版](LICENSES/MulanPSL-2.0.txt)，旧 README 另有 GPL-3.0 声明。新协议不撤销已有授权。第三方内容遵循各自许可，包括 mlc-bot 的 [Citizens 衍生部分](mlc-bot/src/main/resources/META-INF/mlc-bot/CITIZENS-LICENSE.txt) 和 [Baritone 相关部分](mlc-bot/src/main/resources/META-INF/mlc-bot/BARITONE-NOTICE.txt)。
+历史版本曾附带木兰宽松许可证第 2 版，旧 README 另有 GPL-3.0 声明。新协议不撤销已有授权。第三方内容遵循各自许可，包括 mlc-bot 的 [Citizens 衍生部分](mlc-bot/src/main/resources/META-INF/mlc-bot/CITIZENS-LICENSE.txt) 和 [Baritone 相关部分](mlc-bot/src/main/resources/META-INF/mlc-bot/BARITONE-NOTICE.txt)。
