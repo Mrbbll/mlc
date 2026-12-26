@@ -25,6 +25,10 @@ import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.ArrayList;
@@ -102,10 +106,14 @@ public final class buildershop implements Listener {
 
     public static boolean reload() {
         YamlConfiguration config = new YamlConfiguration();
+        File file = new File(instance.getDataFolder(), "menu/shop.yml");
         try {
-            config.load(new File(instance.getDataFolder(), "menu/shop.yml"));
+            config.load(file);
+            if (config.getInt("builder-shop.version") < 1 && config.isConfigurationSection("builder-shop.building-products")) {
+                upgradeBuildingProducts(config, file);
+            }
         } catch (IOException | InvalidConfigurationException e) {
-            instance.getLogger().severe("无法读取商店配置 menu/shop.yml: " + e.getMessage());
+            instance.getLogger().severe("无法加载或更新商店配置 menu/shop.yml: " + e.getMessage());
             return false;
         }
         Map<Category, List<Product>> products = new EnumMap<>(Category.class);
@@ -130,6 +138,29 @@ public final class buildershop implements Listener {
             }
         }
         return true;
+    }
+
+    // 仅升级一次，后续管理员仍可自行下架商品。
+    private static void upgradeBuildingProducts(YamlConfiguration config, File file)
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration defaults = new YamlConfiguration();
+        try (var reader = new InputStreamReader(instance.getResource("menu/shop.yml"), StandardCharsets.UTF_8)) {
+            defaults.load(reader);
+        }
+        ConfigurationSection building = config.getConfigurationSection("builder-shop.building-products");
+        for (Material material : List.of(Material.BEEHIVE, Material.LANTERN, Material.SOUL_LANTERN)) {
+            if (building.getKeys(false).stream().noneMatch(key -> Material.matchMaterial(key) == material)) {
+                building.set(material.name(), defaults.get("builder-shop.building-products." + material.name()));
+            }
+        }
+        config.set("builder-shop.version", 1);
+        var temp = Files.createTempFile(file.getParentFile().toPath(), "shop-", ".tmp");
+        try {
+            config.save(temp.toFile());
+            Files.move(temp, file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     private static void loadProducts(ConfigurationSection section, List<Product> products) {

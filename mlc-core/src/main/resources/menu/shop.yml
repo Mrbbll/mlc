@@ -2,6 +2,7 @@
 # MLC 物品使用 mlc_item_编号: 单价，例如 mlc_item_1: 100（背包）。
 # 编号对应 Mlcitems.itemsmap；默认不出售 MLC 物品。
 builder-shop:
+  version: 1
   # MLC 物品分类：mlc_item_编号 对应 Mlcitems.itemsmap
   mlc-products:
     mlc_item_25: 200
@@ -34,6 +35,11 @@ builder-shop:
     # 海晶石与照明
     PRISMARINE: 0.6
     SEA_LANTERN: 1.2
+    LANTERN: 1.2
+    SOUL_LANTERN: 1.2
+
+    # 蜂箱
+    BEEHIVE: 2
 
     # 原木、木头与木板
     OAK_PLANKS: 0.2

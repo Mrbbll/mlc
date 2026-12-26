@@ -1,5 +1,8 @@
 package com.mlc.mlc.mlcmain.items.itemmannager;
 
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.DamageResistant;
+import io.papermc.paper.registry.keys.tags.DamageTypeTagKeys;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import net.kyori.adventure.text.Component;
@@ -60,6 +63,7 @@ public class Mlcitems {
     public static ItemStack fishBaitTreasure;
     public static ItemStack fishBaitHeatproof;
     public static ItemStack netheriteFishingRod;
+    public static ItemStack netheriteShield;
     public static ItemStack fishTreasureChest;
     public static Map<Integer,ItemStack> itemsmap;
 
@@ -322,6 +326,22 @@ public class Mlcitems {
         fishBaitTreasure = FishBait.TREASURE.createItem(1);
         fishBaitHeatproof = FishBait.HEATPROOF.createItem(1);
         netheriteFishingRod = FishItemFactory.createNetheriteRod();
+        netheriteShield = ItemStack.of(Material.SHIELD);
+        ItemMeta shieldMeta = netheriteShield.getItemMeta();
+        shieldMeta.itemName(miniMessage.deserialize("<b><#ff7b39>下界合金盾牌"));
+        shieldMeta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        shieldMeta.lore(List.of(
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>耐久上限为普通盾牌的两倍"),
+                miniMessage.deserialize("<!i><#b8ffde>· <#d8e3dc>掉落后不会被火焰或熔岩烧毁")
+        ));
+        shieldMeta.getPersistentDataContainer().set(
+                new NamespacedKey(instance, "netherite_shield"), PersistentDataType.BYTE, (byte) 1);
+        netheriteShield.setItemMeta(shieldMeta);
+        netheriteShield.setData(DataComponentTypes.MAX_DAMAGE, 672);
+        var fireDamageTypes = RegistryAccess.registryAccess()
+                .getRegistry(RegistryKey.DAMAGE_TYPE)
+                .getTag(DamageTypeTagKeys.IS_FIRE);
+        netheriteShield.setData(DataComponentTypes.DAMAGE_RESISTANT, DamageResistant.damageResistant(fireDamageTypes));
         fishTreasureChest = FishTreasureConfig.createTreasureChest(1);
 
         itemsmap.put(1,backpack);
@@ -358,6 +378,7 @@ public class Mlcitems {
         itemsmap.put(32,fishTreasureChest);
         itemsmap.put(33,fishBaitHeatproof);
         itemsmap.put(34,netheriteFishingRod);
+        itemsmap.put(35,netheriteShield);
     }
 
     private static ItemStack createAttributeCore(String coreId, String displayName, String modelKey,

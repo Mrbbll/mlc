@@ -178,6 +178,12 @@ curl.exe -i "http://127.0.0.1:8090/api/v1/leaderboard/playtime?limit=10&period=a
 
 MCPacks 要求 ZIP 根目录包含有效的 `pack.mcmeta`，且不能包含可执行文件；服务的上传上限为 250 MiB。旧配置项 `resourcepack` 不再使用。
 
+## Blockbench 模型
+
+[总力战模型目录](blockbench/totalassault/) 收录第七圣徒、黄金神殿蛛王、幼蛛和极冠飞龙的可编辑工程。模型随代码进行版本管理，独立于插件 JAR。
+
 ## 许可
 
-MLC 项目许可为 GPL-3.0。`mlc-bot` 中的 Citizens 衍生部分遵循 OSL-3.0，相关许可证随 JAR 一同发布。
+**未经书面授权，禁止商业使用。** 本版本中有权按此条款授权的 MLC 原创内容适用 [MLC 非商业使用许可协议](LICENSE)，包括代码和 Blockbench 模型。允许非商业使用、修改和免费分发，分发时须保留署名、来源和许可，并标注修改。
+
+历史版本曾附带[木兰宽松许可证第 2 版](LICENSES/MulanPSL-2.0.txt)，旧 README 另有 GPL-3.0 声明。新协议不撤销已有授权。第三方内容遵循各自许可，包括 mlc-bot 的 [Citizens 衍生部分](mlc-bot/src/main/resources/META-INF/mlc-bot/CITIZENS-LICENSE.txt) 和 [Baritone 相关部分](mlc-bot/src/main/resources/META-INF/mlc-bot/BARITONE-NOTICE.txt)。

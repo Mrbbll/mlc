@@ -290,6 +290,7 @@ public class Task {
         Crate.crateRecipe();
         villanplus.register();
         NetherFishing.registerRecipes();
+        NetheriteShield.registerRecipe();
         Bukkit.updateRecipes();
         //加载世界
         LobbyWorld.init();
