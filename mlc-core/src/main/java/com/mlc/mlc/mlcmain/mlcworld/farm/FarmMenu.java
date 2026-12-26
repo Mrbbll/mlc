@@ -4,6 +4,8 @@ import com.mlc.mlc.mlcmain.mlcworld.MlcCalendar;
 import com.mlc.mlc.mlcmain.mlcworld.MlcWorldConfig;
 import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
 import com.mlc.mlc.mlcmain.mlcworld.WeatherState;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishCodexMenu;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingTackleMenu;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -39,8 +41,10 @@ public final class FarmMenu implements Listener {
     private static final int SLOT_INFO = 12;
     private static final int SLOT_SHOP = 14;
     private static final int SLOT_VISIT = 16;
+    private static final int SLOT_FISH = 19;
     private static final int SLOT_PRIVACY = 21;
     private static final int SLOT_MEMBERS = 23;
+    private static final int SLOT_TACKLE = 25;
     private static final int SLOT_CLOSE = 22;
 
     private static final int LIST_SIZE = 54;
@@ -128,6 +132,13 @@ public final class FarmMenu implements Listener {
                 "",
                 "<#ffd166>点击打开列表"));
 
+        inv.setItem(SLOT_FISH, icon(Material.FISHING_ROD,
+                "<#6ad8ff>季节垂钓图鉴",
+                "<#aab8b0>查看春夏秋冬 40 种独立季节鱼类",
+                "<#aab8b0>追踪解锁进度、出没时段与最大体长",
+                "",
+                "<#ffd166>点击打开图鉴"));
+
         if (ownPlot != null) {
             boolean open = ownPlot.allowVisit();
             inv.setItem(SLOT_PRIVACY, icon(
@@ -150,6 +161,13 @@ public final class FarmMenu implements Listener {
                 "<#71877a>添加好友：/farm trust <玩家>",
                 "",
                 "<#ffd166>点击查看与管理"));
+
+        inv.setItem(SLOT_TACKLE, icon(Material.CRAFTING_TABLE,
+                "<#6ad8ff>钓具装配与商店",
+                "<#aab8b0>自由搭配鱼竿、鱼漂、鱼钩与鱼饵",
+                "<#aab8b0>一键跳转钓具商店选购装备",
+                "",
+                "<#ffd166>点击打开钓具台"));
 
         inv.setItem(SLOT_CLOSE, icon(Material.BARRIER, "<#ffb4a8>关闭菜单"));
         player.openInventory(inv);
@@ -300,6 +318,8 @@ public final class FarmMenu implements Listener {
                 service.teleportHome(player);
             }
             case SLOT_SHOP -> FarmShopMenu.open(player);
+            case SLOT_FISH -> SeasonalFishCodexMenu.open(player);
+            case SLOT_TACKLE -> SeasonalFishingTackleMenu.open(player);
             case SLOT_VISIT -> openVisitList(player, 0);
             case SLOT_PRIVACY -> {
                 FarmPlot ownPlot = service.plotByOwner(player.getUniqueId());

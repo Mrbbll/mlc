@@ -29,6 +29,7 @@ public final class CropItemFactory {
     private final NamespacedKey roleKey;
     private final NamespacedKey cropIdKey;
     private final NamespacedKey toolKey;
+    private final NamespacedKey toolTierKey;
     private final NamespacedKey waterKey;
     private final NamespacedKey qualityKey;
 
@@ -36,6 +37,7 @@ public final class CropItemFactory {
         this.roleKey = new NamespacedKey(plugin, "crop_role");
         this.cropIdKey = new NamespacedKey(plugin, "crop_id");
         this.toolKey = new NamespacedKey(plugin, "farm_tool");
+        this.toolTierKey = new NamespacedKey(plugin, "farm_tool_tier");
         this.waterKey = new NamespacedKey(plugin, "water_level");
         this.qualityKey = new NamespacedKey(plugin, "crop_quality");
     }
@@ -106,34 +108,61 @@ public final class CropItemFactory {
     }
 
     public ItemStack createHoe() {
-        ItemStack item = ItemStack.of(Material.IRON_HOE, 1);
+        return createHoe(FarmToolTier.IRON);
+    }
+
+    public ItemStack createHoe(FarmToolTier tier) {
+        FarmToolTier safeTier = tier == null ? FarmToolTier.IRON : tier;
+        Material mat = switch (safeTier) {
+            case IRON, COPPER -> Material.IRON_HOE;
+            case GOLD -> Material.GOLDEN_HOE;
+            case IRIDIUM -> Material.NETHERITE_HOE;
+        };
+        ItemStack item = ItemStack.of(mat, 1);
         ItemMeta meta = item.getItemMeta();
-        meta.itemName(miniMessage.deserialize("<!i><#ffd166><b>农场铁锄"));
+        meta.itemName(miniMessage.deserialize("<!i><" + safeTier.colorHex() + "><b>" + safeTier.hoeDisplayName()));
         applyModel(meta, "mlc:crops/farm_hoe");
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
         meta.setUnbreakable(true);
+        if (safeTier.glint()) {
+            meta.setEnchantmentGlintOverride(true);
+        }
         meta.lore(List.of(
-                miniMessage.deserialize("<!i><#aab8b0>右键草方块或泥土开垦耕地"),
-                miniMessage.deserialize("<!i><#aab8b0>潜行右键作物铲除，潜行右键空耕地还原泥土"),
+                miniMessage.deserialize("<!i><#aab8b0>右键草方块或泥土范围开垦耕地"),
+                miniMessage.deserialize("<!i><#aab8b0>潜行右键作物铲除，潜行右键空耕地单格还原泥土"),
+                miniMessage.deserialize("<!i><#71877a>工具等级：<" + safeTier.colorHex() + ">Lv." + safeTier.level()
+                        + " (" + safeTier.label() + ") <#71877a>| 开垦范围：<#ffd166>" + safeTier.areaLabel()),
                 miniMessage.deserialize("<!i><#71877a>限定世界：<#b8ffde>mlcworld 个人农场")
         ));
-        meta.getPersistentDataContainer().set(toolKey, PersistentDataType.STRING, TOOL_HOE);
+        PersistentDataContainer pdc = meta.getPersistentDataContainer();
+        pdc.set(toolKey, PersistentDataType.STRING, TOOL_HOE);
+        pdc.set(toolTierKey, PersistentDataType.STRING, safeTier.name());
         item.setItemMeta(meta);
         return item;
     }
 
     public ItemStack createWateringCan(int waterLevel) {
-        int clamped = Math.max(0, Math.min(DEFAULT_CAN_CAPACITY, waterLevel));
+        return createWateringCan(FarmToolTier.IRON, waterLevel);
+    }
+
+    public ItemStack createWateringCan(FarmToolTier tier, int waterLevel) {
+        FarmToolTier safeTier = tier == null ? FarmToolTier.IRON : tier;
+        int cap = safeTier.canCapacity();
+        int clamped = Math.max(0, Math.min(cap, waterLevel));
         ItemStack item = ItemStack.of(Material.PAPER, 1);
         ItemMeta meta = item.getItemMeta();
         meta.setMaxStackSize(1);
-        meta.itemName(miniMessage.deserialize("<!i><#76baff><b>铁制水壶"));
+        meta.itemName(miniMessage.deserialize("<!i><" + safeTier.colorHex() + "><b>" + safeTier.canDisplayName()));
         applyModel(meta, "mlc:crops/watering_can");
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
-        updateCanLore(meta, clamped);
-        applyCanDurability(meta, clamped);
+        if (safeTier.glint()) {
+            meta.setEnchantmentGlintOverride(true);
+        }
+        updateCanLore(meta, safeTier, clamped);
+        applyCanDurability(meta, cap, clamped);
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
         pdc.set(toolKey, PersistentDataType.STRING, TOOL_WATERING_CAN);
+        pdc.set(toolTierKey, PersistentDataType.STRING, safeTier.name());
         pdc.set(waterKey, PersistentDataType.INTEGER, clamped);
         item.setItemMeta(meta);
         return item;
@@ -186,6 +215,18 @@ public final class CropItemFactory {
         return item.getItemMeta().getPersistentDataContainer().get(toolKey, PersistentDataType.STRING);
     }
 
+    public FarmToolTier toolTier(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) {
+            return FarmToolTier.IRON;
+        }
+        String raw = item.getItemMeta().getPersistentDataContainer().get(toolTierKey, PersistentDataType.STRING);
+        return FarmToolTier.parse(raw);
+    }
+
+    public int canCapacity(ItemStack item) {
+        return toolTier(item).canCapacity();
+    }
+
     public int getWaterLevel(ItemStack item) {
         if (item == null || !item.hasItemMeta()) {
             return 0;
@@ -198,25 +239,29 @@ public final class CropItemFactory {
         if (item == null || !item.hasItemMeta()) {
             return;
         }
-        int clamped = Math.max(0, Math.min(DEFAULT_CAN_CAPACITY, level));
+        FarmToolTier tier = toolTier(item);
+        int cap = tier.canCapacity();
+        int clamped = Math.max(0, Math.min(cap, level));
         ItemMeta meta = item.getItemMeta();
         meta.getPersistentDataContainer().set(waterKey, PersistentDataType.INTEGER, clamped);
-        updateCanLore(meta, clamped);
-        applyCanDurability(meta, clamped);
+        updateCanLore(meta, tier, clamped);
+        applyCanDurability(meta, cap, clamped);
         item.setItemMeta(meta);
     }
 
-    private void applyCanDurability(ItemMeta meta, int waterLevel) {
+    private void applyCanDurability(ItemMeta meta, int capacity, int waterLevel) {
         if (meta instanceof Damageable damageable) {
-            damageable.setMaxDamage(DEFAULT_CAN_CAPACITY);
-            damageable.setDamage(Math.max(0, DEFAULT_CAN_CAPACITY - waterLevel));
+            damageable.setMaxDamage(capacity);
+            damageable.setDamage(Math.max(0, capacity - waterLevel));
         }
     }
 
-    private void updateCanLore(ItemMeta meta, int level) {
+    private void updateCanLore(ItemMeta meta, FarmToolTier tier, int level) {
         meta.lore(List.of(
-                miniMessage.deserialize("<!i><#aab8b0>右键水源装满，右键耕地/作物浇水"),
-                miniMessage.deserialize("<!i><#71877a>剩余水量：<#76baff>" + level + " / " + DEFAULT_CAN_CAPACITY),
+                miniMessage.deserialize("<!i><#aab8b0>右键水源装满，右键耕地/作物范围浇水"),
+                miniMessage.deserialize("<!i><#71877a>工具等级：<" + tier.colorHex() + ">Lv." + tier.level()
+                        + " (" + tier.label() + ") <#71877a>| 浇水范围：<#ffd166>" + tier.areaLabel()),
+                miniMessage.deserialize("<!i><#71877a>剩余水量：<#76baff>" + level + " / " + tier.canCapacity()),
                 miniMessage.deserialize("<!i><#71877a>限定世界：<#b8ffde>mlcworld 个人农场")
         ));
     }

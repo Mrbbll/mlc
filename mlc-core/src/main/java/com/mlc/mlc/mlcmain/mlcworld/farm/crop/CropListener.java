@@ -59,9 +59,10 @@ public final class CropListener implements Listener {
         if ((event.getAction() == Action.RIGHT_CLICK_AIR || event.getAction() == Action.RIGHT_CLICK_BLOCK)
                 && CropItemFactory.TOOL_WATERING_CAN.equals(toolId)
                 && isWaterRefillTarget(player, event.getClickedBlock(), event.getBlockFace())) {
-            service.itemFactory().setWaterLevel(handItem, CropItemFactory.DEFAULT_CAN_CAPACITY);
+            int cap = service.itemFactory().canCapacity(handItem);
+            service.itemFactory().setWaterLevel(handItem, cap);
             player.playSound(player.getLocation(), Sound.ITEM_BUCKET_FILL, 0.7f, 1.2f);
-            player.sendActionBar(Component.text("水壶已装满。", NamedTextColor.AQUA));
+            player.sendActionBar(Component.text("水壶已装满（" + cap + "/" + cap + "）。", NamedTextColor.AQUA));
             event.setCancelled(true);
             return;
         }
@@ -98,7 +99,7 @@ public final class CropListener implements Listener {
                 if (service.untill(player, farmlandBlock)) {
                     event.setCancelled(true);
                 }
-            } else if (service.till(player, clicked)) {
+            } else if (service.till(player, clicked, handItem)) {
                 event.setCancelled(true);
             }
             return;

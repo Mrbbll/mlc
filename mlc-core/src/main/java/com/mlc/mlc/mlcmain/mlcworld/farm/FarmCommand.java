@@ -4,6 +4,13 @@ import com.mlc.mlc.mlcmain.mlcworld.Season;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropItemFactory;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmToolTier;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.FishingGearConfig;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishCodexMenu;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishDefinition;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingService;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingShopMenu;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingTackleMenu;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -81,6 +88,14 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
                 FarmSellMenu.open(player);
                 yield true;
             }
+            case "upgrade" -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开农具升级工坊。", NamedTextColor.RED));
+                    yield true;
+                }
+                FarmToolUpgradeMenu.open(player);
+                yield true;
+            }
             case "trust", "invite", "add" -> handleTrust(sender, service, args);
             case "untrust", "remove", "kick" -> handleUntrust(sender, service, args);
             case "members", "list" -> handleMembers(sender, service);
@@ -90,6 +105,7 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
             case "give" -> handleGive(sender, args);
             case "grow" -> handleGrow(sender, args);
             case "preview" -> handlePreview(sender, args);
+            case "fish" -> handleFish(sender, args);
             default -> false;
         };
     }
@@ -311,8 +327,14 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
         String kind = args[2].toLowerCase(Locale.ROOT);
         ItemStack given;
         switch (kind) {
-            case "hoe" -> given = cropService.itemFactory().createHoe();
-            case "can", "watering_can" -> given = cropService.itemFactory().createWateringCan(CropItemFactory.DEFAULT_CAN_CAPACITY);
+            case "hoe" -> {
+                FarmToolTier tier = args.length >= 4 ? FarmToolTier.parse(args[3]) : FarmToolTier.IRON;
+                given = cropService.itemFactory().createHoe(tier);
+            }
+            case "can", "watering_can" -> {
+                FarmToolTier tier = args.length >= 4 ? FarmToolTier.parse(args[3]) : FarmToolTier.IRON;
+                given = cropService.itemFactory().createWateringCan(tier, tier.canCapacity());
+            }
             case "seed", "produce" -> {
                 if (args.length < 4) {
                     sender.sendMessage(Component.text("请指定作物 ID：" + String.join(", ", cropService.registry().ids()), NamedTextColor.YELLOW));
@@ -451,8 +473,103 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
         return cached != null && cached.getUniqueId() != null ? cached : null;
     }
 
+    private boolean handleFish(CommandSender sender, String[] args) {
+        SeasonalFishingService fishingService = SeasonalFishingService.instance();
+        if (fishingService == null) {
+            sender.sendMessage(Component.text("季节性钓鱼系统尚未初始化。", NamedTextColor.RED));
+            return true;
+        }
+        if (args.length == 1 || args[1].equalsIgnoreCase("codex")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开鱼类图鉴。", NamedTextColor.RED));
+                return true;
+            }
+            SeasonalFishCodexMenu.open(player);
+            return true;
+        }
+        if (args[1].equalsIgnoreCase("tackle")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开钓具装配台。", NamedTextColor.RED));
+                return true;
+            }
+            SeasonalFishingTackleMenu.open(player);
+            return true;
+        }
+        if (args[1].equalsIgnoreCase("shop")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开钓具商店。", NamedTextColor.RED));
+                return true;
+            }
+            SeasonalFishingShopMenu.open(player);
+            return true;
+        }
+        if (args[1].equalsIgnoreCase("gear")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(Component.text("该命令仅限玩家在游戏内获取测试钓具。", NamedTextColor.RED));
+                return true;
+            }
+            if (args.length < 4) {
+                sender.sendMessage(Component.text("用法：/farm fish gear <rod|bobber|hook|bait> <ID> [数量]", NamedTextColor.YELLOW));
+                return true;
+            }
+            String part = args[2].toLowerCase(Locale.ROOT);
+            String gearId = args[3];
+            int amount = 1;
+            if (args.length >= 5) {
+                try {
+                    amount = Math.max(1, Math.min(64, Integer.parseInt(args[4])));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            FishingGearConfig cfg = fishingService.gearConfig();
+            ItemStack item = switch (part) {
+                case "rod" -> cfg.rod(gearId) != null ? fishingService.gearItemFactory().createRod(cfg.rod(gearId), cfg) : null;
+                case "bobber" -> cfg.bobber(gearId) != null ? fishingService.gearItemFactory().createBobber(cfg.bobber(gearId), 1) : null;
+                case "hook" -> cfg.hook(gearId) != null ? fishingService.gearItemFactory().createHook(cfg.hook(gearId), 1) : null;
+                case "bait" -> cfg.bait(gearId) != null ? fishingService.gearItemFactory().createBait(cfg.bait(gearId), amount) : null;
+                default -> null;
+            };
+            if (item == null) {
+                sender.sendMessage(Component.text("未知钓具类型或 ID：" + part + " / " + gearId, NamedTextColor.RED));
+                return true;
+            }
+            player.getInventory().addItem(item);
+            sender.sendMessage(Component.text("已发放钓具：" + gearId, NamedTextColor.GREEN));
+            return true;
+        }
+        if (args[1].equalsIgnoreCase("give")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(Component.text("该命令仅限玩家在游戏内测试获取鱼类。", NamedTextColor.RED));
+                return true;
+            }
+            if (args.length < 3) {
+                sender.sendMessage(Component.text("用法：/farm fish give <鱼ID> [数量]", NamedTextColor.YELLOW));
+                return true;
+            }
+            SeasonalFishDefinition def = fishingService.registry().get(args[2]);
+            if (def == null) {
+                sender.sendMessage(Component.text("未知的季节鱼 ID：" + args[2], NamedTextColor.RED));
+                return true;
+            }
+            int amount = 1;
+            if (args.length >= 4) {
+                try {
+                    amount = Math.max(1, Math.min(64, Integer.parseInt(args[3])));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            double midLen = (def.minCm() + def.maxCm()) / 2.0;
+            ItemStack item = fishingService.itemFactory().createFish(def, "NORMAL", midLen, amount);
+            player.getInventory().addItem(item);
+            sender.sendMessage(Component.text("已发放 " + def.displayName() + " ×" + amount, NamedTextColor.GREEN));
+            return true;
+        }
+        sender.sendMessage(Component.text("用法：/farm fish [codex | tackle | shop | give <鱼ID> [数量] | gear <rod|bobber|hook|bait> <ID> [数量]]", NamedTextColor.YELLOW));
+        return true;
+    }
+
     private static final List<String> SUBCOMMANDS =
-            List.of("menu", "shop", "sell", "trust", "untrust", "members", "privacy", "info", "repaste", "give", "grow", "preview");
+            List.of("menu", "shop", "sell", "upgrade", "fish", "trust", "untrust", "members", "privacy", "info", "repaste", "give", "grow", "preview");
 
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
@@ -478,6 +595,10 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
             }
             if (sub.equals("preview")) {
                 return List.of("spring", "summer", "autumn", "winter", "all", "clear").stream()
+                        .filter(s -> s.startsWith(prefix)).toList();
+            }
+            if (sub.equals("fish")) {
+                return List.of("codex", "tackle", "shop", "give", "gear").stream()
                         .filter(s -> s.startsWith(prefix)).toList();
             }
             if (sub.equals("untrust") || sub.equals("remove") || sub.equals("kick")) {
@@ -515,12 +636,58 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
                         .toList();
             }
         }
+        if (sub.equals("fish") && args.length >= 3 && args[1].equalsIgnoreCase("gear")) {
+            if (args.length == 3) {
+                String prefix = args[2].toLowerCase(Locale.ROOT);
+                return List.of("rod", "bobber", "hook", "bait").stream().filter(s -> s.startsWith(prefix)).toList();
+            }
+            if (args.length == 4) {
+                SeasonalFishingService fishingService = SeasonalFishingService.instance();
+                if (fishingService != null) {
+                    FishingGearConfig cfg = fishingService.gearConfig();
+                    String part = args[2].toLowerCase(Locale.ROOT);
+                    String prefix = args[3].toLowerCase(Locale.ROOT);
+                    List<String> ids = switch (part) {
+                        case "rod" -> cfg.allRods().stream().map(FishingGearConfig.RodDef::id).toList();
+                        case "bobber" -> cfg.allBobbers().stream().map(FishingGearConfig.BobberDef::id).toList();
+                        case "hook" -> cfg.allHooks().stream().map(FishingGearConfig.HookDef::id).toList();
+                        case "bait" -> cfg.allBaits().stream().map(FishingGearConfig.BaitDef::id).toList();
+                        default -> List.of();
+                    };
+                    return ids.stream().filter(id -> id.startsWith(prefix)).toList();
+                }
+            }
+            if (args.length == 5 && args[2].equalsIgnoreCase("bait")) {
+                String prefix = args[4];
+                return List.of("1", "16", "64").stream().filter(s -> s.startsWith(prefix)).toList();
+            }
+        }
+        if (sub.equals("fish") && args.length >= 3 && args[1].equalsIgnoreCase("give")) {
+            if (args.length == 3) {
+                SeasonalFishingService fishingService = SeasonalFishingService.instance();
+                if (fishingService != null) {
+                    String prefix = args[2].toLowerCase(Locale.ROOT);
+                    return fishingService.registry().all().stream()
+                            .map(SeasonalFishDefinition::id)
+                            .filter(id -> id.startsWith(prefix))
+                            .toList();
+                }
+            }
+            if (args.length == 4) {
+                String prefix = args[3];
+                return List.of("1", "4", "16").stream().filter(s -> s.startsWith(prefix)).toList();
+            }
+        }
         if (sub.equals("give")) {
             if (args.length == 3) {
                 String prefix = args[2].toLowerCase(Locale.ROOT);
                 return List.of("hoe", "can", "seed", "produce").stream()
                         .filter(s -> s.startsWith(prefix))
                         .toList();
+            }
+            if (args.length == 4 && (args[2].equalsIgnoreCase("hoe") || args[2].equalsIgnoreCase("can"))) {
+                String prefix = args[3].toLowerCase(Locale.ROOT);
+                return List.of("iron", "copper", "gold", "iridium").stream().filter(s -> s.startsWith(prefix)).toList();
             }
             if (args.length == 4 && (args[2].equalsIgnoreCase("seed") || args[2].equalsIgnoreCase("produce"))) {
                 CropService cropService = CropService.instance();

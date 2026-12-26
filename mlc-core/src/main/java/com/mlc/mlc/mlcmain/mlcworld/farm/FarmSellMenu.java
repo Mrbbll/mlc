@@ -3,6 +3,8 @@ package com.mlc.mlc.mlcmain.mlcworld.farm;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropMarketService;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishDefinition;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingService;
 import net.kyori.adventure.text.Component;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
@@ -78,13 +80,13 @@ public final class FarmSellMenu implements Listener {
         updateMarketBoard(cropService, inv);
         inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回种子商店"));
         inv.setItem(SLOT_SELL_BOX, icon(Material.EMERALD,
-                "<#b8ffde><b>出售容器内作物",
-                "<#aab8b0>将收获的作物放入中间格子后点击",
-                "<#aab8b0>非作物物品会自动保留在容器中",
+                "<#b8ffde><b>出售容器内作物/渔获",
+                "<#aab8b0>将收获的作物或季节鱼放入中间格子后点击",
+                "<#aab8b0>其他物品会自动保留在容器中",
                 "<#71877a>关闭界面时未售出物品自动退回背包"));
         inv.setItem(SLOT_SELL_ALL, icon(Material.HOPPER,
-                "<#ffd166><b>一键出售全部作物",
-                "<#aab8b0>同时扫描容器与背包中的所有农场作物",
+                "<#ffd166><b>一键出售全部作物/渔获",
+                "<#aab8b0>同时扫描容器与背包中的所有农场作物与季节鱼",
                 "<#aab8b0>按今日行情与品质倍率即时结算"));
         updateBalanceIcon(player, inv);
 
@@ -180,6 +182,8 @@ public final class FarmSellMenu implements Listener {
         double totalEarned = 0.0;
         int totalCount = 0;
         Map<String, Integer> soldByCrop = new LinkedHashMap<>();
+        Map<String, Integer> soldByFish = new LinkedHashMap<>();
+        SeasonalFishingService fishingService = SeasonalFishingService.instance();
 
         List<SlotRef> refs = new ArrayList<>();
         for (int i = 0; i < SIZE; i++) {
@@ -200,25 +204,36 @@ public final class FarmSellMenu implements Listener {
                 continue;
             }
             String cropId = cropService.itemFactory().produceCropId(stack);
-            if (cropId == null) {
-                continue;
-            }
-            CropDefinition def = cropService.registry().get(cropId);
-            if (def == null) {
-                continue;
-            }
-            String quality = cropService.itemFactory().produceQuality(stack);
-            double unit = marketService.unitPrice(def, quality, market);
-            int amount = stack.getAmount();
+            if (cropId != null) {
+                CropDefinition def = cropService.registry().get(cropId);
+                if (def == null) {
+                    continue;
+                }
+                String quality = cropService.itemFactory().produceQuality(stack);
+                double unit = marketService.unitPrice(def, quality, market);
+                int amount = stack.getAmount();
 
-            totalEarned += unit * amount;
-            totalCount += amount;
-            soldByCrop.merge(cropId, amount, Integer::sum);
-            ref.inventory.setItem(ref.slot, null);
+                totalEarned += unit * amount;
+                totalCount += amount;
+                soldByCrop.merge(cropId, amount, Integer::sum);
+                ref.inventory.setItem(ref.slot, null);
+                continue;
+            }
+            if (fishingService != null) {
+                double fishUnit = fishingService.priceForItem(stack);
+                if (fishUnit > 0.0) {
+                    String fishId = fishingService.itemFactory().fishId(stack);
+                    int amount = stack.getAmount();
+                    totalEarned += fishUnit * amount;
+                    totalCount += amount;
+                    soldByFish.merge(fishId, amount, Integer::sum);
+                    ref.inventory.setItem(ref.slot, null);
+                }
+            }
         }
 
         if (totalCount == 0) {
-            player.sendMessage(line("<#ffd166>没有找到可出售的农场作物。"));
+            player.sendMessage(line("<#ffd166>没有找到可出售的农场作物或季节鱼。"));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
@@ -240,6 +255,13 @@ public final class FarmSellMenu implements Listener {
             CropDefinition def = cropService.registry().get(entry.getKey());
             String name = def != null ? def.displayName() : entry.getKey();
             summary.add(name + " ×" + entry.getValue());
+        }
+        if (fishingService != null) {
+            for (Map.Entry<String, Integer> entry : soldByFish.entrySet()) {
+                SeasonalFishDefinition def = fishingService.registry().get(entry.getKey());
+                String name = def != null ? def.displayName() : entry.getKey();
+                summary.add(name + " ×" + entry.getValue());
+            }
         }
 
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.15f);

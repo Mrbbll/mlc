@@ -1,0 +1,570 @@
+# mlcworld / 大厅 独立季节性钓鱼鱼种配置（40 种原创鱼，每季 10 种，与原生存钓鱼完全隔离）
+# seasons: SPRING / SUMMER / AUTUMN / WINTER
+# rarity: COMMON / UNCOMMON / RARE / LEGENDARY
+# time: ANY / DAY / NIGHT / DAWN_DUSK
+# weather: ANY / CLEAR / RAIN / STORM
+
+fish:
+  # ==================== 春季 (SPRING · 10) ====================
+  sprout_minnow:
+    name: "嫩芽溪鱼"
+    description: "春水回暖时最常见的翠绿小溪鱼，成群在浅水嬉戏。"
+    seasons: [SPRING]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 12.0
+    max-cm: 24.0
+    base-price: 28.0
+    weight: 42.0
+    color: "#8ce89b"
+    item-model: "mlc:seasonal_fish/sprout_minnow"
+
+  clover_darter:
+    name: "苜蓿箭鱼"
+    description: "身形细长如春草叶刃的小箭鱼，游动速度极快。"
+    seasons: [SPRING]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 14.0
+    max-cm: 28.0
+    base-price: 30.0
+    weight: 40.0
+    color: "#7ee8ab"
+    item-model: "mlc:seasonal_fish/clover_darter"
+
+  willow_shrimp:
+    name: "柳荫玉虾"
+    description: "藏身在岸边柳根下的粉红嫩虾，肉质清甜弹牙。"
+    seasons: [SPRING]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 8.0
+    max-cm: 16.0
+    base-price: 34.0
+    weight: 38.0
+    color: "#ffad99"
+    item-model: "mlc:seasonal_fish/willow_shrimp"
+
+  peach_carp:
+    name: "桃花露鲤"
+    description: "鳞片染着淡粉花影的圆润春鲤，在阳光下闪着珍珠光泽。"
+    seasons: [SPRING]
+    rarity: UNCOMMON
+    time: DAY
+    weather: ANY
+    min-cm: 28.0
+    max-cm: 52.0
+    base-price: 65.0
+    weight: 26.0
+    color: "#ff9ebb"
+    item-model: "mlc:seasonal_fish/peach_carp"
+
+  blossom_betta:
+    name: "花影彩斗鱼"
+    description: "尾鳍如繁花绽放的观赏斗鱼，偏爱春光晴朗的暖水。"
+    seasons: [SPRING]
+    rarity: UNCOMMON
+    time: DAY
+    weather: CLEAR
+    min-cm: 10.0
+    max-cm: 20.0
+    base-price: 72.0
+    weight: 24.0
+    color: "#f28cd9"
+    item-model: "mlc:seasonal_fish/blossom_betta"
+
+  raindrop_puffer:
+    name: "春雨泡泡豚"
+    description: "遇到春雨就会鼓成水蓝色圆球的小河豚，憨态可掬。"
+    seasons: [SPRING]
+    rarity: UNCOMMON
+    time: ANY
+    weather: RAIN
+    min-cm: 16.0
+    max-cm: 30.0
+    base-price: 82.0
+    weight: 24.0
+    color: "#80c8ff"
+    item-model: "mlc:seasonal_fish/raindrop_puffer"
+
+  dew_loach:
+    name: "朝露滑鳅"
+    description: "只在春雨绵绵时浮出水面的碧蓝小鳅，身姿灵巧滑溜。"
+    seasons: [SPRING]
+    rarity: RARE
+    time: ANY
+    weather: RAIN
+    min-cm: 18.0
+    max-cm: 36.0
+    base-price: 120.0
+    weight: 14.0
+    color: "#6ad8e6"
+    item-model: "mlc:seasonal_fish/dew_loach"
+
+  jade_seahorse:
+    name: "翠竹海马"
+    description: "通体如翡翠雕琢的珍稀小海马，常在晨昏微光中漂浮。"
+    seasons: [SPRING]
+    rarity: RARE
+    time: DAWN_DUSK
+    weather: ANY
+    min-cm: 12.0
+    max-cm: 24.0
+    base-price: 145.0
+    weight: 12.0
+    color: "#76e6b8"
+    item-model: "mlc:seasonal_fish/jade_seahorse"
+
+  mist_ribbonfish:
+    name: "烟雨丝带鱼"
+    description: "游动时宛如江南烟雨丝带的银蓝长鱼，尾尖点缀绯红。"
+    seasons: [SPRING]
+    rarity: RARE
+    time: ANY
+    weather: RAIN
+    min-cm: 48.0
+    max-cm: 88.0
+    base-price: 160.0
+    weight: 11.0
+    color: "#b0d0ff"
+    item-model: "mlc:seasonal_fish/mist_ribbonfish"
+
+  spring_koi_king:
+    name: "春潮玉锦"
+    description: "披着朱红金纹的春季鱼王，传说钓起它能保佑整季丰收。"
+    seasons: [SPRING]
+    rarity: LEGENDARY
+    time: DAWN_DUSK
+    weather: ANY
+    min-cm: 55.0
+    max-cm: 95.0
+    base-price: 320.0
+    weight: 4.0
+    color: "#ff8552"
+    item-model: "mlc:seasonal_fish/spring_koi_king"
+
+  # ==================== 夏季 (SUMMER · 10) ====================
+  sunbeam_dace:
+    name: "暖阳银鱼"
+    description: "盛夏烈日下泛着碎金光斑的小鱼，偏好清澈水面。"
+    seasons: [SUMMER]
+    rarity: COMMON
+    time: DAY
+    weather: ANY
+    min-cm: 15.0
+    max-cm: 28.0
+    base-price: 32.0
+    weight: 42.0
+    color: "#ffe078"
+    item-model: "mlc:seasonal_fish/sunbeam_dace"
+
+  coral_guppy:
+    name: "珊瑚孔雀鱼"
+    description: "尾鳍似夏日珊瑚般明艳的小鱼，成群在水面翻跃。"
+    seasons: [SUMMER]
+    rarity: COMMON
+    time: DAY
+    weather: ANY
+    min-cm: 8.0
+    max-cm: 15.0
+    base-price: 30.0
+    weight: 40.0
+    color: "#ff9473"
+    item-model: "mlc:seasonal_fish/coral_guppy"
+
+  mango_crab:
+    name: "蜜芒花蟹"
+    description: "甲壳呈成熟芒果般橙黄的夏日花蟹，蟹钳圆润有力。"
+    seasons: [SUMMER]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 12.0
+    max-cm: 24.0
+    base-price: 38.0
+    weight: 38.0
+    color: "#ffad52"
+    item-model: "mlc:seasonal_fish/mango_crab"
+
+  lotus_perch:
+    name: "荷影青鲈"
+    description: "常栖息在荷叶阴凉处的青绿大鲈，鳍尖带着一抹藕荷粉。"
+    seasons: [SUMMER]
+    rarity: UNCOMMON
+    time: ANY
+    weather: ANY
+    min-cm: 30.0
+    max-cm: 56.0
+    base-price: 72.0
+    weight: 26.0
+    color: "#6ee0b5"
+    item-model: "mlc:seasonal_fish/lotus_perch"
+
+  watermelon_puffer:
+    name: "青瓜圆豚"
+    description: "翠绿斑纹配粉红肚皮的盛夏小豚，看起来格外清凉。"
+    seasons: [SUMMER]
+    rarity: UNCOMMON
+    time: DAY
+    weather: CLEAR
+    min-cm: 18.0
+    max-cm: 32.0
+    base-price: 78.0
+    weight: 24.0
+    color: "#7ae67e"
+    item-model: "mlc:seasonal_fish/watermelon_puffer"
+
+  starlight_squid:
+    name: "星夏小鱿"
+    description: "夏夜里触手闪烁碎金微光的紫晶小鱿，爱追逐水面星影。"
+    seasons: [SUMMER]
+    rarity: UNCOMMON
+    time: NIGHT
+    weather: ANY
+    min-cm: 20.0
+    max-cm: 40.0
+    base-price: 85.0
+    weight: 24.0
+    color: "#b096ff"
+    item-model: "mlc:seasonal_fish/starlight_squid"
+
+  thunder_catfish:
+    name: "夏雷须鲶"
+    description: "雷雨交加时最活跃的深蓝巨鲶，长须闪烁着细碎电光。"
+    seasons: [SUMMER]
+    rarity: RARE
+    time: ANY
+    weather: RAIN
+    min-cm: 45.0
+    max-cm: 82.0
+    base-price: 145.0
+    weight: 14.0
+    color: "#8fa6ff"
+    item-model: "mlc:seasonal_fish/thunder_catfish"
+
+  flame_butterfly:
+    name: "流火蝶鱼"
+    description: "身披赤红与金焰花纹的热带蝶鱼，只在烈日晴空下出没。"
+    seasons: [SUMMER]
+    rarity: RARE
+    time: DAY
+    weather: CLEAR
+    min-cm: 22.0
+    max-cm: 42.0
+    base-price: 150.0
+    weight: 12.0
+    color: "#ff7070"
+    item-model: "mlc:seasonal_fish/flame_butterfly"
+
+  monsoon_ray:
+    name: "夏风灵鳐"
+    description: "乘着夏雨骤风滑翔于水下的湛蓝灵鳐，双翼宽阔优雅。"
+    seasons: [SUMMER]
+    rarity: RARE
+    time: ANY
+    weather: RAIN
+    min-cm: 55.0
+    max-cm: 98.0
+    base-price: 170.0
+    weight: 11.0
+    color: "#70b5ff"
+    item-model: "mlc:seasonal_fish/monsoon_ray"
+
+  amber_sunfish:
+    name: "烈日琥珀鱼"
+    description: "浑身如熔融琥珀般璀璨的夏季鱼王，只在晴朗白昼现身。"
+    seasons: [SUMMER]
+    rarity: LEGENDARY
+    time: DAY
+    weather: CLEAR
+    min-cm: 60.0
+    max-cm: 105.0
+    base-price: 350.0
+    weight: 4.0
+    color: "#ffab40"
+    item-model: "mlc:seasonal_fish/amber_sunfish"
+
+  # ==================== 秋季 (AUTUMN · 10) ====================
+  maple_goby:
+    name: "红叶石鱼"
+    description: "背脊宛如秋枫落叶般赤红的小鱼，喜欢贴着池底游动。"
+    seasons: [AUTUMN]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 14.0
+    max-cm: 26.0
+    base-price: 30.0
+    weight: 42.0
+    color: "#ff8c61"
+    item-model: "mlc:seasonal_fish/maple_goby"
+
+  chestnut_loach:
+    name: "板栗花鳅"
+    description: "烤栗般暖棕花纹的秋日泥鳅，肥美敦实。"
+    seasons: [AUTUMN]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 16.0
+    max-cm: 30.0
+    base-price: 32.0
+    weight: 40.0
+    color: "#d99b68"
+    item-model: "mlc:seasonal_fish/chestnut_loach"
+
+  amber_clam:
+    name: "琥珀秋贝"
+    description: "贝壳泛着蜂蜜琥珀光泽的河贝，偶尔能开出温润微光。"
+    seasons: [AUTUMN]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 9.0
+    max-cm: 18.0
+    base-price: 36.0
+    weight: 38.0
+    color: "#f2ae66"
+    item-model: "mlc:seasonal_fish/amber_clam"
+
+  osmanthus_bream:
+    name: "桂香金鳊"
+    description: "黄昏与入夜后游弋于浅滩的金黄鳊鱼，自带淡淡桂花清甜。"
+    seasons: [AUTUMN]
+    rarity: UNCOMMON
+    time: NIGHT
+    weather: ANY
+    min-cm: 26.0
+    max-cm: 48.0
+    base-price: 70.0
+    weight: 26.0
+    color: "#ffd45c"
+    item-model: "mlc:seasonal_fish/osmanthus_bream"
+
+  persimmon_goldfish:
+    name: "霜柿琉金鱼"
+    description: "圆滚滚似霜降甜柿的橙红金鱼，在秋日午后格外耀眼。"
+    seasons: [AUTUMN]
+    rarity: UNCOMMON
+    time: DAY
+    weather: ANY
+    min-cm: 18.0
+    max-cm: 34.0
+    base-price: 76.0
+    weight: 24.0
+    color: "#ff944d"
+    item-model: "mlc:seasonal_fish/persimmon_goldfish"
+
+  lantern_angler:
+    name: "秋灯小鱼"
+    description: "额前悬着暖黄小灯笼的深紫夜鱼，为秋夜水面点亮星火。"
+    seasons: [AUTUMN]
+    rarity: UNCOMMON
+    time: NIGHT
+    weather: ANY
+    min-cm: 22.0
+    max-cm: 42.0
+    base-price: 88.0
+    weight: 24.0
+    color: "#bd8ae0"
+    item-model: "mlc:seasonal_fish/lantern_angler"
+
+  mist_eel:
+    name: "秋雾青鳗"
+    description: "穿梭在秋夜薄雾水面的幽紫长鳗，极难被普通钓手察觉。"
+    seasons: [AUTUMN]
+    rarity: RARE
+    time: NIGHT
+    weather: ANY
+    min-cm: 42.0
+    max-cm: 78.0
+    base-price: 135.0
+    weight: 14.0
+    color: "#b0a6eb"
+    item-model: "mlc:seasonal_fish/mist_eel"
+
+  crimson_seadragon:
+    name: "赤枫海龙"
+    description: "背鳍犹如燃烧秋枫的绯红海龙，在暮色霞光中最为罕见。"
+    seasons: [AUTUMN]
+    rarity: RARE
+    time: DAWN_DUSK
+    weather: ANY
+    min-cm: 24.0
+    max-cm: 46.0
+    base-price: 158.0
+    weight: 12.0
+    color: "#ff6b78"
+    item-model: "mlc:seasonal_fish/crimson_seadragon"
+
+  moon_nautilus:
+    name: "望月鹦鹉螺"
+    description: "螺旋紫贝映照秋月清辉的古老生灵，只在晴夜现身。"
+    seasons: [AUTUMN]
+    rarity: RARE
+    time: NIGHT
+    weather: CLEAR
+    min-cm: 18.0
+    max-cm: 36.0
+    base-price: 168.0
+    weight: 11.0
+    color: "#ccb3e8"
+    item-model: "mlc:seasonal_fish/moon_nautilus"
+
+  harvest_sturgeon:
+    name: "丰年秋鲟"
+    description: "身披古铜骨板的巨型秋季鱼王，象征着满仓丰收的祝福。"
+    seasons: [AUTUMN]
+    rarity: LEGENDARY
+    time: NIGHT
+    weather: ANY
+    min-cm: 70.0
+    max-cm: 125.0
+    base-price: 380.0
+    weight: 4.0
+    color: "#e6c385"
+    item-model: "mlc:seasonal_fish/harvest_sturgeon"
+
+  # ==================== 冬季 (WINTER · 10) ====================
+  frost_smelt:
+    name: "霜纹冰鱼"
+    description: "近乎半透明的冰蓝小鱼，严寒时节依然活力十足。"
+    seasons: [WINTER]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 12.0
+    max-cm: 22.0
+    base-price: 34.0
+    weight: 42.0
+    color: "#a8dcff"
+    item-model: "mlc:seasonal_fish/frost_smelt"
+
+  snow_shrimp:
+    name: "雪晶甜虾"
+    description: "晶莹如雪花的冬日寒水甜虾，尾扇透着淡淡绯红。"
+    seasons: [WINTER]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 9.0
+    max-cm: 17.0
+    base-price: 36.0
+    weight: 40.0
+    color: "#ccebff"
+    item-model: "mlc:seasonal_fish/snow_shrimp"
+
+  icicle_needle:
+    name: "冰棱银针鱼"
+    description: "细长闪亮如屋檐冰棱的寒冬小鱼，破冰而出时银光一闪。"
+    seasons: [WINTER]
+    rarity: COMMON
+    time: ANY
+    weather: ANY
+    min-cm: 18.0
+    max-cm: 34.0
+    base-price: 38.0
+    weight: 38.0
+    color: "#96d1ff"
+    item-model: "mlc:seasonal_fish/icicle_needle"
+
+  glacier_trout:
+    name: "寒潭雪鳟"
+    description: "点缀着霜雪白斑的深潭大鳟，肉质紧实鲜美。"
+    seasons: [WINTER]
+    rarity: UNCOMMON
+    time: ANY
+    weather: ANY
+    min-cm: 32.0
+    max-cm: 60.0
+    base-price: 78.0
+    weight: 26.0
+    color: "#7ec8e8"
+    item-model: "mlc:seasonal_fish/glacier_trout"
+
+  pine_cod:
+    name: "松雪圆鳕"
+    description: "鳞色如冬青松针般沉静的厚实鳕鱼，在白天深水区游弋。"
+    seasons: [WINTER]
+    rarity: UNCOMMON
+    time: DAY
+    weather: ANY
+    min-cm: 36.0
+    max-cm: 68.0
+    base-price: 82.0
+    weight: 24.0
+    color: "#8cd4c6"
+    item-model: "mlc:seasonal_fish/pine_cod"
+
+  velvet_crab:
+    name: "寒霜雪蟹"
+    description: "披着幽蓝紫绒壳的冬夜雪蟹，钳肉肥美甘甜。"
+    seasons: [WINTER]
+    rarity: UNCOMMON
+    time: NIGHT
+    weather: ANY
+    min-cm: 16.0
+    max-cm: 30.0
+    base-price: 92.0
+    weight: 24.0
+    color: "#a8a3f0"
+    item-model: "mlc:seasonal_fish/velvet_crab"
+
+  aurora_jelly:
+    name: "极光水母"
+    description: "冬夜里泛着青紫极光的奇幻水母，触须如星尘般飘曳。"
+    seasons: [WINTER]
+    rarity: RARE
+    time: NIGHT
+    weather: ANY
+    min-cm: 20.0
+    max-cm: 40.0
+    base-price: 155.0
+    weight: 14.0
+    color: "#9ef5f0"
+    item-model: "mlc:seasonal_fish/aurora_jelly"
+
+  crystal_ray:
+    name: "晶翼冰鳐"
+    description: "双翼如冰晶雕琢的寒流灵鳐，在风雪天气里悠然滑行。"
+    seasons: [WINTER]
+    rarity: RARE
+    time: ANY
+    weather: RAIN
+    min-cm: 58.0
+    max-cm: 102.0
+    base-price: 175.0
+    weight: 12.0
+    color: "#a3d1ff"
+    item-model: "mlc:seasonal_fish/crystal_ray"
+
+  star_sea_angel:
+    name: "星雪海天使"
+    description: "极寒冬夜中展开冰蓝小翼的梦幻生灵，胸口闪烁粉红微光。"
+    seasons: [WINTER]
+    rarity: RARE
+    time: NIGHT
+    weather: ANY
+    min-cm: 8.0
+    max-cm: 18.0
+    base-price: 185.0
+    weight: 11.0
+    color: "#c7d6ff"
+    item-model: "mlc:seasonal_fish/star_sea_angel"
+
+  winter_crown_fish:
+    name: "冬冕冰王鱼"
+    description: "头顶金色冰冠的传说级冬日霸主，只在寒夜或风雪中现身。"
+    seasons: [WINTER]
+    rarity: LEGENDARY
+    time: NIGHT
+    weather: ANY
+    min-cm: 65.0
+    max-cm: 118.0
+    base-price: 420.0
+    weight: 4.0
+    color: "#80bfff"
+    item-model: "mlc:seasonal_fish/winter_crown_fish"

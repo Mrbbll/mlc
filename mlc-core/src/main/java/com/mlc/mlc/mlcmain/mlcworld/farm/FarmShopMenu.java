@@ -40,6 +40,7 @@ public final class FarmShopMenu implements Listener {
     private static final int SIZE = 54;
     private static final int SLOT_SEASON = 4;
     private static final int SLOT_BACK = 45;
+    private static final int SLOT_UPGRADE = 46;
     private static final int SLOT_HOE = 48;
     private static final int SLOT_BALANCE = 49;
     private static final int SLOT_CAN = 50;
@@ -117,6 +118,12 @@ public final class FarmShopMenu implements Listener {
         }
 
         inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场菜单"));
+        inv.setItem(SLOT_UPGRADE, icon(Material.ANVIL,
+                "<#ffd166><b>农具升级工坊",
+                "<#aab8b0>将锄头与水壶升级至铜/金/秘银",
+                "<#aab8b0>解锁 1×3 / 3×3 / 3×5 范围耕作与浇水",
+                "",
+                "<#ffd166>点击打开工坊"));
         inv.setItem(SLOT_HOE, buildToolShopItem(
                 cropService.itemFactory().createHoe(),
                 "农场铁锄",
@@ -167,6 +174,10 @@ public final class FarmShopMenu implements Listener {
         int slot = event.getRawSlot();
         if (slot == SLOT_BACK) {
             FarmMenu.open(player);
+            return;
+        }
+        if (slot == SLOT_UPGRADE) {
+            FarmToolUpgradeMenu.open(player);
             return;
         }
         if (slot == SLOT_HOE) {

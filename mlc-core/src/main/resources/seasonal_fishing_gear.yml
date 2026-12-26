@@ -1,0 +1,270 @@
+# mlcworld / 大厅 季节性钓鱼装备配置（鱼竿 / 鱼漂 / 鱼钩 / 鱼饵）
+# 全部属性均可热重载；item-model 留空则使用 material 默认图标，填入 "mlc:..." 即可切换自绘贴图。
+# wait-reduction: 咬钩等待时间缩减比例（0.15 = 缩短 15%，叠加总上限 0.70）
+# rare-bonus: 稀有(RARE)鱼种权重加成比例（0.25 = +25%）
+# legendary-bonus: 传说(LEGENDARY)鱼种权重加成比例
+# quality-bonus: 银星/金星品质概率额外加成（0.10 = +10%）
+# size-bonus: 体长偏大倾向（0.10 = 更容易钓出大体型记录鱼）
+
+rods:
+  bamboo_rod:
+    name: "翠竹钓竿"
+    description: "轻巧顺手的入门竹竿，仅支持装配鱼饵。"
+    price: 60.0
+    material: FISHING_ROD
+    item-model: ""
+    color: "#8ce89b"
+    glint: false
+    allow-bobber: false
+    allow-hook: false
+    allow-bait: true
+    wait-reduction: 0.0
+    rare-bonus: 0.0
+    legendary-bonus: 0.0
+    quality-bonus: 0.0
+    size-bonus: 0.0
+
+  fiberglass_rod:
+    name: "晴空碳素竿"
+    description: "韧性出色的进阶钓竿，支持装配鱼漂与鱼饵。"
+    price: 350.0
+    material: FISHING_ROD
+    item-model: ""
+    color: "#76baff"
+    glint: false
+    allow-bobber: true
+    allow-hook: false
+    allow-bait: true
+    wait-reduction: 0.15
+    rare-bonus: 0.10
+    legendary-bonus: 0.05
+    quality-bonus: 0.06
+    size-bonus: 0.04
+
+  oak_master_rod:
+    name: "橡木大师竿"
+    description: "精雕橡木打造的满配专业钓竿，开放鱼漂、鱼钩、鱼饵三槽。"
+    price: 1200.0
+    material: FISHING_ROD
+    item-model: ""
+    color: "#ffd166"
+    glint: false
+    allow-bobber: true
+    allow-hook: true
+    allow-bait: true
+    wait-reduction: 0.28
+    rare-bonus: 0.22
+    legendary-bonus: 0.18
+    quality-bonus: 0.14
+    size-bonus: 0.10
+
+  starlight_rod:
+    name: "星辉传说竿"
+    description: "流淌着星尘光泽的顶级钓竿，三槽全开并大幅提升鱼王与高星几率。"
+    price: 3800.0
+    material: FISHING_ROD
+    item-model: ""
+    color: "#c792ff"
+    glint: true
+    allow-bobber: true
+    allow-hook: true
+    allow-bait: true
+    wait-reduction: 0.40
+    rare-bonus: 0.40
+    legendary-bonus: 0.35
+    quality-bonus: 0.24
+    size-bonus: 0.18
+
+bobbers:
+  cork_bobber:
+    name: "软木轻漂"
+    description: "轻盈灵敏的传统软木浮漂，有效缩短咬钩等待。"
+    price: 80.0
+    material: OAK_BUTTON
+    item-model: ""
+    color: "#e6c385"
+    glint: false
+    wait-reduction: 0.10
+    rare-bonus: 0.0
+    legendary-bonus: 0.0
+    quality-bonus: 0.0
+    size-bonus: 0.0
+    particle: "SPLASH"
+
+  feather_bobber:
+    name: "白羽灵漂"
+    description: "轻若无物的羽翎浮漂，大幅提速并吸引更大体型的鱼。"
+    price: 220.0
+    material: FEATHER
+    item-model: ""
+    color: "#f2fbff"
+    glint: false
+    wait-reduction: 0.20
+    rare-bonus: 0.05
+    legendary-bonus: 0.0
+    quality-bonus: 0.04
+    size-bonus: 0.08
+    particle: "CLOUD"
+
+  glow_bobber:
+    name: "夜明萤漂"
+    description: "散发柔光的夜钓浮漂，显著吸引稀有夜行鱼类并伴随星光水花。"
+    price: 480.0
+    material: GLOWSTONE_DUST
+    item-model: ""
+    color: "#ffe478"
+    glint: true
+    wait-reduction: 0.12
+    rare-bonus: 0.25
+    legendary-bonus: 0.15
+    quality-bonus: 0.06
+    size-bonus: 0.04
+    particle: "END_ROD"
+
+  jade_bobber:
+    name: "翡翠玉漂"
+    description: "温润玉雕浮漂，兼具迅捷咬钩与高星品质加成。"
+    price: 950.0
+    material: EMERALD
+    item-model: ""
+    color: "#6ee0b5"
+    glint: true
+    wait-reduction: 0.25
+    rare-bonus: 0.18
+    legendary-bonus: 0.12
+    quality-bonus: 0.15
+    size-bonus: 0.10
+    particle: "HAPPY_VILLAGER"
+
+hooks:
+  barbed_hook:
+    name: "倒刺精钩"
+    description: "精密倒刺设计，更容易牢牢挂住大体型记录鱼。"
+    price: 120.0
+    material: TRIPWIRE_HOOK
+    item-model: ""
+    color: "#d8e3dc"
+    glint: false
+    wait-reduction: 0.0
+    rare-bonus: 0.06
+    legendary-bonus: 0.04
+    quality-bonus: 0.05
+    size-bonus: 0.15
+
+  silver_hook:
+    name: "秘银星钩"
+    description: "泛着银白光泽的星纹鱼钩，大幅提高银星与金星品质几率。"
+    price: 360.0
+    material: IRON_NUGGET
+    item-model: ""
+    color: "#bfe3ff"
+    glint: false
+    wait-reduction: 0.05
+    rare-bonus: 0.10
+    legendary-bonus: 0.08
+    quality-bonus: 0.18
+    size-bonus: 0.06
+
+  lucky_hook:
+    name: "幸运四叶钩"
+    description: "雕刻幸运纹样的轻巧鱼钩，稀有与传说鱼种更易上钩。"
+    price: 720.0
+    material: AMETHYST_SHARD
+    item-model: ""
+    color: "#8ce89b"
+    glint: true
+    wait-reduction: 0.05
+    rare-bonus: 0.30
+    legendary-bonus: 0.28
+    quality-bonus: 0.08
+    size-bonus: 0.08
+
+  golden_king_hook:
+    name: "金冕鱼王钩"
+    description: "专为各季传说鱼王锻造的黄金鱼钩，传说鱼权重飙升。"
+    price: 1600.0
+    material: GOLD_NUGGET
+    item-model: ""
+    color: "#ffd166"
+    glint: true
+    wait-reduction: 0.08
+    rare-bonus: 0.25
+    legendary-bonus: 0.60
+    quality-bonus: 0.15
+    size-bonus: 0.16
+
+baits:
+  earthworm_bait:
+    name: "活蚯蚓饵"
+    description: "新鲜肥美的通用活饵，明显加快鱼群咬钩节奏。"
+    price: 8.0
+    material: STRING
+    item-model: ""
+    color: "#ffad99"
+    glint: false
+    wait-reduction: 0.15
+    rare-bonus: 0.0
+    legendary-bonus: 0.0
+    quality-bonus: 0.0
+    size-bonus: 0.0
+    ignore-weather: false
+
+  honey_dough_bait:
+    name: "蜂蜜面饵"
+    description: "拌入农场花蜜的香甜饵团，提升高星渔获概率。"
+    price: 18.0
+    material: HONEYCOMB
+    item-model: ""
+    color: "#ffe078"
+    glint: false
+    wait-reduction: 0.08
+    rare-bonus: 0.08
+    legendary-bonus: 0.05
+    quality-bonus: 0.15
+    size-bonus: 0.05
+    ignore-weather: false
+
+  rain_lure_bait:
+    name: "引雨灵饵"
+    description: "蕴含微弱水雾气息的奇异鱼饵，晴天也能吸引雨天限定鱼上钩！"
+    price: 35.0
+    material: PRISMARINE_CRYSTALS
+    item-model: ""
+    color: "#6ad8ff"
+    glint: true
+    wait-reduction: 0.10
+    rare-bonus: 0.22
+    legendary-bonus: 0.12
+    quality-bonus: 0.06
+    size-bonus: 0.04
+    ignore-weather: true
+
+  seasonal_aroma_bait:
+    name: "时令百香饵"
+    description: "萃取当季草木芬芳的秘制鱼饵，提速且大幅提升稀有鱼出现率。"
+    price: 45.0
+    material: SLIME_BALL
+    item-model: ""
+    color: "#b8ffde"
+    glint: false
+    wait-reduction: 0.20
+    rare-bonus: 0.35
+    legendary-bonus: 0.25
+    quality-bonus: 0.10
+    size-bonus: 0.08
+    ignore-weather: false
+
+  star_shrimp_bait:
+    name: "星辉虾饵"
+    description: "以微光嫩虾调制的奢华钓饵，对传说鱼王与超大体型有极强吸引力。"
+    price: 60.0
+    material: GLOW_INK_SAC
+    item-model: ""
+    color: "#c792ff"
+    glint: true
+    wait-reduction: 0.12
+    rare-bonus: 0.30
+    legendary-bonus: 0.50
+    quality-bonus: 0.18
+    size-bonus: 0.14
+    ignore-weather: false

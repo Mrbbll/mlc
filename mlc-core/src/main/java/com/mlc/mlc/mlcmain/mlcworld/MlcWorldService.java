@@ -2,6 +2,7 @@ package com.mlc.mlc.mlcmain.mlcworld;
 
 import com.mlc.mlc.mlcmain.lobby.LobbyWorld;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmService;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingService;
 import org.bukkit.Bukkit;
 import org.bukkit.GameRules;
 import org.bukkit.World;
@@ -93,6 +94,7 @@ public final class MlcWorldService {
         }
 
         FarmService.init(plugin, this, this.config);
+        SeasonalFishingService.init(plugin, this);
         scheduleTasks();
         plugin.getLogger().info("[mlcworld] 已加载世界 \"" + this.world.getName()
                 + "\"（同步目标：" + String.join(", ", managedWorlds().stream().map(World::getName).toList())
@@ -104,6 +106,7 @@ public final class MlcWorldService {
     private void stop() {
         closed.set(true);
         cancelTasks();
+        SeasonalFishingService.shutdown();
         FarmService.shutdown();
     }
 
@@ -146,6 +149,10 @@ public final class MlcWorldService {
             FarmService farmService = FarmService.instance();
             if (farmService != null) {
                 farmService.reload(newConfig);
+            }
+            SeasonalFishingService fishingService = SeasonalFishingService.instance();
+            if (fishingService != null) {
+                fishingService.reload();
             }
 
             for (World target : managedWorlds()) {

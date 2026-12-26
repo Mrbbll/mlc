@@ -247,18 +247,41 @@ public final class CropService {
     }
 
     public boolean till(Player player, Block block) {
+        return till(player, block, null);
+    }
+
+    public boolean till(Player player, Block block, ItemStack hoeItem) {
         if (!farmService.isFarmWorld(block.getWorld()) || !farmService.canEdit(player, block.getLocation())) {
             return false;
         }
-        Material type = block.getType();
-        if (type != Material.GRASS_BLOCK && type != Material.DIRT && type != Material.COARSE_DIRT && type != Material.ROOTED_DIRT) {
+        FarmToolTier tier = hoeItem != null ? itemFactory.toolTier(hoeItem) : FarmToolTier.IRON;
+        List<Block> targets = tier.affectedBlocks(block, player.getFacing());
+        int tilled = 0;
+        for (Block target : targets) {
+            if (!farmService.canEdit(player, target.getLocation())) {
+                continue;
+            }
+            Material type = target.getType();
+            if (type != Material.GRASS_BLOCK && type != Material.DIRT && type != Material.COARSE_DIRT && type != Material.ROOTED_DIRT) {
+                continue;
+            }
+            if (!target.getRelative(BlockFace.UP).getType().isAir()) {
+                continue;
+            }
+            target.setType(Material.FARMLAND);
+            tilled++;
+            if (tilled <= 15) {
+                target.getWorld().spawnParticle(Particle.BLOCK, target.getLocation().add(0.5, 1.0, 0.5),
+                        5, 0.2, 0.05, 0.2, 0.02, Material.DIRT.createBlockData());
+            }
+        }
+        if (tilled == 0) {
             return false;
         }
-        if (!block.getRelative(BlockFace.UP).getType().isAir()) {
-            return false;
-        }
-        block.setType(Material.FARMLAND);
         block.getWorld().playSound(block.getLocation().add(0.5, 1.0, 0.5), Sound.ITEM_HOE_TILL, 0.9f, 1.0f);
+        if (tilled > 1) {
+            player.sendActionBar(Component.text("已范围开垦 " + tilled + " 格耕地（" + tier.areaLabel() + "）", NamedTextColor.GREEN));
+        }
         return true;
     }
 
@@ -300,34 +323,49 @@ public final class CropService {
         if (farmlandBlock.getType() != Material.FARMLAND) {
             return false;
         }
-        CropInstance crop = database.get(farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ());
-        if (crop != null) {
-            if (!crop.watered()) {
-                CropInstance updated = crop.withWatered(true);
+        FarmToolTier tier = itemFactory.toolTier(canItem);
+        List<Block> targets = tier.affectedBlocks(farmlandBlock, player.getFacing());
+        int wateredCount = 0;
+        for (Block target : targets) {
+            if (target.getType() != Material.FARMLAND || !farmService.canEdit(player, target.getLocation())) {
+                continue;
+            }
+            CropInstance crop = database.get(target.getX(), target.getY(), target.getZ());
+            if (crop != null) {
+                if (!crop.watered()) {
+                    CropInstance updated = crop.withWatered(true);
+                    try {
+                        database.upsert(updated);
+                    } catch (SQLException e) {
+                        plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 更新浇水状态失败", e);
+                    }
+                    CropDefinition def = registry.get(crop.cropId());
+                    if (def != null) {
+                        renderer.spawnOrUpdate(target.getWorld(), updated, def);
+                    }
+                }
+            } else {
                 try {
-                    database.upsert(updated);
+                    if (database.addWateredFarmland(target.getX(), target.getY(), target.getZ())) {
+                        renderer.upsertWatered(target.getX(), target.getY(), target.getZ());
+                    }
                 } catch (SQLException e) {
-                    plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 更新浇水状态失败", e);
-                }
-                CropDefinition def = registry.get(crop.cropId());
-                if (def != null) {
-                    renderer.spawnOrUpdate(farmlandBlock.getWorld(), updated, def);
+                    plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 保存已浇水空耕地失败", e);
                 }
             }
-        } else {
-            try {
-                if (database.addWateredFarmland(farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ())) {
-                    renderer.upsertWatered(farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ());
-                }
-            } catch (SQLException e) {
-                plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 保存已浇水空耕地失败", e);
-            }
+            wateredCount++;
+            Location tileFx = target.getLocation().add(0.5, 1.05, 0.5);
+            target.getWorld().spawnParticle(Particle.SPLASH, tileFx, 8, 0.25, 0.08, 0.25, 0.05);
         }
-        itemFactory.setWaterLevel(canItem, level - 1);
+        if (wateredCount == 0) {
+            return false;
+        }
+        int nextLevel = level - 1;
+        itemFactory.setWaterLevel(canItem, nextLevel);
         Location fx = farmlandBlock.getLocation().add(0.5, 1.05, 0.5);
-        farmlandBlock.getWorld().spawnParticle(Particle.SPLASH, fx, 10, 0.25, 0.08, 0.25, 0.05);
         farmlandBlock.getWorld().playSound(fx, Sound.ITEM_BUCKET_EMPTY, 0.5f, 1.4f);
-        player.sendActionBar(Component.text("已浇水（剩余 " + (level - 1) + "/" + CropItemFactory.DEFAULT_CAN_CAPACITY + "）", NamedTextColor.AQUA));
+        String rangeTip = wateredCount > 1 ? (" · 覆盖 " + wateredCount + " 格") : "";
+        player.sendActionBar(Component.text("已浇水（剩余 " + nextLevel + "/" + tier.canCapacity() + rangeTip + "）", NamedTextColor.AQUA));
         return true;
     }
 

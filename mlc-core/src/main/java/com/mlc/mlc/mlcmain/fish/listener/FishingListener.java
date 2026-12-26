@@ -4,6 +4,7 @@ import com.mlc.mlc.mlcmain.fish.FishBait;
 import com.mlc.mlc.mlcmain.fish.FishTreasureConfig;
 import com.mlc.mlc.mlcmain.fish.FishingEffects;
 import com.mlc.mlc.mlcmain.fish.FishingService;
+import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
 import org.bukkit.Material;
 import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Item;
@@ -45,6 +46,9 @@ public final class FishingListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onFish(PlayerFishEvent event) {
         Player player = event.getPlayer();
+        if (MlcWorldService.isManagedWorld(player.getWorld())) {
+            return;
+        }
         if (service.isInMinigame(player)) {
             event.setCancelled(true);
             return;
