@@ -180,6 +180,7 @@ public final class FarmMenu implements Listener {
         inv.setItem(SLOT_GUIDE, modelIcon("mlc:crops/farm_guide_book",
                 "<#b8ffde><b>农场百科指南",
                 "<#aab8b0>种植：/farm shop 买种子、肥料与洒水器",
+                "<#aab8b0>稻草人周围 9×9 格收获时有 <#ffd166>15% <#aab8b0>概率多得 1 个，不叠加",
                 "<#aab8b0>升级：/farm upgrade 升级铜/金/秘银锄与水壶",
                 "<#aab8b0>加工：/farm craft 酿酒、果酱、熏鱼与花蜜",
                 "<#aab8b0>垂钓：/farm fish tackle 装配鱼竿/漂/钩/饵",

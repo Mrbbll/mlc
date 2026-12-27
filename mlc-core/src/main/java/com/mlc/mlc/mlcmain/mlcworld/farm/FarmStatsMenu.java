@@ -3,6 +3,7 @@ package com.mlc.mlc.mlcmain.mlcworld.farm;
 import com.mlc.mlc.mlcmain.mlcworld.MlcCalendar;
 import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
 import com.mlc.mlc.mlcmain.mlcworld.WeatherState;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDatabase;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropInstance;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
@@ -95,6 +96,11 @@ public final class FarmStatsMenu implements Listener {
         int planted = 0;
         int mature = 0;
         int sprinklers = 0;
+        var world = player.getWorld();
+        CropDatabase.FacilityCounts facilities = cropService == null
+                ? new CropDatabase.FacilityCounts(0, 0)
+                : cropService.database().facilityCounts(world.getName(),
+                        farmService != null && farmService.isFarmWorld(world));
         if (cropService != null && ownPlot != null) {
             for (CropInstance c : cropService.database().all()) {
                 if (c.plotIndex() == ownPlot.plotIndex()) {
@@ -119,7 +125,9 @@ public final class FarmStatsMenu implements Listener {
                 "mlc:crops/badge_harvest",
                 "<#aab8b0>我的地皮编号：<#d8e3dc>" + (ownPlot != null ? "#" + ownPlot.plotIndex() : "未创建"),
                 "<#aab8b0>在种作物总数：<#b8ffde>" + planted + " 株（成熟待收 <#ffd166>" + mature + "<#b8ffde>）",
-                "<#aab8b0>已部署洒水器：<#76baff>" + sprinklers + " 台",
+                "<#aab8b0>我的地皮洒水器：<#76baff>" + sprinklers + " 台",
+                "<#aab8b0>当前世界已摆放：<#76baff>洒水器 " + facilities.sprinklers()
+                        + " 台 <#71877a>/ <#b8ffde>装饰 " + facilities.decorations() + " 件",
                 "<#aab8b0>累计完成委托：<#ffd166>" + qStats.totalCompleted() + " 单"));
 
         // 3. 垂钓大师统计

@@ -2,9 +2,11 @@ package com.mlc.mlc.mlcmain.mlcworld.farm.crop;
 
 public enum FarmDecoration {
     LANTERN("lantern", "农场暖光提灯", 80, 1, "橘色灯火，点亮田埂"),
-    SCARECROW("scarecrow", "田间稻草人", 160, 2, "戴草帽的田间守望者"),
+    SCARECROW("scarecrow", "田间稻草人", 160, 2, "周围 9×9 格收获时有 15% 概率多得 1 个，效果不叠加"),
     WINDMILL("windmill", "田园风车", 360, 2, "红顶风车，装点田野"),
     WELL("well", "补水石井", 480, 1, "手持任意水壶右键补满水量");
+
+    static final int SCARECROW_RADIUS = 4;
 
     private final String id, displayName, description;
     private final int price, height;

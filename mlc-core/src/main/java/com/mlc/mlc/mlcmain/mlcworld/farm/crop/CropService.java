@@ -370,6 +370,10 @@ public final class CropService {
         return true;
     }
 
+    static int scarecrowBonus(CropDatabase db, String world, int x, int z, double roll) {
+        return roll < 0.15 && db.hasScarecrowNear(world, x, z) ? 1 : 0;
+    }
+
     public boolean interactCrop(Player player, Block farmlandBlock, CropInstance crop) {
         CropDefinition def = registry.get(crop.cropId());
         if (def == null) {
@@ -390,6 +394,9 @@ public final class CropService {
         }
 
         int amount = ThreadLocalRandom.current().nextInt(def.harvestMin(), def.harvestMax() + 1);
+        int bonus = scarecrowBonus(database, farmlandBlock.getWorld().getName(), crop.x(), crop.z(),
+                ThreadLocalRandom.current().nextDouble());
+        amount += bonus;
         FarmFertilizer fert = database.getFertilizer(crop.x(), crop.y(), crop.z());
         String quality = rollQuality(fert == FarmFertilizer.QUALITY);
         ItemStack produce = itemFactory.createProduce(def, amount, quality);
@@ -421,7 +428,12 @@ public final class CropService {
             plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 更新采收记录失败", e);
         }
 
-        player.sendActionBar(Component.text("收获了 " + def.displayName() + " ×" + amount, NamedTextColor.GREEN));
+        var message = Component.text("收获了 " + def.displayName() + " ×" + amount, NamedTextColor.GREEN);
+        if (bonus > 0) {
+            message = message.append(Component.text("（稻草人守护 +1）", NamedTextColor.GOLD));
+            player.spawnParticle(Particle.WAX_ON, dropLoc, 2, 0.15, 0.1, 0.15, 0.0);
+        }
+        player.sendActionBar(message);
         return true;
     }
 
@@ -511,6 +523,24 @@ public final class CropService {
         item.setAmount(item.getAmount() - 1);
         player.getInventory().setItemInMainHand(item);
         renderer.upsertStaticModel(rec.x(), rec.y(), rec.z(), type.placedModel());
+        if (type == FarmDecoration.SCARECROW) {
+            showSquareBorder(player, rec.x(), rec.y(), rec.z(), FarmDecoration.SCARECROW_RADIUS,
+                    Particle.HAPPY_VILLAGER);
+        }
+    }
+
+    private static void showSquareBorder(Player player, int x, int y, int z, int radius, Particle particle) {
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                if (onSquareBorder(dx, dz, radius)) {
+                    player.spawnParticle(particle, x + dx + 0.5, y + 0.15, z + dz + 0.5, 1, 0, 0, 0, 0);
+                }
+            }
+        }
+    }
+
+    static boolean onSquareBorder(int dx, int dz, int radius) {
+        return Math.max(Math.abs(dx), Math.abs(dz)) == radius;
     }
 
     void interactDecoration(Player player, CropDatabase.Decoration rec, ItemStack hand) {
@@ -580,7 +610,8 @@ public final class CropService {
         if (player.getGameMode() != org.bukkit.GameMode.CREATIVE) {
             sprinklerItem.setAmount(sprinklerItem.getAmount() - 1);
         }
-        int watered = runSprinkler(baseBlock.getWorld(), rec, true);
+        int watered = runSprinkler(baseBlock.getWorld(), rec);
+        showSquareBorder(player, rec.x(), rec.y(), rec.z(), tier.radius(), Particle.SPLASH);
         Location fx = placeBlock.getLocation().add(0.5, 0.3, 0.5);
         baseBlock.getWorld().playSound(fx, Sound.BLOCK_COPPER_PLACE, 0.9f, 1.1f);
         player.sendActionBar(Component.text("已放置 " + tier.displayName() + "（" + tier.areaLabel()
@@ -613,7 +644,7 @@ public final class CropService {
         return true;
     }
 
-    private int runSprinkler(World world, CropDatabase.SprinklerRecord rec, boolean withParticles) {
+    private int runSprinkler(World world, CropDatabase.SprinklerRecord rec) {
         if (world == null) {
             return 0;
         }
@@ -649,10 +680,6 @@ public final class CropService {
                     } catch (SQLException ignored) {
                     }
                     count++;
-                }
-                if (withParticles) {
-                    world.spawnParticle(Particle.SPLASH, new Location(world, tx + 0.5, groundY + 1.1, tz + 0.5),
-                            5, 0.25, 0.05, 0.25, 0.04);
                 }
             }
         }
@@ -703,7 +730,7 @@ public final class CropService {
         int sprinklerWatered = 0;
         if (farmWorld != null) {
             for (CropDatabase.SprinklerRecord rec : database.allSprinklers()) {
-                sprinklerWatered += runSprinkler(farmWorld, rec, false);
+                sprinklerWatered += runSprinkler(farmWorld, rec);
             }
         }
 

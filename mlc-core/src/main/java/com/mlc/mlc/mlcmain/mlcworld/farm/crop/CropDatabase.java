@@ -442,6 +442,28 @@ public final class CropDatabase {
         return below != null && below.type().height() == 2 ? below : null;
     }
 
+    // Only the horizontal footprint matters. Return on the first match so overlapping fields count once.
+    public synchronized boolean hasScarecrowNear(String world, int x, int z) {
+        for (Decoration rec : decorations.values()) {
+            if (rec.type() == FarmDecoration.SCARECROW && rec.world().equals(world)
+                    && Math.max(Math.abs(rec.x() - x), Math.abs(rec.z() - z)) <= FarmDecoration.SCARECROW_RADIUS) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public record FacilityCounts(int sprinklers, int decorations) {}
+
+    public synchronized FacilityCounts facilityCounts(String world, boolean isFarmWorld) {
+        // Legacy sprinklers have no world column and belong only to the configured farm world.
+        int placed = 0;
+        for (Decoration rec : decorations.values()) {
+            if (rec.world().equals(world)) placed++;
+        }
+        return new FacilityCounts(isFarmWorld ? sprinklers.size() : 0, placed);
+    }
+
     public synchronized List<StaticModel> staticModels(String world) {
         List<StaticModel> models = new ArrayList<>(sprinklers.size() + decorations.size());
         for (SprinklerRecord sp : sprinklers.values()) {
