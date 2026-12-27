@@ -4,6 +4,7 @@ import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenu;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenuSkin;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
@@ -57,8 +58,7 @@ public final class FarmQuestMenu implements Listener {
         }
 
         Holder holder = new Holder();
-        Inventory inv = Bukkit.createInventory(holder, SIZE,
-                line("<#ffd166>每日季节委托板 · " + service.currentSeason().displayName()));
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.QUEST.title(player, SIZE, "每日委托 · " + service.currentSeason().displayName() + "季"));
         holder.inventory = inv;
 
         refresh(player, service, holder);
@@ -137,6 +137,7 @@ public final class FarmQuestMenu implements Listener {
             lore.add(line("<#71877a>集齐后点击此处交付"));
         }
         meta.lore(lore);
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }
@@ -200,6 +201,7 @@ public final class FarmQuestMenu implements Listener {
             meta.lore(lore);
         }
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }

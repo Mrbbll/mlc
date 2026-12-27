@@ -46,6 +46,8 @@ public final class CropDatabase {
     public record StaticModel(int x, int y, int z, String model) {}
 
     private final Map<Position, Decoration> decorations = new HashMap<>();
+    final StructureStore structures;
+    final LivestockStore livestock;
     private final HikariDataSource dataSource;
     private final ExecutorService writeExecutor;
     private final Map<String, CropInstance> byPos = new HashMap<>();
@@ -72,6 +74,8 @@ public final class CropDatabase {
         });
 
         initTable();
+        structures = new StructureStore(dataSource);
+        livestock = new LivestockStore(dataSource);
         archiveRetiredDecorations();
         loadAll();
     }
@@ -486,6 +490,7 @@ public final class CropDatabase {
         for (Decoration rec : decorations.values()) {
             if (rec.world().equals(world)) placed++;
         }
+        for (var building : structures.all()) if (building.world().equals(world)) placed++;
         return new FacilityCounts(isFarmWorld ? sprinklers.size() : 0, placed);
     }
 
@@ -506,7 +511,7 @@ public final class CropDatabase {
     public synchronized boolean addDecoration(Decoration rec) {
         for (int dy = 0; dy < rec.type().height(); dy++) {
             int y = rec.y() + dy;
-            if (decorationAt(rec.world(), rec.x(), y, rec.z()) != null
+            if (structures.at(rec.world(), rec.x(), y, rec.z()) != null || decorationAt(rec.world(), rec.x(), y, rec.z()) != null
                     || getSprinkler(rec.x(), y, rec.z()) != null || get(rec.x(), y - 1, rec.z()) != null) return false;
         }
         if (!writeDecoration(rec, true)) return false;

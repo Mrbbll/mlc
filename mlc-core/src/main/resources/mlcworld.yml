@@ -47,10 +47,12 @@ farm:
   # 仅在农场世界生效。范围操作按次收费，设为 0 可免除某项消耗。
   stamina:
     enabled: true
-    maximum: 100
-    delay-seconds: 3
-    per-second: 5
-    till: 2
+    maximum: 10
+    delay-seconds: 1
+    per-second: 1
+    till: 2  # 农场锄头的所有操作，回收洒水器只按 sprinkler 扣一次
+    sprinkler: 2  # 放置、回收，自动浇灌免费
+    cast: 2  # 每次抛竿
     plant: 1
     water: 2
     harvest: 1

@@ -13,6 +13,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -23,6 +24,20 @@ import org.bukkit.inventory.ItemStack;
  * 农场自定义作物与工具交互监听（限制仅在 {@code mlcworld} 生效）。
  */
 public final class CropListener implements Listener {
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void checkCast(PlayerFishEvent event) {
+        if (event.getState() != PlayerFishEvent.State.FISHING) return;
+        CropService service = CropService.instance();
+        if (service != null && !service.canCast(event.getPlayer())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void chargeCast(PlayerFishEvent event) {
+        if (event.getState() != PlayerFishEvent.State.FISHING) return;
+        CropService service = CropService.instance();
+        if (service != null) service.finishCast(event.getPlayer());
+    }
 
     @EventHandler(priority = EventPriority.NORMAL)
     public void onInteract(PlayerInteractEvent event) {
@@ -46,6 +61,10 @@ public final class CropListener implements Listener {
         String giftBox = service.itemFactory().giftBoxType(handItem);
 
         boolean hoe = CropItemFactory.TOOL_HOE.equals(toolId);
+        if (service.structures.interact(event, hoe)) {
+            event.setCancelled(true);
+            return;
+        }
         Action action = farmAction(event.getAction(), hoe && service.inFarmWorld(player));
         if (action == Action.RIGHT_CLICK_AIR || (action == Action.RIGHT_CLICK_BLOCK
                 && event.useInteractedBlock() != org.bukkit.event.Event.Result.DENY)) {
@@ -302,7 +321,12 @@ public final class CropListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onPlace(org.bukkit.event.block.BlockPlaceEvent event) {
         CropService service = CropService.instance();
-        if (service != null && service.occupied(event.getBlockPlaced())) event.setCancelled(true);
+        if (service == null) return;
+        if (service.occupied(event.getBlockPlaced()) ||
+                (event instanceof org.bukkit.event.block.BlockMultiPlaceEvent multi
+                        && multi.getReplacedBlockStates().stream().anyMatch(state -> service.structureAt(state.getBlock())))) {
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -313,7 +337,7 @@ public final class CropListener implements Listener {
         Block above = base.getRelative(org.bukkit.block.BlockFace.UP);
         if (service.occupied(above)) {
             event.setCancelled(true);
-            event.getPlayer().sendActionBar(Component.text(service.sprinklerAt(above)
+            event.getPlayer().sendActionBar(Component.text(service.structureAt(above) ? "请先回收建筑。" : service.sprinklerAt(above)
                     ? "请先用农场锄头潜行左键或右键收回洒水器。" : "请先空手右键收回装饰。", NamedTextColor.YELLOW));
         }
     }
@@ -386,10 +410,8 @@ public final class CropListener implements Listener {
             if (rsp != null && rsp.getProvider() != null) {
                 rsp.getProvider().depositPlayer(player, bonusCoins);
             }
-            FarmFertilizer[] ferts = FarmFertilizer.values();
-            FarmFertilizer pickedFert = ferts[rng.nextInt(ferts.length)];
-            int fertQty = 2 + rng.nextInt(3);
-            giveItem(player, service.itemFactory().createFertilizer(pickedFert, fertQty));
+            int feedQty = 2 + rng.nextInt(3);
+            giveItem(player, FarmSupply.FEED.item(feedQty));
 
             String baitInfo = "";
             var fishService = com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingService.instance();
@@ -405,7 +427,7 @@ public final class CropListener implements Listener {
             player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.85f, 1.25f);
             player.getWorld().spawnParticle(org.bukkit.Particle.END_ROD, player.getLocation().add(0, 1.2, 0), 20, 0.4, 0.4, 0.4, 0.05);
             player.sendMessage(Component.text("[黄金礼盒] 开启获得：+" + bonusCoins + " 水晶币、"
-                    + pickedFert.displayName() + " ×" + fertQty + baitInfo + "！", NamedTextColor.GOLD));
+                    + FarmSupply.FEED.label + " ×" + feedQty + baitInfo + "！", NamedTextColor.GOLD));
         } else if (CropItemFactory.GIFT_MYSTERY_SEED.equals(giftType)) {
             var crops = service.registry().cropsForSeason(service.currentSeason());
             if (!crops.isEmpty()) {
@@ -414,8 +436,8 @@ public final class CropListener implements Listener {
                 giveItem(player, service.itemFactory().createSeed(picked, qty));
                 String extra = "";
                 if (rng.nextDouble() < 0.35) {
-                    giveItem(player, service.itemFactory().createFertilizer(FarmFertilizer.QUALITY, 2));
-                    extra = " + 品质星光肥 ×2";
+                    giveItem(player, FarmSupply.FEED.item(2));
+                    extra = " + 养殖饲料 ×2";
                 }
                 player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.3f);
                 player.getWorld().spawnParticle(org.bukkit.Particle.HAPPY_VILLAGER, player.getLocation().add(0, 1.1, 0), 16, 0.4, 0.3, 0.4, 0.03);

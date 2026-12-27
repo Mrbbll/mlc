@@ -3,20 +3,20 @@ package com.mlc.mlc.mlcmain.mlcworld.farm.artisan;
 import java.util.Locale;
 
 /**
- * 农场手工作坊 4 种高附加值加工类型（果酱 / 果酒 / 熏鱼 / 百花蜜）。
+ * 农场手工作坊 加工设施与主配方。
  */
 public enum FarmArtisanType {
-    BERRY_JAM(
-            "berry_jam",
-            "星露果酱罐",
-            "果酱腌渍罐",
-            "将 2 份农场收获作物腌渍成香甜果酱，收购价值大幅跃升",
+    PICKLES(
+            "pickles",
+            "田园咸菜",
+            "咸菜罐",
+            "同种蔬菜 ×2 + 盐 ×1，腌制 3 分钟",
             "#ff7591",
             false,
             2,
             1.65,
             "mlc:crops/machine_preserves_jar",
-            "mlc:crops/product_berry_jam",
+            "mlc:crops/product_pickles",
             false
     ),
     ARTISAN_WINE(
@@ -45,11 +45,16 @@ public enum FarmArtisanType {
             "mlc:crops/product_smoked_fish",
             true
     ),
+    FERMENTED_TOFU("fermented_tofu", "腐乳", "腐乳发酵架",
+            "豆腐 + 盐做腐乳，季节鱼 + 绯红辣椒做曲米鱼", "#dfab7a", false, 1, 1.8,
+            "mlc:crops/machine_ferment_rack", "mlc:crops/product_fermented_tofu", false),
+    COMPOST("compost", "肥料", "堆肥箱", "每份猪粪制成 1 份肥料，右键产物切换配方",
+            "#9dbd76", false, 1, 0, "mlc:crops/machine_composter", "mlc:crops/fertilizer_quality", false),
     WILD_HONEY(
             "wild_honey",
             "百花黄金蜜",
             "花田养蜂箱",
-            "以 2 份农场收获作物酿采金黄花蜜（花卉类作物额外享 ×2.0 溢价）",
+            "同地皮 5 格内有成熟花卉时，每日自动酿蜜，不消耗花朵",
             "#ffd166",
             false,
             2,

@@ -46,6 +46,7 @@ public final class FarmToolUpgradeMenu implements Listener {
     private static final class Holder implements InventoryHolder {
         private Inventory inventory;
         private ItemStack quoted;
+        private boolean fromFarm;
 
         @Override
         public @NotNull Inventory getInventory() {
@@ -54,6 +55,14 @@ public final class FarmToolUpgradeMenu implements Listener {
     }
 
     public static void open(Player player) {
+        open(player, false);
+    }
+
+    static void openFromFarm(Player player) {
+        open(player, true);
+    }
+
+    private static void open(Player player, boolean fromFarm) {
         if (!FarmCommand.canOpen(player)) {
             player.sendMessage(line("<#ffb4a8>农具升级功能目前仅对管理员开放。"));
             return;
@@ -65,7 +74,8 @@ public final class FarmToolUpgradeMenu implements Listener {
         }
 
         Holder holder = new Holder();
-        Inventory inv = Bukkit.createInventory(holder, SIZE, line("<#ffd166>农具升级工坊"));
+        holder.fromFarm = fromFarm;
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.UPGRADE.title(player, SIZE, "农具升级工坊"));
         holder.inventory = inv;
 
         ItemStack border = icon(Material.GRAY_STAINED_GLASS_PANE, " ");
@@ -74,11 +84,11 @@ public final class FarmToolUpgradeMenu implements Listener {
         }
 
         inv.clear(INPUT);
-        inv.setItem(1, icon(Material.HOPPER, "<#b8ffde>↓ 放入农具",
+        inv.setItem(1, icon(Material.DROPPER, "<#b8ffde>↓ 放入农具",
                 "<#d8e3dc>将一件农场锄头或水壶拖入下方空格",
                 "<#aab8b0>也可以 Shift 点击背包中的农具",
                 "<#71877a>关闭时自动归还，背包满时掉落在脚边"));
-        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回种子商店"));
+        inv.setItem(SLOT_BACK, icon(Material.ARROW, fromFarm ? "<#b8ffde>« 返回农场菜单" : "<#b8ffde>« 返回种子商店"));
         refresh(player, cropService.itemFactory(), holder);
         player.openInventory(inv);
     }
@@ -131,7 +141,7 @@ public final class FarmToolUpgradeMenu implements Listener {
         if (plan.next() == null) {
             inv.setItem(INFO, icon(Material.NETHER_STAR, "<#c792ff>已达到最高等级",
                     "<#d8e3dc>" + plan.name(plan.current()) + " · " + plan.current().areaLabel()));
-            inv.setItem(CONFIRM, icon(Material.LIME_STAINED_GLASS_PANE, "<#b8ffde>请取回左侧农具"));
+            inv.setItem(CONFIRM, icon(Material.LIME_DYE, "<#b8ffde>请取回左侧农具"));
             return;
         }
 
@@ -212,7 +222,9 @@ public final class FarmToolUpgradeMenu implements Listener {
             }
         } else if (raw == SLOT_BACK) {
             Bukkit.getScheduler().runTask(Mlc.instance, () -> {
-                if (viewing(player, holder)) FarmShopMenu.open(player);
+                if (!viewing(player, holder)) return;
+                if (holder.fromFarm) FarmMenu.open(player);
+                else FarmShopMenu.open(player);
             });
         } else if (raw == CONFIRM && event.getClick() == ClickType.LEFT && empty(event.getCursor())) {
             attemptUpgrade(player, factory, holder);
@@ -303,6 +315,7 @@ public final class FarmToolUpgradeMenu implements Listener {
             meta.lore(lore);
         }
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }

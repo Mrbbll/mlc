@@ -203,6 +203,25 @@ public final class CropItemFactory {
         return FarmFertilizer.fromId(item.getItemMeta().getPersistentDataContainer().get(fertilizerKey, PersistentDataType.STRING));
     }
 
+    public FarmStructure.Kind blueprintType(ItemStack item) {
+        if (item == null || item.getType() != Material.PAPER || !item.hasItemMeta()) return null;
+        return FarmStructure.Kind.from(item.getItemMeta().getPersistentDataContainer()
+                .get(decorationKey, PersistentDataType.STRING));
+    }
+
+    public ItemStack blueprint(FarmStructure.Kind kind) {
+        ItemStack item = createDisplayModelItem(kind.icon());
+        ItemMeta meta = item.getItemMeta();
+        meta.itemName(miniMessage.deserialize("<!i><#ffd166>" + kind.label + "蓝图"));
+        meta.getPersistentDataContainer().set(decorationKey, PersistentDataType.STRING, kind.id);
+        meta.lore(List.of(
+                miniMessage.deserialize("<!i><#b8ffde>" + kind.size() + " · " + kind.help),
+                miniMessage.deserialize("<!i><#d8e3dc>瞄准地基中心，潜行右键旋转，右键建造"),
+                miniMessage.deserialize("<!i><#aab8b0>持农场锄头潜行点击可回收")));
+        item.setItemMeta(meta);
+        return item;
+    }
+
     public ItemStack createDecoration(FarmDecoration type) {
         ItemStack item = ItemStack.of(Material.PAPER);
         ItemMeta meta = item.getItemMeta();
@@ -263,7 +282,7 @@ public final class CropItemFactory {
         meta.lore(List.of(
                 miniMessage.deserialize("<!i><#aab8b0>完成每日全部 3 份季节委托的专属嘉奖"),
                 miniMessage.deserialize("<!i> "),
-                miniMessage.deserialize("<!i><#71877a>右键开启随机获得：<#ffd166>水晶币 + 农场肥料 + 稀有鱼饵")
+                miniMessage.deserialize("<!i><#71877a>右键开启随机获得：<#ffd166>水晶币 + 养殖饲料 + 稀有鱼饵")
         ));
         meta.getPersistentDataContainer().set(giftBoxKey, PersistentDataType.STRING, GIFT_GOLDEN);
         item.setItemMeta(meta);
@@ -278,7 +297,7 @@ public final class CropItemFactory {
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
         meta.lore(List.of(
                 miniMessage.deserialize("<!i><#aab8b0>右键开启随机获得 6~10 份当季作物种子"),
-                miniMessage.deserialize("<!i><#71877a>有惊喜几率开出额外品质肥料！")
+                miniMessage.deserialize("<!i><#71877a>有惊喜几率开出额外养殖饲料！")
         ));
         meta.getPersistentDataContainer().set(giftBoxKey, PersistentDataType.STRING, GIFT_MYSTERY_SEED);
         item.setItemMeta(meta);

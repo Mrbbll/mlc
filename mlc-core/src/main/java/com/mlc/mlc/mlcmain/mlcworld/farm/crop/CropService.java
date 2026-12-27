@@ -42,6 +42,7 @@ public final class CropService {
     private final ClientBridgeCropRenderer renderer;
     private final CropPreview preview;
     private final FarmStamina stamina;
+    final StructureService structures;
     private final java.util.Map<Long, List<CropDatabase.SprinklerRecord>> pendingPlates = new java.util.HashMap<>();
     private final java.util.function.Consumer<Player> connectListener;
 
@@ -56,6 +57,7 @@ public final class CropService {
         this.renderer = new ClientBridgeCropRenderer(plugin, farmService, itemFactory, database, registry);
         this.preview = new CropPreview(itemFactory, registry);
         this.stamina = new FarmStamina(plugin, farmService);
+        this.structures = new StructureService(plugin, farmService, this, stamina);
         this.connectListener = player -> {
             if (this.farmService.isFarmWorld(player.getWorld())) {
                 syncAllTo(player);
@@ -93,6 +95,7 @@ public final class CropService {
             if (service.plugin instanceof Mlc mlc && mlc.clientHandshake() != null) {
                 mlc.clientHandshake().removeConnectListener(service.connectListener);
             }
+            service.structures.close();
             service.stamina.close();
             service.preview.clearAll();
             service.renderer.shutdown();
@@ -309,6 +312,8 @@ public final class CropService {
         if (database.get(farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ()) != null) {
             return false;
         }
+        int cost = farmService.config().stamina().till();
+        if (!stamina.canWork(player, cost)) return false;
         farmlandBlock.setType(Material.DIRT);
         try {
             if (database.removeWateredFarmland(farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ())) {
@@ -321,7 +326,7 @@ public final class CropService {
         farmlandBlock.getWorld().spawnParticle(Particle.BLOCK, fx, 8, 0.25, 0.05, 0.25, 0.02,
                 Material.DIRT.createBlockData());
         farmlandBlock.getWorld().playSound(fx, Sound.ITEM_SHOVEL_FLATTEN, 0.8f, 0.95f);
-        player.sendActionBar(Component.text("已还原为普通泥土。", NamedTextColor.GRAY));
+        stamina.finish(player, cost, Component.text("已还原为普通泥土。", NamedTextColor.GRAY));
         return true;
     }
 
@@ -387,10 +392,14 @@ public final class CropService {
         if (def == null) {
             return false;
         }
-        if (!def.isMature(crop.stage())) {
+        boolean mature = def.isMature(crop.stage());
+        var costs = farmService.config().stamina();
+        int cost = holdingHoe(player.getInventory().getItemInMainHand()) ? costs.till() : (mature ? costs.harvest() : 0);
+        if (!mature) {
+            if (!stamina.canWork(player, cost)) return true;
             Season season = currentSeason();
             String state = !def.growsIn(season) ? "反季休眠" : (crop.watered() ? "已浇水" : "待浇水");
-            player.sendActionBar(Component.text(
+            stamina.finish(player, cost, Component.text(
                     def.displayName() + " [" + (crop.stage() + 1) + "/" + def.stages() + "] · " + state,
                     NamedTextColor.AQUA
             ));
@@ -401,7 +410,6 @@ public final class CropService {
             return true;
         }
 
-        int cost = farmService.config().stamina().harvest();
         if (!stamina.canWork(player, cost)) return true;
         int amount = ThreadLocalRandom.current().nextInt(def.harvestMin(), def.harvestMax() + 1);
         int bonus = scarecrowBonus(database, farmlandBlock.getWorld().getName(), crop.x(), crop.z(),
@@ -452,12 +460,14 @@ public final class CropService {
             player.sendActionBar(Component.text("你没有权限铲除该作物。", NamedTextColor.RED));
             return false;
         }
+        int cost = farmService.config().stamina().till();
+        if (!stamina.canWork(player, cost)) return false;
         try {
             database.remove(crop.x(), crop.y(), crop.z());
             database.removeFertilizer(crop.x(), crop.y(), crop.z());
             renderer.remove(farmlandBlock.getWorld(), crop.x(), crop.y(), crop.z());
             farmlandBlock.getWorld().playSound(farmlandBlock.getLocation().add(0.5, 1.0, 0.5), Sound.BLOCK_GRASS_BREAK, 0.8f, 1.0f);
-            player.sendActionBar(Component.text("已铲除作物。", NamedTextColor.YELLOW));
+            stamina.finish(player, cost, Component.text("已铲除作物。", NamedTextColor.YELLOW));
             return true;
         } catch (SQLException e) {
             plugin.getLogger().log(Level.WARNING, "[mlcworld-crop] 铲除作物失败", e);
@@ -553,6 +563,22 @@ public final class CropService {
         return Math.max(Math.abs(dx), Math.abs(dz)) == radius;
     }
 
+    private boolean holdingHoe(ItemStack hand) {
+        return CropItemFactory.TOOL_HOE.equals(itemFactory.toolId(hand));
+    }
+
+    private int hoeCost(ItemStack hand) {
+        return holdingHoe(hand) ? farmService.config().stamina().till() : 0;
+    }
+
+    boolean canCast(Player player) {
+        return stamina.canWork(player, farmService.config().stamina().cast());
+    }
+
+    void finishCast(Player player) {
+        stamina.finish(player, farmService.config().stamina().cast(), null);
+    }
+
     void interactDecoration(Player player, CropDatabase.Decoration rec, ItemStack hand) {
         World world = player.getWorld();
         if (!world.getName().equals(rec.world())
@@ -565,7 +591,10 @@ public final class CropService {
             player.sendActionBar(Component.text("背包已满，请先腾出一个空位。", NamedTextColor.YELLOW));
             return;
         }
+        int cost = hoeCost(hand);
+        if (!stamina.canWork(player, cost)) return;
         if (database.removeDecoration(rec)) {
+            stamina.finish(player, cost, null);
             inventory.addItem(back);
             renderer.removeStaticModel(world, rec.x(), rec.y(), rec.z());
         }
@@ -619,8 +648,12 @@ public final class CropService {
                 && database.getSprinkler(cell.getX(), cell.getY(), cell.getZ()) != null;
     }
 
+    boolean structureAt(Block b) {
+        return database.structures.at(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()) != null;
+    }
+
     boolean occupied(Block cell) {
-        return decorationAt(cell) != null || sprinklerAt(cell);
+        return structureAt(cell) || decorationAt(cell) != null || sprinklerAt(cell);
     }
 
     public boolean placeSprinkler(Player player, Block baseBlock, ItemStack sprinklerItem) {
@@ -633,7 +666,7 @@ public final class CropService {
             return false;
         }
         Block placeBlock = baseBlock.getRelative(BlockFace.UP);
-        if (decorationAt(placeBlock) != null || !placeBlock.getType().isAir()) {
+        if (occupied(placeBlock) || !placeBlock.getType().isAir()) {
             player.sendActionBar(Component.text("目标方块上方必须为空才能放置洒水器。", NamedTextColor.YELLOW));
             return false;
         }
@@ -648,6 +681,8 @@ public final class CropService {
         int plotIndex = plot != null ? plot.plotIndex() : -1;
         CropDatabase.SprinklerRecord rec = new CropDatabase.SprinklerRecord(
                 placeBlock.getX(), placeBlock.getY(), placeBlock.getZ(), plotIndex, tier);
+        int cost = farmService.config().stamina().sprinkler();
+        if (!stamina.canWork(player, cost)) return true;
         database.upsertSprinkler(rec);
         renderer.spawnOrUpdateSprinkler(baseBlock.getWorld(), rec);
         if (player.getGameMode() != org.bukkit.GameMode.CREATIVE) {
@@ -657,7 +692,7 @@ public final class CropService {
         showSquareBorder(player, rec.x(), rec.y(), rec.z(), tier.radius(), Particle.SPLASH);
         Location fx = placeBlock.getLocation().add(0.5, 0.3, 0.5);
         baseBlock.getWorld().playSound(fx, Sound.BLOCK_COPPER_PLACE, 0.9f, 1.1f);
-        player.sendActionBar(Component.text("已放置 " + tier.displayName() + "（" + tier.areaLabel()
+        stamina.finish(player, cost, Component.text("已放置 " + tier.displayName() + "（" + tier.areaLabel()
                 + "，已自动浇灌 " + watered + " 格）", NamedTextColor.AQUA));
         return true;
     }
@@ -671,19 +706,23 @@ public final class CropService {
             player.sendActionBar(Component.text("你没有权限回收此洒水器。", NamedTextColor.RED));
             return true;
         }
-        if (!player.isSneaking() || !CropItemFactory.TOOL_HOE.equals(
-                itemFactory.toolId(player.getInventory().getItemInMainHand()))) {
-            player.sendActionBar(Component.text(rec.tier().displayName() + "（" + rec.tier().areaLabel()
+        ItemStack hand = player.getInventory().getItemInMainHand();
+        if (!player.isSneaking() || !holdingHoe(hand)) {
+            int cost = hoeCost(hand);
+            if (!stamina.canWork(player, cost)) return true;
+            stamina.finish(player, cost, Component.text(rec.tier().displayName() + "（" + rec.tier().areaLabel()
                     + "，每日自动浇水 · 手持农场锄头潜行左键或右键回收）", NamedTextColor.AQUA));
             return true;
         }
+        int cost = farmService.config().stamina().sprinkler();
+        if (!stamina.canWork(player, cost)) return true;
         if (database.removeSprinkler(rec.x(), rec.y(), rec.z()) == null) return true;
         renderer.removeStaticModel(cell.getWorld(), rec.x(), rec.y(), rec.z());
         ItemStack back = itemFactory.createSprinkler(rec.tier(), 1);
         var overflow = player.getInventory().addItem(back);
         overflow.values().forEach(rest -> cell.getWorld().dropItemNaturally(cell.getLocation().add(0.5, 0.5, 0.5), rest));
         cell.getWorld().playSound(cell.getLocation().add(0.5, 0.5, 0.5), Sound.BLOCK_COPPER_BREAK, 0.8f, 1.15f);
-        player.sendActionBar(Component.text("已回收 " + rec.tier().displayName() + "。", NamedTextColor.YELLOW));
+        stamina.finish(player, cost, Component.text("已回收 " + rec.tier().displayName() + "。", NamedTextColor.YELLOW));
         return true;
     }
 
@@ -782,6 +821,7 @@ public final class CropService {
                 renderer.syncAllTo(player, database.all(), database.wateredFarmlandPositions(), registry);
             }
         }
+        structures.workshop.daily(newDay);
         CropMarketService.MarketSnapshot market = marketService.currentMarket(newDay, season);
         plugin.getLogger().info("[mlcworld-crop] 跨天生长结算完成：推进 " + grown + " 株作物（降雨：" + raining
                 + "，洒水器自动浇灌：" + sprinklerWatered + " 格，滞销：" + market.oversuppliedCropIds().size()

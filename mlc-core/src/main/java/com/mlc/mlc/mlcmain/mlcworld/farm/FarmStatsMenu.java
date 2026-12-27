@@ -62,7 +62,7 @@ public final class FarmStatsMenu implements Listener {
         }
 
         Holder holder = new Holder();
-        Inventory inv = Bukkit.createInventory(holder, SIZE, line("<#ffd166>农场生涯统计与四季历法"));
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.STATS.title(player, SIZE, "农场生涯 · 四季历法"));
         holder.inventory = inv;
 
         ItemStack border = icon(Material.GRAY_STAINED_GLASS_PANE, " ", null);
@@ -208,6 +208,7 @@ public final class FarmStatsMenu implements Listener {
             meta.lore(lore);
         }
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }

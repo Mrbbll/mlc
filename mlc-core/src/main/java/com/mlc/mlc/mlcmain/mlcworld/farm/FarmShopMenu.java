@@ -5,6 +5,7 @@ import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropItemFactory;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmFertilizer;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmStructure;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmDecoration;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmSprinklerTier;
 import net.kyori.adventure.text.Component;
@@ -95,8 +96,7 @@ public final class FarmShopMenu implements Listener {
             case AUTUMN -> "#f59b2a";
             case WINTER -> "#76baff";
         };
-        Inventory inv = Bukkit.createInventory(holder, SIZE,
-                line("<" + seasonColor + ">时令种子商店 · " + season.displayName() + "季"));
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.SHOP.title(player, SIZE, "时令种子商店 · " + season.displayName() + "季"));
         holder.inventory = inv;
 
         ItemStack border = icon(Material.GRAY_STAINED_GLASS_PANE, " ");
@@ -132,11 +132,11 @@ public final class FarmShopMenu implements Listener {
         FarmFertilizer[] ferts = FarmFertilizer.values();
         for (int i = 0; i < Math.min(ferts.length, FERTILIZER_SLOTS.length); i++) {
             FarmFertilizer f = ferts[i];
-            inv.setItem(FERTILIZER_SLOTS[i], buildSupplyShopItem(
-                    cropService.itemFactory().createFertilizer(f, 1),
-                    f.price(),
-                    true
-            ));
+            ItemStack guide = icon(Material.PAPER, "<#ffd166>" + f.displayName() + " · 堆肥配方",
+                    "<#d8e3dc>" + f.description(), "<#aab8b0>猪粪 ×1 · 堆肥箱加工 5 分钟",
+                    "<#b8ffde>右键堆肥箱的产物切换配方，点击前往工坊");
+            guide.editMeta(meta -> meta.setItemModel(org.bukkit.NamespacedKey.fromString(f.itemModel())));
+            inv.setItem(FERTILIZER_SLOTS[i], guide);
         }
         FarmSprinklerTier[] sprs = FarmSprinklerTier.values();
         for (int i = 0; i < Math.min(sprs.length, SPRINKLER_SLOTS.length); i++) {
@@ -148,6 +148,10 @@ public final class FarmShopMenu implements Listener {
             ));
         }
 
+        for (var kind : FarmStructure.Kind.values()) {
+            if (kind.recipe != null) continue;
+            inv.setItem(kind.slot, buildSupplyShopItem(cropService.itemFactory().blueprint(kind), kind.price, false));
+        }
         for (FarmDecoration type : FarmDecoration.values()) {
             inv.setItem(DECORATION_SLOTS[type.ordinal()], buildSupplyShopItem(
                     cropService.itemFactory().createDecoration(type), type.price(), false));
@@ -251,10 +255,10 @@ public final class FarmShopMenu implements Listener {
         }
         for (int i = 0; i < FERTILIZER_SLOTS.length && i < FarmFertilizer.values().length; i++) {
             if (slot == FERTILIZER_SLOTS[i]) {
-                FarmFertilizer f = FarmFertilizer.values()[i];
-                int qty = event.getClick() == ClickType.RIGHT ? 8 : 1;
-                purchase(player, holder.inventory, f.price() * qty, f.displayName(),
-                        cropService.itemFactory().createFertilizer(f, qty), qty);
+                Bukkit.getScheduler().runTask(com.mlc.mlc.Mlc.instance, () -> {
+                    if (player.isOnline() && player.getOpenInventory().getTopInventory().getHolder()==holder)
+                        com.mlc.mlc.mlcmain.mlcworld.farm.artisan.FarmArtisanMenu.open(player);
+                });
                 return;
             }
         }
@@ -267,6 +271,13 @@ public final class FarmShopMenu implements Listener {
             }
         }
 
+        for (var kind : FarmStructure.Kind.values()) {
+            if (kind.recipe != null) continue;
+            if (slot == kind.slot) {
+                purchase(player, holder.inventory, kind.price, kind.label + "蓝图", cropService.itemFactory().blueprint(kind), 1);
+                return;
+            }
+        }
         for (FarmDecoration type : FarmDecoration.values()) {
             if (slot == DECORATION_SLOTS[type.ordinal()]) {
                 purchase(player, holder.inventory, type.price(), type.displayName(),
@@ -307,6 +318,17 @@ public final class FarmShopMenu implements Listener {
         }
     }
 
+    public static void buyBlueprint(Player player, FarmStructure.Kind machine) {
+        CropService crops = CropService.instance();
+        if (crops == null || (machine.recipe == null && !machine.housing()) || !FarmCommand.canOpen(player)) return;
+        purchase(player, null, machine.price, machine.label + "蓝图", crops.itemFactory().blueprint(machine), 1);
+    }
+
+    public static void buySupply(Player player, com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmSupply supply, int qty) {
+        if (!com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmSupply.SHOP.contains(supply) || !FarmCommand.canOpen(player) || qty < 1 || qty > 8) return;
+        purchase(player, null, supply.price * qty, supply.label, supply.item(qty), qty);
+    }
+
     private static void purchase(Player player, Inventory inv, double totalPrice,
                                  String displayName, ItemStack item, int amount) {
         Economy economy = economy();
@@ -331,7 +353,7 @@ public final class FarmShopMenu implements Listener {
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.7f, 1.25f);
         player.sendMessage(line("<#b8ffde>购买成功：<#d8e3dc>" + displayName + " ×" + amount
                 + " <#aab8b0>（花费 <#ffd166>" + formatPrice(totalPrice) + " <#aab8b0>水晶币）"));
-        updateBalanceIcon(player, inv);
+        if (inv != null) updateBalanceIcon(player, inv);
     }
 
     private static ItemStack buildSeedShopItem(CropService cropService, CropDefinition def) {
@@ -430,6 +452,7 @@ public final class FarmShopMenu implements Listener {
         if (lore.length > 0) {
             meta.lore(Arrays.stream(lore).map(FarmShopMenu::line).toList());
         }
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }

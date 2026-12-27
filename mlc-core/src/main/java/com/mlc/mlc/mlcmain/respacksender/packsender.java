@@ -36,7 +36,7 @@ import static com.mlc.mlc.Mlc.instance;
 
 public final class packsender implements Listener {
     private static final URI UPLOAD_URL = URI.create("https://mcpacks.dev/api/v1/packs");
-    private static final UUID PACK_ID = UUID.fromString("591ac508-1fe9-43a7-8a05-bb75afc8ce14");
+    public static final UUID PACK_ID = UUID.fromString("591ac508-1fe9-43a7-8a05-bb75afc8ce14");
     private static final long MAX_SIZE = 250L * 1024 * 1024;
     private static volatile ResourcePackInfo currentPack;
     private static boolean uploading;

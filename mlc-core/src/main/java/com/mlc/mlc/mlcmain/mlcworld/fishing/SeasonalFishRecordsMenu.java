@@ -4,6 +4,7 @@ import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
 import com.mlc.mlc.mlcmain.mlcworld.Season;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenuSkin;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
@@ -74,8 +75,7 @@ public final class SeasonalFishRecordsMenu implements Listener {
         Season active = selectedSeason == null ? service.currentSeason() : selectedSeason;
 
         Holder holder = new Holder(active);
-        Inventory inv = Bukkit.createInventory(holder, SIZE,
-                line("<#ffd166>全服鱼王体长纪录榜 · " + active.displayName()));
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.RECORDS.title(player, SIZE, "鱼王纪录 · " + active.displayName() + "季"));
         holder.inventory = inv;
 
         ItemStack border = icon(Material.GRAY_STAINED_GLASS_PANE, " ", null);
@@ -144,6 +144,7 @@ public final class SeasonalFishRecordsMenu implements Listener {
             lore.add(line("<#aab8b0>全服尚无人钓获此鱼，等你来创造首个纪录！"));
         }
         meta.lore(lore);
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }
@@ -218,6 +219,7 @@ public final class SeasonalFishRecordsMenu implements Listener {
             meta.lore(lore);
         }
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }

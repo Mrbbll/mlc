@@ -5,6 +5,7 @@ import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenu;
 import net.kyori.adventure.text.Component;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenuSkin;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
@@ -81,7 +82,7 @@ public final class SeasonalFishingShopMenu implements Listener {
         }
         FishingGearConfig.GearType active = tab == null ? FishingGearConfig.GearType.ROD : tab;
         Holder holder = new Holder(active);
-        Inventory inv = Bukkit.createInventory(holder, SIZE, line("<#6ad8ff>季节钓具商店 · " + active.label()));
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.GEAR.title(player, SIZE, "钓具商店 · " + active.label()));
         holder.inventory = inv;
 
         ItemStack border = icon(Material.GRAY_STAINED_GLASS_PANE, " ");
@@ -140,7 +141,7 @@ public final class SeasonalFishingShopMenu implements Listener {
             }
         }
 
-        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场菜单"));
+        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场垂钓"));
         inv.setItem(SLOT_TACKLE, tabIcon("mlc:crops/farm_icon_tackle", "打开钓具装配台", false));
         updateBalance(player, inv);
 
@@ -179,7 +180,10 @@ public final class SeasonalFishingShopMenu implements Listener {
 
         int slot = event.getRawSlot();
         if (slot == SLOT_BACK) {
-            FarmMenu.open(player);
+            Bukkit.getScheduler().runTask(com.mlc.mlc.Mlc.instance, () -> {
+                if (player.isOnline() && player.getOpenInventory().getTopInventory().getHolder() == holder
+                        && FarmCommand.canOpen(player)) FarmMenu.openFishing(player);
+            });
             return;
         }
         if (slot == SLOT_TACKLE) {
@@ -306,6 +310,7 @@ public final class SeasonalFishingShopMenu implements Listener {
             meta.lore(lore);
         }
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }

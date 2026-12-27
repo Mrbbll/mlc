@@ -3,15 +3,15 @@ package com.mlc.mlc.mlcmain.mlcworld.farm.artisan;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenu;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmSellMenu;
-import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
-import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
-import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishDefinition;
-import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingService;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmSupply;
+import com.mlc.mlc.Mlc;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmShopMenu;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmStructure.Kind;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenuSkin;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -21,7 +21,6 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -38,10 +37,9 @@ import static com.mlc.mlc.Mlc.miniMessage;
  * {@code /farm craft} 农场手工作坊 GUI：将收获作物与季节鱼加工成高附加值手工产物。
  */
 public final class FarmArtisanMenu implements Listener {
-    private static final int SIZE = 27;
-    private static final int[] MACHINE_SLOTS = {10, 12, 14, 16};
-    private static final int SLOT_BACK = 18;
-    private static final int SLOT_SELL = 26;
+    private static final int SIZE = 54;
+    private static final int SLOT_BACK = 45;
+    private static final int SLOT_SELL = 53;
 
     private static NamespacedKey typeKey;
     private static NamespacedKey valueKey;
@@ -49,6 +47,8 @@ public final class FarmArtisanMenu implements Listener {
 
     private static final class Holder implements InventoryHolder {
         private Inventory inventory;
+        private Kind offer;
+        private java.util.UUID viewer;
 
         @Override
         public @NotNull Inventory getInventory() {
@@ -75,10 +75,39 @@ public final class FarmArtisanMenu implements Listener {
             return "手工产物";
         }
         PersistentDataContainer pdc = item.getItemMeta().getPersistentDataContainer();
+        if ("flour".equals(pdc.get(typeKey, PersistentDataType.STRING))) return "黄金面粉";
+        String special = pdc.get(typeKey,PersistentDataType.STRING);
+        if ("berry_jam".equals(special) || "qumi_fish".equals(special) || "ranch".equals(special))
+            return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                    .serialize(item.getItemMeta().itemName() == null ? Component.text("农场出品") : item.getItemMeta().itemName());
         FarmArtisanType t = FarmArtisanType.fromId(pdc.get(typeKey, PersistentDataType.STRING));
         String src = pdc.get(sourceKey, PersistentDataType.STRING);
         String base = t != null ? t.productName() : "手工产物";
         return (src != null && !src.isBlank()) ? (src + "·" + base) : base;
+    }
+
+    public static ItemStack special(String id, String label, String model, double value) {
+        ItemStack item=ItemStack.of(Material.PAPER);
+        item.editMeta(meta -> {
+            meta.itemName(line("<#ffd166>"+label));
+            meta.setItemModel(NamespacedKey.fromString("mlc:crops/"+model));
+            meta.getPersistentDataContainer().set(typeKey,PersistentDataType.STRING,id);
+            meta.getPersistentDataContainer().set(valueKey,PersistentDataType.DOUBLE,value);
+            meta.lore(List.of(line("<#aab8b0>可投入出货箱 · <#ffd166>"+value+COIN)));
+        });
+        return item;
+    }
+
+    public static ItemStack flour(double value) {
+        ItemStack item = ItemStack.of(Material.PAPER);
+        ItemMeta meta = item.getItemMeta();
+        meta.itemName(line("<#ffd166>黄金面粉"));
+        meta.setItemModel(NamespacedKey.fromString("mlc:crops/mill_flour"));
+        meta.lore(List.of(line("<#aab8b0>风车石磨出品 · 可放入出货箱出售")));
+        meta.getPersistentDataContainer().set(typeKey, PersistentDataType.STRING, "flour");
+        meta.getPersistentDataContainer().set(valueKey, PersistentDataType.DOUBLE, value);
+        item.setItemMeta(meta);
+        return item;
     }
 
     public static ItemStack createArtisanProduct(FarmArtisanType type, String sourceName, double unitValue) {
@@ -97,7 +126,7 @@ public final class FarmArtisanMenu implements Listener {
                 line("<#aab8b0>农场手工作坊匠心出品"),
                 line(" "),
                 line("<#71877a>原料风味：<#d8e3dc>" + sourceName),
-                line("<#71877a>出货箱收购价：<#ffd166>" + String.format(Locale.ROOT, "%.1f", unitValue) + " 水晶币"),
+                line("<#71877a>出货箱收购价：<#ffd166>" + String.format(Locale.ROOT, "%.1f", unitValue) + " <sprite:items:\"mlc:item/crystal_coin\">"),
                 line("<#71877a>可投入 <#b8ffde>/farm sell <#71877a>高价出售")
         ));
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
@@ -116,40 +145,40 @@ public final class FarmArtisanMenu implements Listener {
             return;
         }
         Holder holder = new Holder();
-        Inventory inv = Bukkit.createInventory(holder, SIZE, line("<#ffd166>农场手工作坊 · 农副加工"));
+        holder.viewer = player.getUniqueId();
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.VISIT.title(player, SIZE, "工坊与养殖"));
         holder.inventory = inv;
         refresh(player, inv);
         player.openInventory(inv);
     }
 
+    private static final Kind[] OFFERS = {Kind.PRESERVES,Kind.KEG,Kind.SMOKER,Kind.APIARY,Kind.RACK,Kind.COMPOSTER,
+            Kind.CHICKEN_COOP,Kind.DUCK_COOP,Kind.GOOSE_COOP,Kind.PIG_PEN};
+    private static final int[] OFFER_SLOTS = {10,11,12,13,14,15,37,38,39,40};
+    private static final int[] SUPPLY_SLOTS = {19,20,21,28,29,30,31,32};
+    private static final String COIN = " <sprite:items:\"mlc:item/crystal_coin\">";
+
     private static void refresh(Player player, Inventory inv) {
-        ItemStack border = icon(Material.GRAY_STAINED_GLASS_PANE, " ", null);
-        for (int i = 0; i < SIZE; i++) {
-            inv.setItem(i, border);
+        for (int i=0;i<OFFERS.length;i++) {
+            Kind k=OFFERS[i];
+            String help=k.housing() ? k.help : k.recipe.description();
+            inv.setItem(OFFER_SLOTS[i],icon(Material.PAPER,"<#ffd166>"+k.label+"蓝图",k.icon(),
+                    "<#d8e3dc>"+help,
+                    k.housing() ? "<#aab8b0>有动物时不可拆除" : k==Kind.APIARY ? "<#b8ffde>3 株银星 · 6 株金星"
+                            : "<#b8ffde>每份 "+k.productionSeconds()/60+" 分钟 · 离线继续",
+                    "<#aab8b0>"+k.size()+" · <#ffd166>"+k.price+COIN,"<#b8ffde>左键查看购买确认"));
         }
-
-        FarmArtisanType[] types = FarmArtisanType.values();
-        for (int i = 0; i < Math.min(types.length, MACHINE_SLOTS.length); i++) {
-            FarmArtisanType t = types[i];
-            String req = t.usesFish()
-                    ? ("任意季节鱼 ×" + t.inputCount())
-                    : ("任意农场收获作物 ×" + t.inputCount());
-            inv.setItem(MACHINE_SLOTS[i], icon(Material.PAPER,
-                    "<" + t.colorHex() + "><b>" + t.machineName() + " → " + t.productName(),
-                    t.machineModel(),
-                    "<#aab8b0>" + t.description(),
-                    " ",
-                    "<#71877a>所需原料：<#ffd166>" + req,
-                    "<#71877a>价值倍率：<#b8ffde>×" + String.format(Locale.ROOT, "%.2f", t.valueMultiplier()),
-                    " ",
-                    "<#b8ffde>左键加工 1 份 <#71877a>| <#ffd166>右键批量加工最多 8 份"));
+        for (var supply:FarmSupply.SHOP) {
+            inv.setItem(SUPPLY_SLOTS[supply.ordinal()],icon(Material.PAPER,"<#ffd166>"+supply.label,supply.model(),
+                    "<#d8e3dc>"+supply.help, "<#ffd166>"+supply.price+COIN,
+                    supply.animal() ? "<#b8ffde>左键购买 1 只" : "<#b8ffde>左键买 1 份 · 右键买 8 份"));
         }
-
-        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场菜单", null));
-        inv.setItem(SLOT_SELL, icon(Material.PAPER,
-                "<#ffd166><b>前往农场出货箱",
-                "mlc:crops/shipping_bin_icon",
-                "<#aab8b0>出售刚刚加工好的果酱、果酒、熏鱼与花蜜"));
+        inv.setItem(34,icon(Material.PAPER,"<#ffd166>养殖说明","mlc:crops/farm_icon_codex",
+                "<#d8e3dc>手持动物右键地面或对应圈舍，每地皮最多 24 只",
+                "<#d8e3dc>饲料右键投喂，每个农场日消耗 1 份",
+                "<#b8ffde>空手右键领取，潜行空手收回动物"));
+        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场菜单", "mlc:crops/farm_icon_prev"));
+        inv.setItem(SLOT_SELL, icon(Material.PAPER,"<#ffd166>前往出货箱","mlc:crops/shipping_bin_icon"));
     }
 
     @EventHandler
@@ -168,23 +197,50 @@ public final class FarmArtisanMenu implements Listener {
             player.closeInventory();
             return;
         }
+        boolean right = event.getClick()==ClickType.RIGHT;
+        if (!player.getUniqueId().equals(holder.viewer) || (!right && event.getClick()!=ClickType.LEFT)) return;
         int slot = event.getRawSlot();
-        if (slot == SLOT_BACK) {
-            FarmMenu.open(player);
-            return;
-        }
-        if (slot == SLOT_SELL) {
-            FarmSellMenu.open(player);
-            return;
-        }
-        FarmArtisanType[] types = FarmArtisanType.values();
-        for (int i = 0; i < Math.min(types.length, MACHINE_SLOTS.length); i++) {
-            if (slot == MACHINE_SLOTS[i]) {
-                int maxBatches = event.getClick() == ClickType.RIGHT ? 8 : 1;
-                processCrafting(player, types[i], maxBatches);
+        Bukkit.getScheduler().runTask(Mlc.instance, () -> {
+            if (!player.isOnline() || player.getOpenInventory().getTopInventory().getHolder() != holder
+                    || !FarmCommand.canOpen(player)) return;
+            if (holder.offer == null) {
+                for (var supply : FarmSupply.SHOP) if (slot==SUPPLY_SLOTS[supply.ordinal()]) {
+                    if (!right || !supply.animal()) FarmShopMenu.buySupply(player,supply,right ? 8 : 1);
+                    return;
+                }
+            }
+            if (right) return;
+            if (holder.offer != null) {
+                if (slot == 11) open(player);
+                if (slot == 15) {
+                    player.closeInventory();
+                    FarmShopMenu.buyBlueprint(player, holder.offer);
+                }
                 return;
             }
-        }
+            if (slot == SLOT_BACK) FarmMenu.open(player);
+            else if (slot == SLOT_SELL) FarmSellMenu.open(player);
+            else for (int i = 0; i < OFFER_SLOTS.length; i++) {
+                if (slot == OFFER_SLOTS[i]) {
+                    confirm(player, OFFERS[i]);
+                    return;
+                }
+            }
+        });
+    }
+
+    private static void confirm(Player player, Kind machine) {
+        Holder holder = new Holder();
+        holder.offer = machine;
+        holder.viewer = player.getUniqueId();
+        Inventory inv = Bukkit.createInventory(holder, 27, FarmMenuSkin.STRUCTURE.title(player, 27, "购买机器蓝图"));
+        holder.inventory = inv;
+        inv.setItem(11, icon(Material.ARROW, "<#b8ffde>取消并返回工坊", null));
+        inv.setItem(13, icon(Material.PAPER, "<#ffd166>" + machine.label + "蓝图", machine.icon(),
+                "<#d8e3dc>尺寸 " + machine.size(), "<#aab8b0>持蓝图右键地基中心建造"));
+        inv.setItem(15, icon(Material.PAPER, "<#ffd166>确认购买 · " + machine.price + " <sprite:items:\"mlc:item/crystal_coin\">",
+                "mlc:crops/farm_icon_purse", "<#aab8b0>购买一张" + machine.label + "蓝图"));
+        player.openInventory(inv);
     }
 
     @EventHandler
@@ -192,111 +248,6 @@ public final class FarmArtisanMenu implements Listener {
         if (event.getInventory().getHolder() instanceof Holder) {
             event.setCancelled(true);
         }
-    }
-
-    private static void processCrafting(Player player, FarmArtisanType type, int maxBatches) {
-        int crafted = 0;
-        for (int b = 0; b < maxBatches; b++) {
-            if (!craftOnce(player, type)) {
-                break;
-            }
-            crafted++;
-        }
-        if (crafted == 0) {
-            String need = type.usesFish()
-                    ? ("季节鱼 ×" + type.inputCount())
-                    : ("同种农场收获作物 ×" + type.inputCount());
-            player.sendMessage(line("<#ffb4a8>背包原料不足，需要至少 <#ffd166>" + need + "<#ffb4a8>。"));
-            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
-            return;
-        }
-        Sound sound = switch (type) {
-            case BERRY_JAM, WILD_HONEY -> Sound.BLOCK_BREWING_STAND_BREW;
-            case ARTISAN_WINE -> Sound.ITEM_BOTTLE_FILL;
-            case SMOKED_FISH -> Sound.BLOCK_SMOKER_SMOKE;
-        };
-        player.playSound(player.getLocation(), sound, 0.85f, 1.15f);
-        player.sendMessage(line("<#b8ffde>手工作坊加工完成：获得 <" + type.colorHex() + "><b>"
-                + type.productName() + " ×" + crafted + "</b><#aab8b0>（可投入 /farm sell 高价出售）！"));
-    }
-
-    private static boolean craftOnce(Player player, FarmArtisanType type) {
-        PlayerInventory inv = player.getInventory();
-        if (type.usesFish()) {
-            SeasonalFishingService fishService = SeasonalFishingService.instance();
-            if (fishService == null) {
-                return false;
-            }
-            for (int i = 0; i < 36; i++) {
-                ItemStack stack = inv.getItem(i);
-                if (stack == null || stack.getType().isAir() || stack.getAmount() < type.inputCount()) {
-                    continue;
-                }
-                String fishId = fishService.itemFactory().fishId(stack);
-                if (fishId == null) {
-                    continue;
-                }
-                SeasonalFishDefinition def = fishService.registry().get(fishId);
-                if (def == null) {
-                    continue;
-                }
-                double rawUnit = fishService.priceForItem(stack);
-                if (rawUnit <= 0) {
-                    rawUnit = def.basePrice();
-                }
-                consume(inv, i, stack, type.inputCount());
-                double outVal = type.computeValue(rawUnit * type.inputCount(), def.id());
-                giveOrDrop(player, createArtisanProduct(type, def.displayName(), outVal));
-                return true;
-            }
-            return false;
-        } else {
-            CropService cropService = CropService.instance();
-            if (cropService == null) {
-                return false;
-            }
-            for (int i = 0; i < 36; i++) {
-                ItemStack stack = inv.getItem(i);
-                if (stack == null || stack.getType().isAir() || stack.getAmount() < type.inputCount()) {
-                    continue;
-                }
-                String cropId = cropService.itemFactory().produceCropId(stack);
-                if (cropId == null) {
-                    continue;
-                }
-                CropDefinition def = cropService.registry().get(cropId);
-                if (def == null) {
-                    continue;
-                }
-                String q = cropService.itemFactory().produceQuality(stack);
-                double qMult = switch (q) {
-                    case "GOLD" -> 1.5;
-                    case "SILVER" -> 1.25;
-                    default -> 1.0;
-                };
-                double rawTotal = def.basePrice() * qMult * type.inputCount();
-                consume(inv, i, stack, type.inputCount());
-                double outVal = type.computeValue(rawTotal, def.id());
-                giveOrDrop(player, createArtisanProduct(type, def.displayName(), outVal));
-                return true;
-            }
-            return false;
-        }
-    }
-
-    private static void consume(PlayerInventory inv, int slot, ItemStack stack, int amount) {
-        int left = stack.getAmount() - amount;
-        if (left <= 0) {
-            inv.setItem(slot, null);
-        } else {
-            stack.setAmount(left);
-            inv.setItem(slot, stack);
-        }
-    }
-
-    private static void giveOrDrop(Player player, ItemStack item) {
-        var overflow = player.getInventory().addItem(item);
-        overflow.values().forEach(rest -> player.getWorld().dropItemNaturally(player.getLocation(), rest));
     }
 
     private static ItemStack icon(Material mat, String name, String modelKey, String... loreLines) {
@@ -317,6 +268,7 @@ public final class FarmArtisanMenu implements Listener {
             meta.lore(lore);
         }
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }

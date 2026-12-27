@@ -4,6 +4,7 @@ import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenu;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenuSkin;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
@@ -68,7 +69,7 @@ public final class SeasonalFishingTackleMenu implements Listener {
 
         int rodSlot = findInitialRodSlot(player, service.gearItemFactory());
         Holder holder = new Holder(rodSlot);
-        Inventory inv = Bukkit.createInventory(holder, SIZE, line("<#6ad8ff>钓具装配台 · 鱼竿配置"));
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.TACKLE.title(player, SIZE, "钓具装配台"));
         holder.inventory = inv;
 
         refresh(player, service, holder);
@@ -154,7 +155,7 @@ public final class SeasonalFishingTackleMenu implements Listener {
             inv.setItem(SLOT_BAIT, icon(Material.LIGHT_GRAY_STAINED_GLASS_PANE, "<#71877a>请先选择鱼竿"));
         }
 
-        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场菜单"));
+        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场垂钓"));
         inv.setItem(SLOT_SHOP, modelIcon("mlc:crops/farm_icon_shop",
                 "<#ffd166><b>打开钓具商店",
                 "<#aab8b0>购买鱼竿、鱼漂、鱼钩与各类鱼饵"));
@@ -198,7 +199,10 @@ public final class SeasonalFishingTackleMenu implements Listener {
         // 点击顶部装配台槽位
         if (raw < SIZE) {
             if (raw == SLOT_BACK) {
-                FarmMenu.open(player);
+                Bukkit.getScheduler().runTask(com.mlc.mlc.Mlc.instance, () -> {
+                    if (player.isOnline() && player.getOpenInventory().getTopInventory().getHolder() == holder
+                            && FarmCommand.canOpen(player)) FarmMenu.openFishing(player);
+                });
             } else if (raw == SLOT_SHOP) {
                 SeasonalFishingShopMenu.open(player);
             } else if (raw == SLOT_CODEX) {
@@ -444,6 +448,7 @@ public final class SeasonalFishingTackleMenu implements Listener {
             meta.lore(lore);
         }
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }

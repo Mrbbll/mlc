@@ -6,6 +6,7 @@ import com.mlc.mlc.mlcmain.mlcworld.WeatherState;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenu;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenuSkin;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
@@ -80,8 +81,7 @@ public final class SeasonalFishCodexMenu implements Listener {
         Season activeSeason = selectedSeason == null ? service.currentSeason() : selectedSeason;
 
         Holder holder = new Holder(activeSeason);
-        Inventory inv = Bukkit.createInventory(holder, SIZE,
-                line("<#6ad8ff>季节垂钓图鉴 · " + activeSeason.displayName()));
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.CODEX.title(player, SIZE, "垂钓图鉴 · " + activeSeason.displayName() + "季"));
         holder.inventory = inv;
 
         ItemStack border = icon(Material.GRAY_STAINED_GLASS_PANE, " ");
@@ -128,7 +128,7 @@ public final class SeasonalFishCodexMenu implements Listener {
                 "<#ffd166><b>全服鱼王体长纪录榜",
                 "<#aab8b0>查看 40 种季节鱼的全服最大体长纪录",
                 "<#71877a>点击打开纪录殿堂"));
-        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场菜单"));
+        inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场垂钓"));
 
         java.util.Set<String> hotIds = service.todayHotFishIds();
         List<String> hotLore = new ArrayList<>();
@@ -207,6 +207,7 @@ public final class SeasonalFishCodexMenu implements Listener {
             lore.add(line("<#71877a>在 mlcworld 或大厅水域垂钓解锁"));
         }
         meta.lore(lore);
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }
@@ -230,7 +231,10 @@ public final class SeasonalFishCodexMenu implements Listener {
         }
         int slot = event.getRawSlot();
         if (slot == SLOT_BACK) {
-            FarmMenu.open(player);
+            Bukkit.getScheduler().runTask(com.mlc.mlc.Mlc.instance, () -> {
+                if (player.isOnline() && player.getOpenInventory().getTopInventory().getHolder() == holder
+                        && FarmCommand.canOpen(player)) FarmMenu.openFishing(player);
+            });
         } else if (slot == SLOT_TACKLE) {
             SeasonalFishingTackleMenu.open(player);
         } else if (slot == SLOT_RECORDS) {
@@ -271,6 +275,7 @@ public final class SeasonalFishCodexMenu implements Listener {
             meta.lore(lore);
         }
         meta.setTooltipStyle(NamespacedKey.fromString("mlc:mlc"));
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }

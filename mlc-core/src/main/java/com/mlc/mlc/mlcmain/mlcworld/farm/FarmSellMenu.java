@@ -68,7 +68,7 @@ public final class FarmSellMenu implements Listener {
         }
 
         Holder holder = new Holder();
-        Inventory inv = Bukkit.createInventory(holder, SIZE, line("<#ffd166>作物收购箱 · 今日行情"));
+        Inventory inv = Bukkit.createInventory(holder, SIZE, FarmMenuSkin.SELL.title(player, SIZE, "出货箱 · 今日行情"));
         holder.inventory = inv;
 
         ItemStack border = icon(Material.GRAY_STAINED_GLASS_PANE, " ");
@@ -337,7 +337,7 @@ public final class FarmSellMenu implements Listener {
         lore.add(" ");
         lore.add("<#aab8b0>跨季作物收购价：<#ffd166>×0.8");
         lore.add("<#71877a>品质倍率：普通 ×1.0 / 银星 ×1.25 / 金星 ×1.5");
-        inv.setItem(SLOT_MARKET, icon(Material.PAPER, "<#ffd166><b>今日作物行情", lore.toArray(String[]::new)));
+        inv.setItem(SLOT_MARKET, icon(Material.MAP, "<#ffd166><b>今日作物行情", lore.toArray(String[]::new)));
     }
 
     private static void updateBalanceIcon(Player player, Inventory inv) {
@@ -375,6 +375,7 @@ public final class FarmSellMenu implements Listener {
         if (lore.length > 0) {
             meta.lore(Arrays.stream(lore).map(FarmSellMenu::line).toList());
         }
+        FarmMenuSkin.decorate(meta, item.getType());
         item.setItemMeta(meta);
         return item;
     }
