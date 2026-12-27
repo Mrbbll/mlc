@@ -1,6 +1,9 @@
 package com.mlc.mlc.mlcmain.mlcworld.fishing;
 
 import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.Material;
 import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Player;
@@ -20,6 +23,17 @@ public final class SeasonalFishingListener implements Listener {
 
     public SeasonalFishingListener(SeasonalFishingService service) {
         this.service = service;
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    public void onTackleShortcut(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND || !event.getPlayer().isSneaking()
+                || (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK)
+                || event.useItemInHand() == org.bukkit.event.Event.Result.DENY
+                || !service.gearItemFactory().isSeasonalRod(event.getItem())
+                || !FarmCommand.canOpen(event.getPlayer())) return;
+        event.setCancelled(true);
+        SeasonalFishingTackleMenu.open(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

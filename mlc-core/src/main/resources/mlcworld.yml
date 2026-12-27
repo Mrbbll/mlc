@@ -44,6 +44,16 @@ weather:
 farm:
   # 关闭后开放普通农场和钓鱼菜单，管理命令仍限 OP
   require-op-for-menu: true
+  # 仅在农场世界生效。范围操作按次收费，设为 0 可免除某项消耗。
+  stamina:
+    enabled: true
+    maximum: 100
+    delay-seconds: 3
+    per-second: 5
+    till: 2
+    plant: 1
+    water: 2
+    harvest: 1
   enabled: true
   # 每人可用农场区边长（默认 128x128）
   plot-size: 128

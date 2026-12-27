@@ -25,6 +25,7 @@ import static com.mlc.common.ClientProtocol.CHANNEL;
 
 public final class ClientHandshake implements Listener, PluginMessageListener {
     private final JavaPlugin plugin;
+    private final Set<UUID> farmHudClients = new HashSet<>();
     private final Set<UUID> connected = new HashSet<>();
     private final List<Consumer<Player>> connectListeners = new CopyOnWriteArrayList<>();
 
@@ -41,6 +42,10 @@ public final class ClientHandshake implements Listener, PluginMessageListener {
                 event.registrar().register("mlc", "调试客户端镜头", new ExecutorCommand("mlc", "调试客户端镜头",
                         "/mlc cam fixed <玩家> <x> <y> <z> [pitch yaw distance fov lerpMs] 或 /mlc cam normal <玩家> [lerpMs]",
                         "mlc.op", this::command)));
+    }
+
+    public boolean supportsFarmHud(Player player) {
+        return farmHudClients.contains(player.getUniqueId());
     }
 
     public boolean isConnected(Player player) {
@@ -74,6 +79,7 @@ public final class ClientHandshake implements Listener, PluginMessageListener {
         player.sendPluginMessage(plugin, CHANNEL, ClientProtocol.encode(ack));
         if (ok) {
             connected.add(player.getUniqueId());
+            if (hello.farmHud()) farmHudClients.add(player.getUniqueId());
             for (Consumer<Player> listener : connectListeners) {
                 listener.accept(player);
             }
@@ -101,18 +107,24 @@ public final class ClientHandshake implements Listener, PluginMessageListener {
 
     @EventHandler
     public void onUnregister(PlayerUnregisterChannelEvent event) {
-        if (CHANNEL.equals(event.getChannel())) connected.remove(event.getPlayer().getUniqueId());
+        if (CHANNEL.equals(event.getChannel())) forget(event.getPlayer());
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        connected.remove(event.getPlayer().getUniqueId());
+        forget(event.getPlayer());
+    }
+
+    private void forget(Player player) {
+        connected.remove(player.getUniqueId());
+        farmHudClients.remove(player.getUniqueId());
     }
 
     void shutdown() {
         var messenger = plugin.getServer().getMessenger();
         messenger.unregisterIncomingPluginChannel(plugin, CHANNEL, this);
         messenger.unregisterOutgoingPluginChannel(plugin, CHANNEL);
+        farmHudClients.clear();
         connected.clear();
         connectListeners.clear();
     }

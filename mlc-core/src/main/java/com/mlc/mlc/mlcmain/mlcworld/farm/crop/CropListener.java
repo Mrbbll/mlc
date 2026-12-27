@@ -34,6 +34,9 @@ public final class CropListener implements Listener {
             return;
         }
         Player player = event.getPlayer();
+        if (event.useItemInHand() == org.bukkit.event.Event.Result.DENY
+                && player.isSneaking() && event.getItem() != null
+                && event.getItem().getType() == Material.FISHING_ROD) return;
         ItemStack handItem = event.getItem();
         String seedId = service.itemFactory().seedCropId(handItem);
         String toolId = service.itemFactory().toolId(handItem);
@@ -42,11 +45,19 @@ public final class CropListener implements Listener {
         FarmDecoration decoration = service.itemFactory().decoration(handItem);
         String giftBox = service.itemFactory().giftBoxType(handItem);
 
-        if (event.getAction() == Action.RIGHT_CLICK_AIR || (event.getAction() == Action.RIGHT_CLICK_BLOCK
+        boolean hoe = CropItemFactory.TOOL_HOE.equals(toolId);
+        Action action = farmAction(event.getAction(), hoe && service.inFarmWorld(player));
+        if (action == Action.RIGHT_CLICK_AIR || (action == Action.RIGHT_CLICK_BLOCK
                 && event.useInteractedBlock() != org.bukkit.event.Event.Result.DENY)) {
             Block ground = event.getClickedBlock();
-            if (service.inFarmWorld(player) && (player.isSneaking() || handItem == null || handItem.getType().isAir()
-                    || CropItemFactory.TOOL_WATERING_CAN.equals(toolId))) {
+            if (service.inFarmWorld(player) && (hoe || ground != null)) {
+                Block cell = findSprinkler(service, player, ground, hoe);
+                if (cell != null && service.pickupSprinkler(player, cell)) {
+                    event.setCancelled(true);
+                    return;
+                }
+            }
+            if (service.inFarmWorld(player) && (player.isSneaking() || handItem == null || handItem.getType().isAir())) {
                 CropDatabase.Decoration hit = findDecoration(service, player, ground);
                 if (hit != null) {
                     event.setCancelled(true);
@@ -64,14 +75,14 @@ public final class CropListener implements Listener {
         }
 
         // 右键开启农场礼盒（支持在农场和大厅任意处开启）
-        if ((event.getAction() == Action.RIGHT_CLICK_AIR || event.getAction() == Action.RIGHT_CLICK_BLOCK) && giftBox != null) {
+        if ((action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK) && giftBox != null) {
             event.setCancelled(true);
             openGiftBox(player, service, handItem, giftBox);
             return;
         }
 
         // 任何在非 mlcworld 世界使用农场种子/工具的行为都直接拦截
-        if (event.getAction() == Action.RIGHT_CLICK_BLOCK || event.getAction() == Action.RIGHT_CLICK_AIR) {
+        if (action == Action.RIGHT_CLICK_BLOCK || action == Action.RIGHT_CLICK_AIR) {
             String farmWorldName = com.mlc.mlc.mlcmain.mlcworld.MlcWorldService.instance() != null
                     ? com.mlc.mlc.mlcmain.mlcworld.MlcWorldService.instance().config().worldName()
                     : "mlcworld";
@@ -89,7 +100,7 @@ public final class CropListener implements Listener {
         }
 
         // 水壶对着水源补水（兼容第一人称与俯视自由光标模式：检测视线水源、点击面相邻水、以及池底方块上方水）
-        if ((event.getAction() == Action.RIGHT_CLICK_AIR || event.getAction() == Action.RIGHT_CLICK_BLOCK)
+        if ((action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK)
                 && CropItemFactory.TOOL_WATERING_CAN.equals(toolId)
                 && isWaterRefillTarget(player, event.getClickedBlock(), event.getBlockFace())) {
             CropService.refillCan(player, service.itemFactory(), handItem);
@@ -97,7 +108,7 @@ public final class CropListener implements Listener {
             return;
         }
 
-        if (event.getAction() == Action.RIGHT_CLICK_AIR) {
+        if (action == Action.RIGHT_CLICK_AIR) {
             Block rayFarmland = findCropFarmlandAlongSight(player, service);
             if (rayFarmland != null) {
                 CropInstance rayCrop = service.database().get(rayFarmland.getX(), rayFarmland.getY(), rayFarmland.getZ());
@@ -115,18 +126,12 @@ public final class CropListener implements Listener {
             return;
         }
 
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK
+        if (action != Action.RIGHT_CLICK_BLOCK
                 || event.useInteractedBlock() == org.bukkit.event.Event.Result.DENY) {
             return;
         }
         Block clicked = event.getClickedBlock();
         if (clicked == null) {
-            return;
-        }
-
-        // 先检查是否点击了已放置的自动洒水器
-        if (service.pickupSprinkler(player, clicked)) {
-            event.setCancelled(true);
             return;
         }
 
@@ -163,12 +168,15 @@ public final class CropListener implements Listener {
         }
 
         if (CropItemFactory.TOOL_HOE.equals(toolId)) {
-            if (player.isSneaking() && farmlandBlock != null) {
-                if (service.untill(player, farmlandBlock)) {
-                    event.setCancelled(true);
-                }
-            } else if (service.till(player, clicked, handItem)) {
+            if (player.isSneaking() || farmlandBlock != null) {
+                // Holding use may send another click after farmland has already become dirt.
+                // Consume it before either the vanilla hoe or the area tool can till again.
                 event.setCancelled(true);
+                if (player.isSneaking() && farmlandBlock != null) service.untill(player, farmlandBlock);
+            } else {
+                // Do not let vanilla till a single block when the stamina check fails.
+                event.setCancelled(true);
+                service.till(player, clicked, handItem);
             }
             return;
         }
@@ -183,6 +191,36 @@ public final class CropListener implements Listener {
             service.plant(player, farmlandBlock, handItem);
             event.setCancelled(true);
         }
+    }
+
+    static Action farmAction(Action action, boolean farmHoe) {
+        if (!farmHoe) return action;
+        return switch (action) {
+            case LEFT_CLICK_AIR -> Action.RIGHT_CLICK_AIR;
+            case LEFT_CLICK_BLOCK -> Action.RIGHT_CLICK_BLOCK;
+            default -> action;
+        };
+    }
+
+    private Block findSprinkler(CropService service, Player player, Block ground, boolean hoe) {
+        if (ground != null && ground.getY() + 1 < ground.getWorld().getMaxHeight()) {
+            Block above = ground.getRelative(org.bukkit.block.BlockFace.UP);
+            if (service.sprinklerAt(above)) return above;
+        }
+        if (!hoe) return null;
+        var ray = new org.bukkit.util.BlockIterator(player, 5);
+        while (ray.hasNext()) {
+            Block cell = ray.next();
+            if (!cell.isPassable()) break;
+            if (service.sprinklerAt(cell)) return cell;
+        }
+        return null;
+    }
+
+    @EventHandler
+    public void onChunkLoad(org.bukkit.event.world.ChunkLoadEvent event) {
+        CropService service = CropService.instance();
+        if (service != null) service.onChunkLoad(event.getChunk());
     }
 
     @EventHandler
@@ -264,17 +302,19 @@ public final class CropListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onPlace(org.bukkit.event.block.BlockPlaceEvent event) {
         CropService service = CropService.instance();
-        if (service != null && service.decorationAt(event.getBlockPlaced()) != null) event.setCancelled(true);
+        if (service != null && service.occupied(event.getBlockPlaced())) event.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onBreak(org.bukkit.event.block.BlockBreakEvent event) {
         CropService service = CropService.instance();
         Block base = event.getBlock();
-        if (service != null && base.getY() + 1 < base.getWorld().getMaxHeight()
-                && service.decorationAt(base.getRelative(org.bukkit.block.BlockFace.UP)) != null) {
+        if (service == null || base.getY() + 1 >= base.getWorld().getMaxHeight()) return;
+        Block above = base.getRelative(org.bukkit.block.BlockFace.UP);
+        if (service.occupied(above)) {
             event.setCancelled(true);
-            event.getPlayer().sendActionBar(Component.text("请先空手右键收回装饰。", NamedTextColor.YELLOW));
+            event.getPlayer().sendActionBar(Component.text(service.sprinklerAt(above)
+                    ? "请先用农场锄头潜行左键或右键收回洒水器。" : "请先空手右键收回装饰。", NamedTextColor.YELLOW));
         }
     }
 

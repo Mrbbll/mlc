@@ -220,7 +220,7 @@ public final class FishingGearItemFactory {
         if (stats.ignoreWeather()) {
             lore.add(line("<#6ad8ff>✦ 引雨生效：晴天也可钓起雨天限定鱼"));
         }
-        lore.add(line("<#71877a>通过 <#b8ffde>/farm fish tackle <#71877a>装配或更换钓具"));
+        lore.add(line("<#71877a>主手持竿 <#b8ffde>潜行右键 <#71877a>装配或更换钓具"));
         meta.lore(lore);
         rodItem.setItemMeta(meta);
     }

@@ -48,19 +48,19 @@ public enum FarmSprinklerTier {
     private final String colorHex;
     private final int radius;
     private final double price;
-    private final Material markerBlock;
+    private final Material legacyPlate;
     private final String itemModel;
     private final boolean glint;
 
     FarmSprinklerTier(String id, String displayName, String description, String colorHex,
-                      int radius, double price, Material markerBlock, String itemModel, boolean glint) {
+                      int radius, double price, Material legacyPlate, String itemModel, boolean glint) {
         this.id = id;
         this.displayName = displayName;
         this.description = description;
         this.colorHex = colorHex;
         this.radius = radius;
         this.price = price;
-        this.markerBlock = markerBlock;
+        this.legacyPlate = legacyPlate;
         this.itemModel = itemModel;
         this.glint = glint;
     }
@@ -94,8 +94,8 @@ public enum FarmSprinklerTier {
         return price;
     }
 
-    public Material markerBlock() {
-        return markerBlock;
+    public Material legacyPlate() {
+        return legacyPlate;
     }
 
     public String itemModel() {

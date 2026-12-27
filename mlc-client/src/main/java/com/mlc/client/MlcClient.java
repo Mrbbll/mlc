@@ -44,15 +44,18 @@ public final class MlcClient implements ClientModInitializer {
         var camera = CameraController.INSTANCE;
         CameraControls.register();
         CameraOcclusion.register();
+        FarmHud.register();
         CameraCommands.register(() -> status.name());
         PayloadTypeRegistry.clientboundPlay().register(Bridge.TYPE, Bridge.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Bridge.TYPE, Bridge.CODEC);
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             CameraControls.reset(true);
             ClientCropRenderer.clear(client.level);
+            FarmHud.clear();
             status = Status.WAITING;
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            FarmHud.clear();
             status = Status.OFFLINE;
             CameraControls.reset(true);
             ClientCropRenderer.clear(client.level);
@@ -71,7 +74,7 @@ public final class MlcClient implements ClientModInitializer {
             // Paper may advertise its incoming plugin channels after JOIN.
             if (status == Status.WAITING && client.getConnection() != null && ClientPlayNetworking.canSend(Bridge.TYPE)) {
                 status = Status.SENT;
-                ClientPlayNetworking.send(new Bridge(ClientProtocol.encode(new ClientProtocol.Hello(ClientProtocol.VERSION, version))));
+                ClientPlayNetworking.send(new Bridge(ClientProtocol.encode(new ClientProtocol.Hello(ClientProtocol.VERSION, version, true))));
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(Bridge.TYPE, (frame, context) ->
@@ -84,6 +87,8 @@ public final class MlcClient implements ClientModInitializer {
                     } else if (packet instanceof CameraState state && status == Status.ACCEPTED
                             && !context.player().isDeadOrDying()) {
                         CameraControls.apply(state);
+                    } else if (packet instanceof ClientProtocol.FarmVitals vitals && status == Status.ACCEPTED) {
+                        FarmHud.update(vitals);
                     } else if (packet instanceof CropSyncState crops && status == Status.ACCEPTED) {
                         ClientCropRenderer.apply(context.client().level, crops);
                     }

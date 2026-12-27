@@ -51,7 +51,7 @@ public final class FarmShopMenu implements Listener {
     private static final int SLOT_MYSTERY_BOX = 31;
     private static final double MYSTERY_BOX_PRICE = 120.0;
     private static final int[] FERTILIZER_SLOTS = {28, 29, 30};
-    private static final int[] DECORATION_SLOTS = {37, 38, 42, 43};
+    private static final int[] DECORATION_SLOTS = {38, 42};
     private static final int[] SPRINKLER_SLOTS = {32, 33, 34};
 
     private static final double HOE_PRICE = 50.0;

@@ -72,6 +72,7 @@ public final class CropDatabase {
         });
 
         initTable();
+        archiveRetiredDecorations();
         loadAll();
     }
 
@@ -140,6 +141,30 @@ public final class CropDatabase {
                         PRIMARY KEY (x, y, z)
                     )
                     """);
+        }
+    }
+
+    // Preserve old placements without leaving invisible occupants of the world/x/y/z unique key.
+    private void archiveRetiredDecorations() throws SQLException {
+        try (Connection conn = dataSource.getConnection(); Statement stmt = conn.createStatement()) {
+            conn.setAutoCommit(false);
+            try {
+                String retired = " FROM farm_decorations WHERE type IN ('windmill', 'well')";
+                try (ResultSet rows = stmt.executeQuery("SELECT 1" + retired + " LIMIT 1")) {
+                    if (!rows.next()) {
+                        return;
+                    }
+                }
+                stmt.executeUpdate("CREATE TABLE IF NOT EXISTS farm_decorations_archive AS SELECT * FROM farm_decorations WHERE 0");
+                int copied = stmt.executeUpdate("INSERT INTO farm_decorations_archive SELECT *" + retired);
+                if (stmt.executeUpdate("DELETE" + retired) != copied) {
+                    throw new SQLException("农场旧装饰归档数量不一致");
+                }
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
         }
     }
 

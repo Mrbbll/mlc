@@ -11,12 +11,22 @@ public final class ClientProtocol {
     public static final byte VERSION = 3;
     public static final int MAX_FRAME = 65536 + 6;
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
-    private static final int HELLO = 0x81, ACK = 1, CAMERA = 2, CROP_SYNC = 4; // 0x03 reserved for CameraShake
+    private static final int HELLO = 0x81, ACK = 1, CAMERA = 2, CROP_SYNC = 4, FARM_VITALS = 5; // 0x03 reserved for CameraShake
     private static long lastWarning;
     private ClientProtocol() {}
 
-    public sealed interface Packet permits Hello, Ack, CameraState, CropSyncState {}
-    public record Hello(int clientProtoVer, String modVersion) implements Packet {}
+    public sealed interface Packet permits Hello, Ack, CameraState, CropSyncState, FarmVitals {}
+    public record Hello(int clientProtoVer, String modVersion, boolean farmHud) implements Packet {
+        public Hello(int clientProtoVer, String modVersion) { this(clientProtoVer, modVersion, false); }
+    }
+
+    public record FarmVitals(boolean visible, int stamina, int maximum) implements Packet {
+        public static final FarmVitals HIDDEN = new FarmVitals(false, 0, 1);
+
+        public FarmVitals {
+            if (maximum < 1 || stamina < 0 || stamina > maximum) throw new IllegalArgumentException("Invalid stamina");
+        }
+    }
     public record Ack(int serverProtoVer, boolean accepted, String reason) implements Packet {}
 
     public static byte[] encode(Packet packet) {
@@ -25,6 +35,7 @@ public final class ClientProtocol {
             case Ack ignored -> ACK;
             case CameraState ignored -> CAMERA;
             case CropSyncState ignored -> CROP_SYNC;
+            case FarmVitals ignored -> FARM_VITALS;
         };
         byte[] body = JSON.toJson(packet).getBytes(StandardCharsets.UTF_8);
         if (body.length > MAX_FRAME - 6) throw new IllegalArgumentException("oversize frame");
@@ -42,7 +53,8 @@ public final class ClientProtocol {
             String text = StandardCharsets.UTF_8.newDecoder().decode(buffer).toString();
             JsonObject body = JSON.fromJson(text, JsonObject.class);
             Packet packet = switch (id) {
-                case HELLO -> new Hello(integer(body, "clientProtoVer"), string(body, "modVersion"));
+                case HELLO -> new Hello(integer(body, "clientProtoVer"), string(body, "modVersion"),
+                        body.has("farmHud") && body.get("farmHud").getAsBoolean());
                 case ACK -> {
                     if (!body.getAsJsonPrimitive("accepted").isBoolean()) throw new IllegalArgumentException();
                     yield new Ack(integer(body, "serverProtoVer"), body.get("accepted").getAsBoolean(),
@@ -57,6 +69,10 @@ public final class ClientProtocol {
                             number(body,"distance"), number(body,"fov"), ms);
                 }
                 case CROP_SYNC -> decodeCropSync(body);
+                case FARM_VITALS -> {
+                    if (!body.getAsJsonPrimitive("visible").isBoolean()) throw new IllegalArgumentException();
+                    yield new FarmVitals(body.get("visible").getAsBoolean(), integer(body, "stamina"), integer(body, "maximum"));
+                }
                 default -> throw new IllegalArgumentException();
             };
             return Optional.of(packet);

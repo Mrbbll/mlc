@@ -183,7 +183,7 @@ public final class FarmMenu implements Listener {
                 "<#aab8b0>稻草人周围 9×9 格收获时有 <#ffd166>15% <#aab8b0>概率多得 1 个，不叠加",
                 "<#aab8b0>升级：/farm upgrade 升级铜/金/秘银锄与水壶",
                 "<#aab8b0>加工：/farm craft 酿酒、果酱、熏鱼与花蜜",
-                "<#aab8b0>垂钓：/farm fish tackle 装配鱼竿/漂/钩/饵",
+                "<#aab8b0>垂钓：主手持季节鱼竿，潜行右键装配钓具",
                 "<#71877a>完成每日全部 3 单委托可获全勤黄金礼盒！"));
 
         if (ownPlot != null) {

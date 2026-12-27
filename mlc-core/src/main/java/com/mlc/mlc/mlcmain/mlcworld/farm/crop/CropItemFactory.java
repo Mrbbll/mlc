@@ -139,8 +139,8 @@ public final class CropItemFactory {
             meta.setEnchantmentGlintOverride(true);
         }
         meta.lore(List.of(
-                miniMessage.deserialize("<!i><#aab8b0>右键草方块或泥土范围开垦耕地"),
-                miniMessage.deserialize("<!i><#aab8b0>潜行右键作物铲除，潜行右键空耕地单格还原泥土"),
+                miniMessage.deserialize("<!i><#aab8b0>左键或右键草方块或泥土开垦耕地"),
+                miniMessage.deserialize("<!i><#aab8b0>潜行左键或右键：铲除作物、回收洒水器或还原单格耕地"),
                 miniMessage.deserialize("<!i><#71877a>工具等级：<" + safeTier.colorHex() + ">Lv." + safeTier.level()
                         + " (" + safeTier.label() + ") <#71877a>| 开垦范围：<#ffd166>" + safeTier.areaLabel()),
                 miniMessage.deserialize("<!i><#71877a>限定世界：<#b8ffde>mlcworld 个人农场")
@@ -238,7 +238,7 @@ public final class CropItemFactory {
                 miniMessage.deserialize("<!i><#aab8b0>" + tier.description()),
                 miniMessage.deserialize("<!i> "),
                 miniMessage.deserialize("<!i><#71877a>自动浇灌范围：<#ffd166>" + tier.areaLabel()),
-                miniMessage.deserialize("<!i><#71877a>用法：<#d8e3dc>右键地面放置，潜行右键回收"),
+                miniMessage.deserialize("<!i><#71877a>用法：<#d8e3dc>右键地面放置，持农场锄头潜行左键或右键回收"),
                 miniMessage.deserialize("<!i><#71877a>限定世界：<#b8ffde>mlcworld 个人农场")
         ));
         meta.getPersistentDataContainer().set(sprinklerKey, PersistentDataType.STRING, tier.id());

@@ -37,9 +37,25 @@ public record MlcWorldConfig(
         String endpointTemplate,
         FarmConfig farm
 ) {
+    public record StaminaConfig(boolean enabled, int maximum, int delaySeconds, int perSecond,
+                                int till, int plant, int water, int harvest) {
+        static StaminaConfig read(FileConfiguration config) {
+            String path = "farm.stamina.";
+            int max = Math.clamp(config.getInt(path + "maximum", 100), 1, 100000);
+            return new StaminaConfig(config.getBoolean(path + "enabled", true), max,
+                    Math.clamp(config.getInt(path + "delay-seconds", 3), 0, 3600),
+                    Math.clamp(config.getInt(path + "per-second", 5), 1, max),
+                    Math.clamp(config.getInt(path + "till", 2), 0, max),
+                    Math.clamp(config.getInt(path + "plant", 1), 0, max),
+                    Math.clamp(config.getInt(path + "water", 2), 0, max),
+                    Math.clamp(config.getInt(path + "harvest", 1), 0, max));
+        }
+    }
+
     public record FarmConfig(
             boolean enabled,
             boolean requireOpForMenu,
+            StaminaConfig stamina,
             int plotSize,
             int plotSpacing,
             int baseY,
@@ -138,6 +154,7 @@ public record MlcWorldConfig(
         FarmConfig farm = new FarmConfig(
                 farmEnabled,
                 cfg.getBoolean("farm.require-op-for-menu", true),
+                StaminaConfig.read(cfg),
                 plotSize,
                 plotSpacing,
                 baseY,

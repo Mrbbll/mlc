@@ -106,8 +106,13 @@ public final class ClientBridgeCropRenderer implements CropRenderer {
         }
     }
 
-    public void removeWatered(int x, int y, int z) {
+    // After untilling, vanilla already sends the actual dirt block. Never overwrite it with dry farmland.
+    void forgetWateredSoil(int x, int y, int z) {
         broadcastModded(CropSyncState.singleWateredRemove(x, y, z));
+    }
+
+    public void removeWatered(int x, int y, int z) {
+        forgetWateredSoil(x, y, z);
         List<Player> unmodded = unmoddedViewers();
         if (!unmodded.isEmpty()) {
             boolean keepWet = false;

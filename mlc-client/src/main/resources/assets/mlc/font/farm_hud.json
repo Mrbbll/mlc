@@ -1,0 +1,14 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "mlc:font/farm_hud.png",
+      "height": 9,
+      "ascent": 8,
+      "chars": [
+        "\ue300\ue301\ue302",
+        "\ue303\ue304\ue305"
+      ]
+    }
+  ]
+}
