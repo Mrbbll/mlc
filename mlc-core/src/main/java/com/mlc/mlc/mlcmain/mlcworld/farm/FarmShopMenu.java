@@ -4,6 +4,9 @@ import com.mlc.mlc.mlcmain.mlcworld.Season;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropItemFactory;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmFertilizer;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmDecoration;
+import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmSprinklerTier;
 import net.kyori.adventure.text.Component;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
@@ -45,6 +48,11 @@ public final class FarmShopMenu implements Listener {
     private static final int SLOT_BALANCE = 49;
     private static final int SLOT_CAN = 50;
     private static final int SLOT_SELL = 52;
+    private static final int SLOT_MYSTERY_BOX = 31;
+    private static final double MYSTERY_BOX_PRICE = 120.0;
+    private static final int[] FERTILIZER_SLOTS = {28, 29, 30};
+    private static final int[] DECORATION_SLOTS = {37, 38, 42, 43};
+    private static final int[] SPRINKLER_SLOTS = {32, 33, 34};
 
     private static final double HOE_PRICE = 50.0;
     private static final double CAN_PRICE = 80.0;
@@ -66,7 +74,7 @@ public final class FarmShopMenu implements Listener {
     }
 
     public static void open(Player player) {
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.sendMessage(line("<#ffb4a8>时令种子商店目前仅对管理员开放。"));
             return;
         }
@@ -96,18 +104,21 @@ public final class FarmShopMenu implements Listener {
             inv.setItem(i, border);
         }
 
-        inv.setItem(SLOT_SEASON, icon(seasonIcon(season),
+        ItemStack seasonBadge = icon(Material.PAPER,
                 "<" + seasonColor + "><b>当前季节：" + season.displayName() + "季",
                 "<#aab8b0>商店仅出售本季适宜种植的种子",
                 "<#aab8b0>本季作物数量：<#ffd166>" + seasonalCrops.size() + " 种",
-                "<#71877a>每 30 天自动换季轮换"));
+                "<#71877a>每 30 天自动换季轮换");
+        ItemMeta sMeta = seasonBadge.getItemMeta();
+        sMeta.setItemModel(org.bukkit.NamespacedKey.fromString(seasonModel(season)));
+        seasonBadge.setItemMeta(sMeta);
+        inv.setItem(SLOT_SEASON, seasonBadge);
 
-        // 中间 2 行 x 5 列 = 10 个种子槽位（11..15, 20..24），超过时顺延到第 4 行
+        // 中间 2 行 x 5 列 = 10 个种子槽位（11..15, 20..24），备用槽避开设施与装饰
         int[] preferredSlots = {
                 11, 12, 13, 14, 15,
                 20, 21, 22, 23, 24,
-                29, 30, 31, 32, 33,
-                38, 39, 40, 41, 42
+                10, 16, 19, 25, 39, 40, 41, 9, 17, 18
         };
         int limit = Math.min(seasonalCrops.size(), preferredSlots.length);
         for (int i = 0; i < limit; i++) {
@@ -117,13 +128,48 @@ public final class FarmShopMenu implements Listener {
             inv.setItem(slot, buildSeedShopItem(cropService, def));
         }
 
+        // 第 4 行左侧：3 种肥料（28..30），右侧：3 档自动洒水器（32..34）
+        FarmFertilizer[] ferts = FarmFertilizer.values();
+        for (int i = 0; i < Math.min(ferts.length, FERTILIZER_SLOTS.length); i++) {
+            FarmFertilizer f = ferts[i];
+            inv.setItem(FERTILIZER_SLOTS[i], buildSupplyShopItem(
+                    cropService.itemFactory().createFertilizer(f, 1),
+                    f.price(),
+                    true
+            ));
+        }
+        FarmSprinklerTier[] sprs = FarmSprinklerTier.values();
+        for (int i = 0; i < Math.min(sprs.length, SPRINKLER_SLOTS.length); i++) {
+            FarmSprinklerTier s = sprs[i];
+            inv.setItem(SPRINKLER_SLOTS[i], buildSupplyShopItem(
+                    cropService.itemFactory().createSprinkler(s, 1),
+                    s.price(),
+                    false
+            ));
+        }
+
+        for (FarmDecoration type : FarmDecoration.values()) {
+            inv.setItem(DECORATION_SLOTS[type.ordinal()], buildSupplyShopItem(
+                    cropService.itemFactory().createDecoration(type), type.price(), false));
+        }
+
+        inv.setItem(SLOT_MYSTERY_BOX, buildSupplyShopItem(
+                cropService.itemFactory().createMysterySeedBox(1),
+                MYSTERY_BOX_PRICE,
+                false
+        ));
+
         inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场菜单"));
-        inv.setItem(SLOT_UPGRADE, icon(Material.ANVIL,
+        ItemStack upgradeIcon = icon(Material.PAPER,
                 "<#ffd166><b>农具升级工坊",
                 "<#aab8b0>将锄头与水壶升级至铜/金/秘银",
                 "<#aab8b0>解锁 1×3 / 3×3 / 3×5 范围耕作与浇水",
                 "",
-                "<#ffd166>点击打开工坊"));
+                "<#ffd166>点击打开工坊");
+        ItemMeta uMeta = upgradeIcon.getItemMeta();
+        uMeta.setItemModel(org.bukkit.NamespacedKey.fromString("mlc:crops/farm_icon_upgrade"));
+        upgradeIcon.setItemMeta(uMeta);
+        inv.setItem(SLOT_UPGRADE, upgradeIcon);
         inv.setItem(SLOT_HOE, buildToolShopItem(
                 cropService.itemFactory().createHoe(),
                 "农场铁锄",
@@ -136,13 +182,17 @@ public final class FarmShopMenu implements Listener {
                 CAN_PRICE,
                 "右键水源装满 / 右键耕地或作物浇水"
         ));
-        inv.setItem(SLOT_SELL, icon(Material.CHEST_MINECART,
-                "<#ffd166><b>出售作物 · 今日行情",
-                "<#aab8b0>打开收购箱出售收获的农场作物",
+        ItemStack sellIcon = icon(Material.PAPER,
+                "<#ffd166><b>出售作物与渔获 · 今日行情",
+                "<#aab8b0>打开农场出货箱出售作物与季节鱼",
                 "<#ffb4a8>今日滞销 ×0.5 <#71877a>| <#b8ffde>今日热销 ×1.3",
                 "<#aab8b0>跨季作物 ×0.8",
                 "",
-                "<#ffd166>点击前往出售"));
+                "<#ffd166>点击前往出售");
+        ItemMeta sellMeta = sellIcon.getItemMeta();
+        sellMeta.setItemModel(org.bukkit.NamespacedKey.fromString("mlc:crops/shipping_bin_icon"));
+        sellIcon.setItemMeta(sellMeta);
+        inv.setItem(SLOT_SELL, sellIcon);
         updateBalanceIcon(player, inv);
 
         player.openInventory(inv);
@@ -160,7 +210,7 @@ public final class FarmShopMenu implements Listener {
         if (event.getClickedInventory() == null || !event.getClickedInventory().equals(holder.inventory)) {
             return;
         }
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.closeInventory();
             player.sendMessage(line("<#ffb4a8>时令种子商店目前仅对管理员开放。"));
             return;
@@ -193,6 +243,36 @@ public final class FarmShopMenu implements Listener {
         if (slot == SLOT_SELL) {
             FarmSellMenu.open(player);
             return;
+        }
+        if (slot == SLOT_MYSTERY_BOX) {
+            purchase(player, holder.inventory, MYSTERY_BOX_PRICE, "时令神秘种子礼盒",
+                    cropService.itemFactory().createMysterySeedBox(1), 1);
+            return;
+        }
+        for (int i = 0; i < FERTILIZER_SLOTS.length && i < FarmFertilizer.values().length; i++) {
+            if (slot == FERTILIZER_SLOTS[i]) {
+                FarmFertilizer f = FarmFertilizer.values()[i];
+                int qty = event.getClick() == ClickType.RIGHT ? 8 : 1;
+                purchase(player, holder.inventory, f.price() * qty, f.displayName(),
+                        cropService.itemFactory().createFertilizer(f, qty), qty);
+                return;
+            }
+        }
+        for (int i = 0; i < SPRINKLER_SLOTS.length && i < FarmSprinklerTier.values().length; i++) {
+            if (slot == SPRINKLER_SLOTS[i]) {
+                FarmSprinklerTier s = FarmSprinklerTier.values()[i];
+                purchase(player, holder.inventory, s.price(), s.displayName(),
+                        cropService.itemFactory().createSprinkler(s, 1), 1);
+                return;
+            }
+        }
+
+        for (FarmDecoration type : FarmDecoration.values()) {
+            if (slot == DECORATION_SLOTS[type.ordinal()]) {
+                purchase(player, holder.inventory, type.price(), type.displayName(),
+                        cropService.itemFactory().createDecoration(type), 1);
+                return;
+            }
         }
 
         CropDefinition def = holder.seedSlots.get(slot);
@@ -273,6 +353,22 @@ public final class FarmShopMenu implements Listener {
         return item;
     }
 
+    private static ItemStack buildSupplyShopItem(ItemStack template, double price, boolean bulkRightClick) {
+        ItemMeta meta = template.getItemMeta();
+        List<Component> lore = new ArrayList<>();
+        if (meta.hasLore() && meta.lore() != null) {
+            lore.addAll(meta.lore());
+        }
+        lore.add(line(" "));
+        lore.add(line("<#71877a>价格：<#ffd166>" + formatPrice(price) + " 水晶币"));
+        lore.add(line(bulkRightClick
+                ? "<#b8ffde>左键买 1 份 <#71877a>| <#ffd166>右键买 8 份"
+                : "<#ffd166>左键点击购买"));
+        meta.lore(lore);
+        template.setItemMeta(meta);
+        return template;
+    }
+
     private static ItemStack buildToolShopItem(ItemStack template, String name, double price, String desc) {
         ItemMeta meta = template.getItemMeta();
         meta.lore(List.of(
@@ -296,6 +392,15 @@ public final class FarmShopMenu implements Listener {
     private static Economy economy() {
         RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
         return rsp != null ? rsp.getProvider() : null;
+    }
+
+    private static String seasonModel(Season season) {
+        return switch (season) {
+            case SPRING -> "mlc:crops/season_spring";
+            case SUMMER -> "mlc:crops/season_summer";
+            case AUTUMN -> "mlc:crops/season_autumn";
+            case WINTER -> "mlc:crops/season_winter";
+        };
     }
 
     private static Material seasonIcon(Season season) {

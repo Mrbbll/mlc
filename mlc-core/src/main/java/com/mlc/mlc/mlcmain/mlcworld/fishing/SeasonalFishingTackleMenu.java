@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.mlcworld.fishing;
 
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenu;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -55,7 +56,7 @@ public final class SeasonalFishingTackleMenu implements Listener {
     }
 
     public static void open(Player player) {
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.sendMessage(line("<#ffb4a8>钓具装配台目前仅对管理员开放。"));
             return;
         }
@@ -154,10 +155,10 @@ public final class SeasonalFishingTackleMenu implements Listener {
         }
 
         inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场菜单"));
-        inv.setItem(SLOT_SHOP, icon(Material.EMERALD,
+        inv.setItem(SLOT_SHOP, modelIcon("mlc:crops/farm_icon_shop",
                 "<#ffd166><b>打开钓具商店",
                 "<#aab8b0>购买鱼竿、鱼漂、鱼钩与各类鱼饵"));
-        inv.setItem(SLOT_CODEX, icon(Material.BOOK,
+        inv.setItem(SLOT_CODEX, modelIcon("mlc:crops/farm_icon_codex",
                 "<#6ad8ff><b>季节垂钓图鉴",
                 "<#aab8b0>查看 40 种原创季节鱼出没条件"));
     }
@@ -179,7 +180,7 @@ public final class SeasonalFishingTackleMenu implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.closeInventory();
             return;
         }
@@ -418,6 +419,17 @@ public final class SeasonalFishingTackleMenu implements Listener {
         }
         meta.lore(lore);
         item.setItemMeta(meta);
+    }
+
+    private static ItemStack modelIcon(String modelKey, String name, String... loreLines) {
+        ItemStack item = icon(Material.PAPER, name, loreLines);
+        NamespacedKey key = NamespacedKey.fromString(modelKey);
+        if (key != null) {
+            ItemMeta meta = item.getItemMeta();
+            meta.setItemModel(key);
+            item.setItemMeta(meta);
+        }
+        return item;
     }
 
     private static ItemStack icon(Material mat, String name, String... loreLines) {

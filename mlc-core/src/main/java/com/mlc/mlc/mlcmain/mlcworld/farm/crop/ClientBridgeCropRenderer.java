@@ -70,6 +70,34 @@ public final class ClientBridgeCropRenderer implements CropRenderer {
         }
     }
 
+    public void spawnOrUpdateSprinkler(World world, CropDatabase.SprinklerRecord rec) {
+        if (world == null || rec == null) {
+            return;
+        }
+        upsertStaticModel(rec.x(), rec.y(), rec.z(), rec.tier().placedModel());
+    }
+
+    void upsertStaticModel(int x, int y, int z, String model) {
+        int baseY = y - 1;
+        broadcastModded(CropSyncState.singleUpsert(x, baseY, z, model, false));
+        List<Player> unmodded = unmoddedViewers();
+        if (!unmodded.isEmpty()) {
+            fallback.broadcastStaticModelUpsert(unmodded, x, baseY, z, model);
+        }
+    }
+
+    public void removeStaticModel(World world, int x, int y, int z) {
+        if (world == null) {
+            return;
+        }
+        int baseY = y - 1;
+        broadcastModded(CropSyncState.singleRemove(x, baseY, z));
+        List<Player> unmodded = unmoddedViewers();
+        if (!unmodded.isEmpty()) {
+            fallback.broadcastStaticModelRemove(unmodded, x, baseY, z);
+        }
+    }
+
     public void upsertWatered(int x, int y, int z) {
         broadcastModded(CropSyncState.singleWateredUpsert(x, y, z));
         List<Player> unmodded = unmoddedViewers();
@@ -115,6 +143,10 @@ public final class ClientBridgeCropRenderer implements CropRenderer {
                 entries.add(new CropSyncState.CropEntry(
                         crop.x(), crop.y(), crop.z(), def.stageModelAt(crop.stage()), crop.watered()));
             }
+        }
+        for (CropDatabase.StaticModel sp : database.staticModels(player.getWorld().getName())) {
+            entries.add(new CropSyncState.CropEntry(
+                    sp.x(), sp.y() - 1, sp.z(), sp.model(), false));
         }
         List<CropSyncState.CropPos> watered = new ArrayList<>(wateredPositions.size());
         for (int[] pos : wateredPositions) {

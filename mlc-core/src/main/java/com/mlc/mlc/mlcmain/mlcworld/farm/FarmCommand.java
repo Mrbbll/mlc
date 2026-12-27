@@ -1,13 +1,16 @@
 package com.mlc.mlc.mlcmain.mlcworld.farm;
 
 import com.mlc.mlc.mlcmain.mlcworld.Season;
+import com.mlc.mlc.mlcmain.mlcworld.farm.artisan.FarmArtisanMenu;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropItemFactory;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.FarmToolTier;
+import com.mlc.mlc.mlcmain.mlcworld.farm.quest.FarmQuestMenu;
 import com.mlc.mlc.mlcmain.mlcworld.fishing.FishingGearConfig;
 import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishCodexMenu;
 import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishDefinition;
+import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishRecordsMenu;
 import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingService;
 import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingShopMenu;
 import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingTackleMenu;
@@ -36,11 +39,25 @@ import java.util.UUID;
  */
 public final class FarmCommand implements CommandExecutor, TabCompleter {
 
+    private static final List<String> ADMIN = List.of("give", "grow", "preview", "repaste");
+
+    public static boolean canOpen(CommandSender sender) {
+        FarmService service = FarmService.instance();
+        return sender.isOp() || (service != null && !service.config().requireOpForMenu());
+    }
+
+    static boolean allowed(boolean op, String[] args) {
+        if (op || args.length == 0) return true;
+        String sub = args[0].toLowerCase(Locale.ROOT);
+        return !ADMIN.contains(sub) && !(sub.equals("fish") && args.length > 1
+                && ("give".equalsIgnoreCase(args[1]) || "gear".equalsIgnoreCase(args[1])));
+    }
+
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
                              @NotNull String label, @NotNull String[] args) {
-        if (!sender.hasPermission("mlc.op")) {
-            sender.sendMessage(Component.text("个人农场菜单目前仅对管理员开放。", NamedTextColor.RED));
+        if (!canOpen(sender) || !allowed(sender.isOp(), args)) {
+            sender.sendMessage(Component.text("该农场操作目前仅对管理员开放。", NamedTextColor.RED));
             return true;
         }
         FarmService service = FarmService.instance();
@@ -96,6 +113,30 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
                 FarmToolUpgradeMenu.open(player);
                 yield true;
             }
+            case "quest" -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开每日季节委托板。", NamedTextColor.RED));
+                    yield true;
+                }
+                FarmQuestMenu.open(player);
+                yield true;
+            }
+            case "stats" -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开农场生涯统计。", NamedTextColor.RED));
+                    yield true;
+                }
+                FarmStatsMenu.open(player);
+                yield true;
+            }
+            case "craft" -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开农场手工作坊。", NamedTextColor.RED));
+                    yield true;
+                }
+                FarmArtisanMenu.open(player);
+                yield true;
+            }
             case "trust", "invite", "add" -> handleTrust(sender, service, args);
             case "untrust", "remove", "kick" -> handleUntrust(sender, service, args);
             case "members", "list" -> handleMembers(sender, service);
@@ -106,7 +147,10 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
             case "grow" -> handleGrow(sender, args);
             case "preview" -> handlePreview(sender, args);
             case "fish" -> handleFish(sender, args);
-            default -> false;
+            default -> {
+                sender.sendMessage(Component.text("输入 /farm 打开农场菜单。", NamedTextColor.YELLOW));
+                yield true;
+            }
         };
     }
 
@@ -279,7 +323,7 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
     }
 
     private boolean handleRepaste(CommandSender sender, FarmService service, String[] args) {
-        if (!sender.hasPermission("mlc.op")) {
+        if (!sender.isOp()) {
             sender.sendMessage(Component.text("你没有权限执行此命令。", NamedTextColor.RED));
             return true;
         }
@@ -306,7 +350,7 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
     }
 
     private boolean handleGive(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("mlc.op")) {
+        if (!sender.isOp()) {
             sender.sendMessage(Component.text("你没有权限执行此命令。", NamedTextColor.RED));
             return true;
         }
@@ -370,7 +414,7 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
     }
 
     private boolean handleGrow(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("mlc.op")) {
+        if (!sender.isOp()) {
             sender.sendMessage(Component.text("你没有权限执行此命令。", NamedTextColor.RED));
             return true;
         }
@@ -398,7 +442,7 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
     }
 
     private boolean handlePreview(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("mlc.op")) {
+        if (!sender.isOp()) {
             sender.sendMessage(Component.text("你没有权限执行此命令。", NamedTextColor.RED));
             return true;
         }
@@ -503,6 +547,14 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
             SeasonalFishingShopMenu.open(player);
             return true;
         }
+        if (args[1].equalsIgnoreCase("records")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(Component.text("该命令仅限玩家在游戏内打开鱼王纪录榜。", NamedTextColor.RED));
+                return true;
+            }
+            SeasonalFishRecordsMenu.open(player);
+            return true;
+        }
         if (args[1].equalsIgnoreCase("gear")) {
             if (!(sender instanceof Player player)) {
                 sender.sendMessage(Component.text("该命令仅限玩家在游戏内获取测试钓具。", NamedTextColor.RED));
@@ -564,25 +616,27 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage(Component.text("已发放 " + def.displayName() + " ×" + amount, NamedTextColor.GREEN));
             return true;
         }
+        if (!sender.isOp()) {
+            sender.sendMessage(Component.text("用法：/farm fish [codex | tackle | shop | records]", NamedTextColor.YELLOW));
+            return true;
+        }
         sender.sendMessage(Component.text("用法：/farm fish [codex | tackle | shop | give <鱼ID> [数量] | gear <rod|bobber|hook|bait> <ID> [数量]]", NamedTextColor.YELLOW));
         return true;
     }
 
     private static final List<String> SUBCOMMANDS =
-            List.of("menu", "shop", "sell", "upgrade", "fish", "trust", "untrust", "members", "privacy", "info", "repaste", "give", "grow", "preview");
+            List.of("menu", "shop", "sell", "upgrade", "quest", "stats", "craft", "fish", "trust", "untrust", "members", "privacy", "info", "repaste", "give", "grow", "preview");
 
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
                                                @NotNull String alias, @NotNull String[] args) {
-        if (!sender.hasPermission("mlc.op")) {
+        if (!canOpen(sender) || !allowed(sender.isOp(), args)) {
             return List.of();
         }
-        if (args.length == 0) {
-            return SUBCOMMANDS;
-        }
-        if (args.length == 1) {
-            String prefix = args[0].toLowerCase(Locale.ROOT);
-            return SUBCOMMANDS.stream().filter(s -> s.startsWith(prefix)).toList();
+        if (args.length <= 1) {
+            String prefix = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+            return SUBCOMMANDS.stream().filter(s -> sender.isOp() || !ADMIN.contains(s))
+                    .filter(s -> s.startsWith(prefix)).toList();
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 2) {
@@ -598,7 +652,8 @@ public final class FarmCommand implements CommandExecutor, TabCompleter {
                         .filter(s -> s.startsWith(prefix)).toList();
             }
             if (sub.equals("fish")) {
-                return List.of("codex", "tackle", "shop", "give", "gear").stream()
+                return List.of("codex", "tackle", "shop", "records", "give", "gear").stream()
+                        .filter(s -> allowed(sender.isOp(), new String[]{"fish", s}))
                         .filter(s -> s.startsWith(prefix)).toList();
             }
             if (sub.equals("untrust") || sub.equals("remove") || sub.equals("kick")) {

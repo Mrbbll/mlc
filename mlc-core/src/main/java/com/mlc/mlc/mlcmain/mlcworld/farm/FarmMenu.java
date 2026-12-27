@@ -4,6 +4,8 @@ import com.mlc.mlc.mlcmain.mlcworld.MlcCalendar;
 import com.mlc.mlc.mlcmain.mlcworld.MlcWorldConfig;
 import com.mlc.mlc.mlcmain.mlcworld.MlcWorldService;
 import com.mlc.mlc.mlcmain.mlcworld.WeatherState;
+import com.mlc.mlc.mlcmain.mlcworld.farm.artisan.FarmArtisanMenu;
+import com.mlc.mlc.mlcmain.mlcworld.farm.quest.FarmQuestMenu;
 import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishCodexMenu;
 import com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingTackleMenu;
 import net.kyori.adventure.text.Component;
@@ -32,16 +34,21 @@ import java.util.UUID;
 import static com.mlc.mlc.Mlc.miniMessage;
 
 /**
- * {@code /farm} 农场主菜单及子菜单（当前仅管理员 {@code mlc.op} 开放）。
+ * {@code /farm} 农场主菜单及子菜单。
  * 玩家只能通过本菜单进入或参观个人农场。
  */
 public final class FarmMenu implements Listener {
     private static final int MAIN_SIZE = 27;
+    private static final int SLOT_STATS = 1;
+    private static final int SLOT_QUEST = 3;
+    private static final int SLOT_CRAFT = 5;
+    private static final int SLOT_SELL = 7;
     private static final int SLOT_HOME = 10;
     private static final int SLOT_INFO = 12;
     private static final int SLOT_SHOP = 14;
     private static final int SLOT_VISIT = 16;
     private static final int SLOT_FISH = 19;
+    private static final int SLOT_GUIDE = 20;
     private static final int SLOT_PRIVACY = 21;
     private static final int SLOT_MEMBERS = 23;
     private static final int SLOT_TACKLE = 25;
@@ -79,7 +86,7 @@ public final class FarmMenu implements Listener {
     }
 
     public static void open(Player player) {
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.sendMessage(line("<#ffb4a8>个人农场菜单目前仅对管理员开放。"));
             return;
         }
@@ -100,7 +107,7 @@ public final class FarmMenu implements Listener {
 
         FarmPlot ownPlot = service.plotByOwner(player.getUniqueId());
         if (ownPlot == null) {
-            inv.setItem(SLOT_HOME, icon(Material.GRASS_BLOCK,
+            inv.setItem(SLOT_HOME, modelIcon("mlc:crops/farm_icon_home",
                     "<#b8ffde>创建并进入我的农场",
                     "<#aab8b0>你尚未拥有个人农场",
                     "<#aab8b0>点击后将自动分配 <#ffd166>" + service.grid().plotSize() + "x" + service.grid().plotSize() + " <#aab8b0>地皮",
@@ -108,7 +115,7 @@ public final class FarmMenu implements Listener {
                     "",
                     "<#ffd166>点击进入"));
         } else {
-            inv.setItem(SLOT_HOME, icon(Material.FARMLAND,
+            inv.setItem(SLOT_HOME, modelIcon("mlc:crops/farm_icon_home",
                     "<#b8ffde>进入我的农场",
                     "<#aab8b0>地皮编号 <#ffd166>#" + ownPlot.plotIndex(),
                     "<#aab8b0>当前状态 <#d8e3dc>" + (ownPlot.allowVisit() ? "开放参观" : "仅协作好友"),
@@ -117,52 +124,91 @@ public final class FarmMenu implements Listener {
                     "<#ffd166>点击进入"));
         }
 
+        inv.setItem(SLOT_STATS, modelIcon("mlc:crops/badge_calendar",
+                "<#b8ffde><b>农场生涯统计与历法",
+                "<#aab8b0>查看四季节气、种植进度、垂钓图鉴与财富总览",
+                "",
+                "<#ffd166>点击查看统计"));
+
+        ItemStack questIcon = icon(Material.PAPER,
+                "<#ffd166><b>每日季节委托板",
+                "<#aab8b0>每日刷新 3 份高额赏金的当季作物/渔获订单",
+                "<#aab8b0>交付后即时通过 Vault 经济领取报酬",
+                "",
+                "<#ffd166>点击查看今日委托");
+        ItemMeta qMeta = questIcon.getItemMeta();
+        qMeta.setItemModel(org.bukkit.NamespacedKey.fromString("mlc:crops/farm_quest_badge"));
+        questIcon.setItemMeta(qMeta);
+        inv.setItem(SLOT_QUEST, questIcon);
+
+        inv.setItem(SLOT_CRAFT, modelIcon("mlc:crops/farm_icon_craft",
+                "<#ffd166><b>农场手工作坊",
+                "<#aab8b0>将作物与季节鱼加工成果酱、果酒、熏鱼与花蜜",
+                "<#aab8b0>出货箱收购价值最高翻倍（×2.0）",
+                "",
+                "<#ffd166>点击打开工坊"));
+
+        inv.setItem(SLOT_SELL, modelIcon("mlc:crops/shipping_bin_icon",
+                "<#ffd166><b>农场出货箱 · 今日行情",
+                "<#aab8b0>一键出售收获的作物与当季渔获",
+                "<#71877a>实时查看今日热销与滞销清单",
+                "",
+                "<#ffd166>点击打开出货箱"));
+
         inv.setItem(SLOT_INFO, buildInfoIcon(service, ownPlot));
 
-        inv.setItem(SLOT_SHOP, icon(Material.EMERALD,
-                "<#ffd166>时令种子商店",
-                "<#aab8b0>购买当前季节适宜种植的作物种子",
-                "<#aab8b0>也可购买农场铁锄与铁制水壶",
+        inv.setItem(SLOT_SHOP, modelIcon("mlc:crops/farm_icon_shop",
+                "<#ffd166>时令种子与设施商店",
+                "<#aab8b0>购买当季种子、肥料、洒水器与农具",
+                "<#aab8b0>内置入口可直达农具升级工坊与出货箱",
                 "",
                 "<#ffd166>点击打开商店"));
 
-        inv.setItem(SLOT_VISIT, icon(Material.COMPASS,
+        inv.setItem(SLOT_VISIT, modelIcon("mlc:crops/farm_icon_visit",
                 "<#b8ffde>参观其他农场",
                 "<#aab8b0>浏览开放参观或邀请你协作的农场",
                 "",
                 "<#ffd166>点击打开列表"));
 
-        inv.setItem(SLOT_FISH, icon(Material.FISHING_ROD,
+        inv.setItem(SLOT_FISH, modelIcon("mlc:crops/farm_icon_codex",
                 "<#6ad8ff>季节垂钓图鉴",
                 "<#aab8b0>查看春夏秋冬 40 种独立季节鱼类",
                 "<#aab8b0>追踪解锁进度、出没时段与最大体长",
                 "",
                 "<#ffd166>点击打开图鉴"));
 
+        inv.setItem(SLOT_GUIDE, modelIcon("mlc:crops/farm_guide_book",
+                "<#b8ffde><b>农场百科指南",
+                "<#aab8b0>种植：/farm shop 买种子、肥料与洒水器",
+                "<#aab8b0>升级：/farm upgrade 升级铜/金/秘银锄与水壶",
+                "<#aab8b0>加工：/farm craft 酿酒、果酱、熏鱼与花蜜",
+                "<#aab8b0>垂钓：/farm fish tackle 装配鱼竿/漂/钩/饵",
+                "<#71877a>完成每日全部 3 单委托可获全勤黄金礼盒！"));
+
         if (ownPlot != null) {
             boolean open = ownPlot.allowVisit();
-            inv.setItem(SLOT_PRIVACY, icon(
-                    open ? Material.OAK_DOOR : Material.IRON_DOOR,
+            inv.setItem(SLOT_PRIVACY, modelIcon(
+                    open ? "mlc:crops/farm_icon_privacy_open" : "mlc:crops/farm_icon_privacy_closed",
                     open ? "<#b8ffde>参观权限：开放" : "<#ffb4a8>参观权限：关闭",
                     "<#aab8b0>陌生人" + (open ? "<#b8ffde>可以" : "<#ffb4a8>不可以") + "<#aab8b0>参观你的农场",
                     "<#aab8b0>协作好友始终可以进入",
                     "",
                     "<#ffd166>点击切换"));
         } else {
-            inv.setItem(SLOT_PRIVACY, icon(Material.IRON_DOOR,
+            inv.setItem(SLOT_PRIVACY, modelIcon("mlc:crops/farm_icon_privacy_closed",
                     "<#71877a>参观权限（未创建农场）",
                     "<#aab8b0>请先创建并进入你的农场"));
         }
 
         int memberCount = ownPlot == null ? 0 : service.membersOf(ownPlot).size();
-        inv.setItem(SLOT_MEMBERS, icon(Material.TOTEM_OF_UNDYING,
+        inv.setItem(SLOT_MEMBERS, modelIcon("mlc:crops/farm_icon_friends",
                 "<#b8ffde>协作好友列表",
                 "<#aab8b0>当前协作人数 <#ffd166>" + memberCount,
                 "<#71877a>添加好友：/farm trust <玩家>",
                 "",
                 "<#ffd166>点击查看与管理"));
 
-        inv.setItem(SLOT_TACKLE, icon(Material.CRAFTING_TABLE,
+        inv.setItem(SLOT_TACKLE, modelIcon("mlc:crops/farm_icon_tackle",
                 "<#6ad8ff>钓具装配与商店",
                 "<#aab8b0>自由搭配鱼竿、鱼漂、鱼钩与鱼饵",
                 "<#aab8b0>一键跳转钓具商店选购装备",
@@ -285,7 +331,7 @@ public final class FarmMenu implements Listener {
         if (event.getClickedInventory() == null || !event.getClickedInventory().equals(holder.inventory)) {
             return;
         }
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.closeInventory();
             player.sendMessage(line("<#ffb4a8>个人农场菜单目前仅对管理员开放。"));
             return;
@@ -317,6 +363,10 @@ public final class FarmMenu implements Listener {
                 player.closeInventory();
                 service.teleportHome(player);
             }
+            case SLOT_STATS -> FarmStatsMenu.open(player);
+            case SLOT_QUEST -> FarmQuestMenu.open(player);
+            case SLOT_CRAFT -> FarmArtisanMenu.open(player);
+            case SLOT_SELL -> FarmSellMenu.open(player);
             case SLOT_SHOP -> FarmShopMenu.open(player);
             case SLOT_FISH -> SeasonalFishCodexMenu.open(player);
             case SLOT_TACKLE -> SeasonalFishingTackleMenu.open(player);
@@ -432,7 +482,15 @@ public final class FarmMenu implements Listener {
             lore.add("<#aab8b0>地皮尺寸 <#d8e3dc>" + service.grid().plotSize() + "x" + service.grid().plotSize());
             lore.add("<#aab8b0>默认模式 <#d8e3dc>冒险模式（使用农场工具）");
         }
-        return icon(Material.CLOCK, "<#ffd166>农场与世界信息", lore.toArray(String[]::new));
+        String weatherModel = "mlc:crops/weather_clear";
+        if (worldService != null && worldService.currentWeather() != null) {
+            weatherModel = switch (worldService.currentWeather().condition()) {
+                case THUNDER -> "mlc:crops/weather_storm";
+                case RAIN -> "mlc:crops/weather_rain";
+                case CLEAR -> "mlc:crops/weather_clear";
+            };
+        }
+        return modelIcon(weatherModel, "<#ffd166>农场与世界信息", lore.toArray(String[]::new));
     }
 
     private static void fillListFrame(Inventory inv, int page, int totalPages) {
@@ -465,6 +523,17 @@ public final class FarmMenu implements Listener {
 
     private static Component line(String text) {
         return miniMessage.deserialize("<!i>" + text);
+    }
+
+    private static ItemStack modelIcon(String modelKey, String name, String... lore) {
+        ItemStack item = icon(Material.PAPER, name, lore);
+        org.bukkit.NamespacedKey key = org.bukkit.NamespacedKey.fromString(modelKey);
+        if (key != null) {
+            ItemMeta meta = item.getItemMeta();
+            meta.setItemModel(key);
+            item.setItemMeta(meta);
+        }
+        return item;
     }
 
     private static ItemStack icon(Material material, String name, String... lore) {

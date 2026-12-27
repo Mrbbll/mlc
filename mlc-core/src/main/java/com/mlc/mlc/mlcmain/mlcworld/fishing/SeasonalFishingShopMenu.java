@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.mlcworld.fishing;
 
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
 import com.mlc.mlc.mlcmain.mlcworld.farm.FarmMenu;
 import net.kyori.adventure.text.Component;
 import net.milkbowl.vault.economy.Economy;
@@ -69,7 +70,7 @@ public final class SeasonalFishingShopMenu implements Listener {
     }
 
     public static void open(Player player, FishingGearConfig.GearType tab) {
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.sendMessage(line("<#ffb4a8>钓具商店目前仅对管理员开放。"));
             return;
         }
@@ -88,10 +89,10 @@ public final class SeasonalFishingShopMenu implements Listener {
             inv.setItem(i, border);
         }
 
-        inv.setItem(SLOT_TAB_ROD, tabIcon(Material.FISHING_ROD, "鱼竿", FishingGearConfig.GearType.ROD == active));
-        inv.setItem(SLOT_TAB_BOBBER, tabIcon(Material.FEATHER, "鱼漂", FishingGearConfig.GearType.BOBBER == active));
-        inv.setItem(SLOT_TAB_HOOK, tabIcon(Material.TRIPWIRE_HOOK, "鱼钩", FishingGearConfig.GearType.HOOK == active));
-        inv.setItem(SLOT_TAB_BAIT, tabIcon(Material.HONEYCOMB, "鱼饵", FishingGearConfig.GearType.BAIT == active));
+        inv.setItem(SLOT_TAB_ROD, tabIcon("mlc:seasonal_gear/oak_master_rod", "鱼竿", FishingGearConfig.GearType.ROD == active));
+        inv.setItem(SLOT_TAB_BOBBER, tabIcon("mlc:seasonal_gear/jade_bobber", "鱼漂", FishingGearConfig.GearType.BOBBER == active));
+        inv.setItem(SLOT_TAB_HOOK, tabIcon("mlc:seasonal_gear/golden_king_hook", "鱼钩", FishingGearConfig.GearType.HOOK == active));
+        inv.setItem(SLOT_TAB_BAIT, tabIcon("mlc:seasonal_gear/star_shrimp_bait", "鱼饵", FishingGearConfig.GearType.BAIT == active));
 
         FishingGearConfig gear = service.gearConfig();
         FishingGearItemFactory factory = service.gearItemFactory();
@@ -140,9 +141,7 @@ public final class SeasonalFishingShopMenu implements Listener {
         }
 
         inv.setItem(SLOT_BACK, icon(Material.ARROW, "<#b8ffde>« 返回农场菜单"));
-        inv.setItem(SLOT_TACKLE, icon(Material.CRAFTING_TABLE,
-                "<#6ad8ff><b>打开钓具装配台",
-                "<#aab8b0>把买到的鱼漂、鱼钩与鱼饵装到鱼竿上"));
+        inv.setItem(SLOT_TACKLE, tabIcon("mlc:crops/farm_icon_tackle", "打开钓具装配台", false));
         updateBalance(player, inv);
 
         player.openInventory(inv);
@@ -168,7 +167,7 @@ public final class SeasonalFishingShopMenu implements Listener {
         if (event.getClickedInventory() == null || !event.getClickedInventory().equals(holder.inventory)) {
             return;
         }
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.closeInventory();
             return;
         }
@@ -262,15 +261,19 @@ public final class SeasonalFishingShopMenu implements Listener {
         inv.setItem(SLOT_BALANCE, icon(Material.GOLD_INGOT, "<#ffd166>当前余额", "<#d8e3dc>" + bal));
     }
 
-    private static ItemStack tabIcon(Material mat, String label, boolean selected) {
-        ItemStack item = icon(mat,
+    private static ItemStack tabIcon(String modelKey, String label, boolean selected) {
+        ItemStack item = icon(Material.PAPER,
                 (selected ? "<#ffd166>▶ " : "<#d8e3dc>") + "<b>" + label,
                 selected ? "<#b8ffde>当前浏览中" : "<#71877a>点击切换至" + label);
-        if (selected) {
-            ItemMeta meta = item.getItemMeta();
-            meta.setEnchantmentGlintOverride(true);
-            item.setItemMeta(meta);
+        ItemMeta meta = item.getItemMeta();
+        NamespacedKey key = NamespacedKey.fromString(modelKey);
+        if (key != null) {
+            meta.setItemModel(key);
         }
+        if (selected) {
+            meta.setEnchantmentGlintOverride(true);
+        }
+        item.setItemMeta(meta);
         return item;
     }
 

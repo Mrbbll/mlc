@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -30,12 +31,29 @@ import java.util.logging.Logger;
 public final class CropDatabase {
     private static final Logger LOGGER = Logger.getLogger("mlcworld-crop-db");
 
+    public record SprinklerRecord(int x, int y, int z, int plotIndex, FarmSprinklerTier tier) {
+        public String posKey() {
+            return CropInstance.keyOf(x, y, z);
+        }
+    }
+
+    private record Position(String world, int x, int y, int z) {}
+
+    public record Decoration(String world, int x, int y, int z, FarmDecoration type, UUID owner, long placedAt) {
+        private Position position() { return new Position(world, x, y, z); }
+    }
+
+    public record StaticModel(int x, int y, int z, String model) {}
+
+    private final Map<Position, Decoration> decorations = new HashMap<>();
     private final HikariDataSource dataSource;
     private final ExecutorService writeExecutor;
     private final Map<String, CropInstance> byPos = new HashMap<>();
     private final Map<String, int[]> wateredEmpty = new HashMap<>();
     private final Map<Long, Map<String, Integer>> dailySales = new HashMap<>();
     private final Map<Long, String> oversuppliedByDay = new HashMap<>();
+    private final Map<String, FarmFertilizer> fertilizers = new HashMap<>();
+    private final Map<String, SprinklerRecord> sprinklers = new HashMap<>();
 
     public CropDatabase(File dbFile) throws SQLException {
         if (dbFile.getParentFile() != null) {
@@ -96,6 +114,32 @@ public final class CropDatabase {
                         oversupplied_crop_id TEXT NOT NULL
                     )
                     """);
+            stmt.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS farm_fertilizers (
+                        x INTEGER NOT NULL,
+                        y INTEGER NOT NULL,
+                        z INTEGER NOT NULL,
+                        fertilizer_id TEXT NOT NULL,
+                        PRIMARY KEY (x, y, z)
+                    )
+                    """);
+            stmt.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS farm_decorations (
+                        world TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL,
+                        type TEXT NOT NULL, owner_uuid TEXT NOT NULL, placed_at INTEGER NOT NULL,
+                        PRIMARY KEY (world, x, y, z)
+                    )
+                    """);
+            stmt.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS farm_sprinklers (
+                        x INTEGER NOT NULL,
+                        y INTEGER NOT NULL,
+                        z INTEGER NOT NULL,
+                        plot_index INTEGER NOT NULL,
+                        tier TEXT NOT NULL,
+                        PRIMARY KEY (x, y, z)
+                    )
+                    """);
         }
     }
 
@@ -104,6 +148,9 @@ public final class CropDatabase {
         wateredEmpty.clear();
         dailySales.clear();
         oversuppliedByDay.clear();
+        fertilizers.clear();
+        sprinklers.clear();
+        decorations.clear();
         String sql = """
                 SELECT x, y, z, plot_index, crop_id, stage, watered, planted_day, last_grown_day
                 FROM farm_crops
@@ -145,6 +192,34 @@ public final class CropDatabase {
             try (ResultSet rs = stmt.executeQuery("SELECT epoch_day, oversupplied_crop_id FROM farm_market_state")) {
                 while (rs.next()) {
                     oversuppliedByDay.put(rs.getLong("epoch_day"), rs.getString("oversupplied_crop_id"));
+                }
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT x, y, z, fertilizer_id FROM farm_fertilizers")) {
+                while (rs.next()) {
+                    FarmFertilizer f = FarmFertilizer.fromId(rs.getString("fertilizer_id"));
+                    if (f != null) {
+                        fertilizers.put(CropInstance.keyOf(rs.getInt("x"), rs.getInt("y"), rs.getInt("z")), f);
+                    }
+                }
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT * FROM farm_decorations")) {
+                while (rs.next()) {
+                    FarmDecoration type = FarmDecoration.fromId(rs.getString("type"));
+                    if (type == null) continue;
+                    Decoration rec = new Decoration(rs.getString("world"), rs.getInt("x"), rs.getInt("y"),
+                            rs.getInt("z"), type, UUID.fromString(rs.getString("owner_uuid")), rs.getLong("placed_at"));
+                    decorations.put(rec.position(), rec);
+                }
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT x, y, z, plot_index, tier FROM farm_sprinklers")) {
+                while (rs.next()) {
+                    FarmSprinklerTier tier = FarmSprinklerTier.fromId(rs.getString("tier"));
+                    if (tier != null) {
+                        SprinklerRecord rec = new SprinklerRecord(
+                                rs.getInt("x"), rs.getInt("y"), rs.getInt("z"),
+                                rs.getInt("plot_index"), tier);
+                        sprinklers.put(rec.posKey(), rec);
+                    }
                 }
             }
         }
@@ -313,6 +388,154 @@ public final class CropDatabase {
                 LOGGER.log(Level.WARNING, "异步保存每日滞销作物失败: day=" + epochDay, e);
             }
         });
+    }
+
+    public synchronized FarmFertilizer getFertilizer(int x, int y, int z) {
+        return fertilizers.get(CropInstance.keyOf(x, y, z));
+    }
+
+    public synchronized void setFertilizer(int x, int y, int z, FarmFertilizer fertilizer) {
+        if (fertilizer == null) {
+            removeFertilizer(x, y, z);
+            return;
+        }
+        String key = CropInstance.keyOf(x, y, z);
+        fertilizers.put(key, fertilizer);
+        writeExecutor.execute(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                         "INSERT OR REPLACE INTO farm_fertilizers (x, y, z, fertilizer_id) VALUES (?, ?, ?, ?)")) {
+                ps.setInt(1, x);
+                ps.setInt(2, y);
+                ps.setInt(3, z);
+                ps.setString(4, fertilizer.id());
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                LOGGER.log(Level.WARNING, "异步保存肥料失败: " + key, e);
+            }
+        });
+    }
+
+    public synchronized boolean removeFertilizer(int x, int y, int z) {
+        String key = CropInstance.keyOf(x, y, z);
+        if (fertilizers.remove(key) == null) {
+            return false;
+        }
+        writeExecutor.execute(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement("DELETE FROM farm_fertilizers WHERE x = ? AND y = ? AND z = ?")) {
+                ps.setInt(1, x);
+                ps.setInt(2, y);
+                ps.setInt(3, z);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                LOGGER.log(Level.WARNING, "异步清理肥料失败: " + key, e);
+            }
+        });
+        return true;
+    }
+
+    public synchronized Decoration decorationAt(String world, int x, int y, int z) {
+        Decoration rec = decorations.get(new Position(world, x, y, z));
+        if (rec != null) return rec;
+        Decoration below = decorations.get(new Position(world, x, y - 1, z));
+        return below != null && below.type().height() == 2 ? below : null;
+    }
+
+    public synchronized List<StaticModel> staticModels(String world) {
+        List<StaticModel> models = new ArrayList<>(sprinklers.size() + decorations.size());
+        for (SprinklerRecord sp : sprinklers.values()) {
+            models.add(new StaticModel(sp.x(), sp.y(), sp.z(), sp.tier().placedModel()));
+        }
+        for (Decoration rec : decorations.values()) {
+            if (rec.world().equals(world)) {
+                models.add(new StaticModel(rec.x(), rec.y(), rec.z(), rec.type().placedModel()));
+            }
+        }
+        return models;
+    }
+
+    // Inventory transfers require confirmation before consuming or returning the item.
+    public synchronized boolean addDecoration(Decoration rec) {
+        for (int dy = 0; dy < rec.type().height(); dy++) {
+            int y = rec.y() + dy;
+            if (decorationAt(rec.world(), rec.x(), y, rec.z()) != null
+                    || getSprinkler(rec.x(), y, rec.z()) != null || get(rec.x(), y - 1, rec.z()) != null) return false;
+        }
+        if (!writeDecoration(rec, true)) return false;
+        decorations.put(rec.position(), rec);
+        return true;
+    }
+
+    public synchronized boolean removeDecoration(Decoration rec) {
+        if (!rec.equals(decorations.get(rec.position())) || !writeDecoration(rec, false)) return false;
+        decorations.remove(rec.position());
+        return true;
+    }
+
+    private boolean writeDecoration(Decoration rec, boolean insert) {
+        String sql = insert
+                ? "INSERT INTO farm_decorations(world,x,y,z,type,owner_uuid,placed_at) VALUES(?,?,?,?,?,?,?)"
+                : "DELETE FROM farm_decorations WHERE world=? AND x=? AND y=? AND z=? AND type=? AND owner_uuid=? AND placed_at=?";
+        try (Connection conn = dataSource.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, rec.world());
+            ps.setInt(2, rec.x());
+            ps.setInt(3, rec.y());
+            ps.setInt(4, rec.z());
+            ps.setString(5, rec.type().id());
+            ps.setString(6, rec.owner().toString());
+            ps.setLong(7, rec.placedAt());
+            return ps.executeUpdate() == 1;
+        } catch (SQLException ex) {
+            LOGGER.log(Level.WARNING, "装饰存取失败 " + rec.position(), ex);
+            return false;
+        }
+    }
+
+    public synchronized SprinklerRecord getSprinkler(int x, int y, int z) {
+        return sprinklers.get(CropInstance.keyOf(x, y, z));
+    }
+
+    public synchronized Collection<SprinklerRecord> allSprinklers() {
+        return new ArrayList<>(sprinklers.values());
+    }
+
+    public synchronized void upsertSprinkler(SprinklerRecord rec) {
+        sprinklers.put(rec.posKey(), rec);
+        writeExecutor.execute(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                         "INSERT OR REPLACE INTO farm_sprinklers (x, y, z, plot_index, tier) VALUES (?, ?, ?, ?, ?)")) {
+                ps.setInt(1, rec.x());
+                ps.setInt(2, rec.y());
+                ps.setInt(3, rec.z());
+                ps.setInt(4, rec.plotIndex());
+                ps.setString(5, rec.tier().id());
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                LOGGER.log(Level.WARNING, "异步保存洒水器失败: " + rec.posKey(), e);
+            }
+        });
+    }
+
+    public synchronized SprinklerRecord removeSprinkler(int x, int y, int z) {
+        String key = CropInstance.keyOf(x, y, z);
+        SprinklerRecord removed = sprinklers.remove(key);
+        if (removed == null) {
+            return null;
+        }
+        writeExecutor.execute(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement("DELETE FROM farm_sprinklers WHERE x = ? AND y = ? AND z = ?")) {
+                ps.setInt(1, x);
+                ps.setInt(2, y);
+                ps.setInt(3, z);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                LOGGER.log(Level.WARNING, "异步移除洒水器失败: " + key, e);
+            }
+        });
+        return removed;
     }
 
     public synchronized CropInstance remove(int x, int y, int z) throws SQLException {

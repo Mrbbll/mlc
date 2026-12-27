@@ -42,6 +42,8 @@ weather:
 
 # mlcworld 星露谷式个人地皮农场配置
 farm:
+  # 关闭后开放普通农场和钓鱼菜单，管理命令仍限 OP
+  require-op-for-menu: true
   enabled: true
   # 每人可用农场区边长（默认 128x128）
   plot-size: 128

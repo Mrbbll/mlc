@@ -165,6 +165,11 @@ final class PacketEventsCropFallback {
                 sendCropUpsert(player, crop, def, spawned);
             }
         }
+        for (CropDatabase.StaticModel sp : database.staticModels(player.getWorld().getName())) {
+            if (player.getWorld().isChunkLoaded(sp.x() >> 4, sp.z() >> 4)) {
+                sendStaticModelUpsert(player, sp.x(), sp.y() - 1, sp.z(), sp.model(), spawned);
+            }
+        }
         for (int[] pos : wateredPositions) {
             if (player.getWorld().isChunkLoaded(pos[0] >> 4, pos[2] >> 4)) {
                 sendMoisture(player, pos[0], pos[1], pos[2], true);
@@ -183,6 +188,13 @@ final class PacketEventsCropFallback {
                 // 区块重新下发后客户端旧实体已失效，直接重置状态并重新发送。
                 spawned.remove(crop.posKey());
                 sendCropUpsert(player, crop, def, spawned);
+            }
+        }
+        for (CropDatabase.StaticModel sp : database.staticModels(player.getWorld().getName())) {
+            if ((sp.x() >> 4) == chunkX && (sp.z() >> 4) == chunkZ) {
+                int baseY = sp.y() - 1;
+                spawned.remove(CropInstance.keyOf(sp.x(), baseY, sp.z()));
+                sendStaticModelUpsert(player, sp.x(), baseY, sp.z(), sp.model(), spawned);
             }
         }
         for (int[] pos : database.wateredFarmlandPositions()) {
@@ -211,6 +223,53 @@ final class PacketEventsCropFallback {
             if (!keepWet) {
                 sendMoisture(viewer, x, y, z, false);
             }
+        }
+    }
+
+    void broadcastStaticModelUpsert(Collection<Player> viewers, int x, int y, int z, String modelKey) {
+        for (Player viewer : viewers) {
+            Set<String> spawned = viewerSpawned.computeIfAbsent(viewer.getUniqueId(), k -> ConcurrentHashMap.newKeySet());
+            sendStaticModelUpsert(viewer, x, y, z, modelKey, spawned);
+        }
+    }
+
+    void broadcastStaticModelRemove(Collection<Player> viewers, int x, int y, int z) {
+        String key = CropInstance.keyOf(x, y, z);
+        VirtualEntity ve = entityByPos.get(key);
+        for (Player viewer : viewers) {
+            Set<String> spawned = viewerSpawned.get(viewer.getUniqueId());
+            if (spawned != null && spawned.remove(key) && ve != null) {
+                PacketEvents.getAPI().getPlayerManager().sendPacket(viewer,
+                        new WrapperPlayServerDestroyEntities(ve.id()));
+            }
+        }
+    }
+
+    private void sendStaticModelUpsert(Player viewer, int x, int y, int z, String modelKey, Set<String> spawned) {
+        String posKey = CropInstance.keyOf(x, y, z);
+        VirtualEntity ve = entityByPos.computeIfAbsent(posKey,
+                k -> new VirtualEntity(nextEntityId.getAndDecrement(), UUID.randomUUID()));
+        var modelItem = resolvePacketItem(modelKey);
+        var packets = PacketEvents.getAPI().getPlayerManager();
+
+        if (spawned.add(posKey)) {
+            packets.sendPacket(viewer, new WrapperPlayServerSpawnEntity(
+                    ve.id(),
+                    Optional.of(ve.uuid()),
+                    EntityTypes.ITEM_DISPLAY,
+                    new Vector3d(x + 0.5, y + CENTER_Y_OFFSET, z + 0.5),
+                    0.0f, 0.0f, 0.0f, 0,
+                    Optional.of(Vector3d.zero())
+            ));
+            packets.sendPacket(viewer, new WrapperPlayServerEntityMetadata(ve.id(), List.of(
+                    new EntityData<>(BILLBOARD_CONSTRAINTS_INDEX, EntityDataTypes.BYTE, BILLBOARD_FIXED),
+                    new EntityData<>(ITEM_STACK_INDEX, EntityDataTypes.ITEMSTACK, modelItem),
+                    new EntityData<>(ITEM_DISPLAY_TRANSFORM_INDEX, EntityDataTypes.BYTE, TRANSFORM_NONE)
+            )));
+        } else {
+            packets.sendPacket(viewer, new WrapperPlayServerEntityMetadata(ve.id(), List.of(
+                    new EntityData<>(ITEM_STACK_INDEX, EntityDataTypes.ITEMSTACK, modelItem)
+            )));
         }
     }
 

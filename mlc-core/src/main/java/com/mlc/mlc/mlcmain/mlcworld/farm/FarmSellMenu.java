@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.mlcworld.farm;
 
+import com.mlc.mlc.mlcmain.mlcworld.farm.artisan.FarmArtisanMenu;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropDefinition;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropMarketService;
 import com.mlc.mlc.mlcmain.mlcworld.farm.crop.CropService;
@@ -56,7 +57,7 @@ public final class FarmSellMenu implements Listener {
     }
 
     public static void open(Player player) {
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.sendMessage(line("<#ffb4a8>作物出售功能目前仅对管理员开放。"));
             return;
         }
@@ -124,7 +125,7 @@ public final class FarmSellMenu implements Listener {
         }
 
         event.setCancelled(true);
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             returnUnsold(player, holder.inventory);
             player.closeInventory();
             return;
@@ -183,6 +184,7 @@ public final class FarmSellMenu implements Listener {
         int totalCount = 0;
         Map<String, Integer> soldByCrop = new LinkedHashMap<>();
         Map<String, Integer> soldByFish = new LinkedHashMap<>();
+        Map<String, Integer> soldByArtisan = new LinkedHashMap<>();
         SeasonalFishingService fishingService = SeasonalFishingService.instance();
 
         List<SlotRef> refs = new ArrayList<>();
@@ -228,7 +230,17 @@ public final class FarmSellMenu implements Listener {
                     totalCount += amount;
                     soldByFish.merge(fishId, amount, Integer::sum);
                     ref.inventory.setItem(ref.slot, null);
+                    continue;
                 }
+            }
+            double artisanUnit = FarmArtisanMenu.artisanValue(stack);
+            if (artisanUnit > 0.0) {
+                String label = FarmArtisanMenu.artisanDisplayLabel(stack);
+                int amount = stack.getAmount();
+                totalEarned += artisanUnit * amount;
+                totalCount += amount;
+                soldByArtisan.merge(label, amount, Integer::sum);
+                ref.inventory.setItem(ref.slot, null);
             }
         }
 
@@ -262,6 +274,9 @@ public final class FarmSellMenu implements Listener {
                 String name = def != null ? def.displayName() : entry.getKey();
                 summary.add(name + " ×" + entry.getValue());
             }
+        }
+        for (Map.Entry<String, Integer> entry : soldByArtisan.entrySet()) {
+            summary.add(entry.getKey() + " ×" + entry.getValue());
         }
 
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.15f);

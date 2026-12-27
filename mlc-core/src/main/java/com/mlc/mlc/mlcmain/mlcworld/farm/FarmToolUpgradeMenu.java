@@ -51,7 +51,7 @@ public final class FarmToolUpgradeMenu implements Listener {
     }
 
     public static void open(Player player) {
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.sendMessage(line("<#ffb4a8>农具升级功能目前仅对管理员开放。"));
             return;
         }
@@ -169,7 +169,7 @@ public final class FarmToolUpgradeMenu implements Listener {
         if (event.getClickedInventory() == null || !event.getClickedInventory().equals(holder.inventory)) {
             return;
         }
-        if (!player.hasPermission("mlc.op")) {
+        if (!FarmCommand.canOpen(player)) {
             player.closeInventory();
             return;
         }

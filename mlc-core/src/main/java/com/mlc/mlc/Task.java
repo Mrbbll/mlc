@@ -174,6 +174,9 @@ public class Task {
         Bukkit.getPluginManager().registerEvents(new FarmShopMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new FarmSellMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new com.mlc.mlc.mlcmain.mlcworld.farm.FarmToolUpgradeMenu(), instance);
+        Bukkit.getPluginManager().registerEvents(new com.mlc.mlc.mlcmain.mlcworld.farm.FarmStatsMenu(), instance);
+        com.mlc.mlc.mlcmain.mlcworld.farm.artisan.FarmArtisanMenu.initKeys(instance);
+        Bukkit.getPluginManager().registerEvents(new com.mlc.mlc.mlcmain.mlcworld.farm.artisan.FarmArtisanMenu(), instance);
         Bukkit.getPluginManager().registerEvents(new CropListener(), instance);
         MailService.init();
         Bukkit.getPluginManager().registerEvents(new Maillistener(), instance);

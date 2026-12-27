@@ -37,6 +37,38 @@ public final class CropListener implements Listener {
         ItemStack handItem = event.getItem();
         String seedId = service.itemFactory().seedCropId(handItem);
         String toolId = service.itemFactory().toolId(handItem);
+        FarmFertilizer fert = service.itemFactory().fertilizer(handItem);
+        FarmSprinklerTier sprinkler = service.itemFactory().sprinklerTier(handItem);
+        FarmDecoration decoration = service.itemFactory().decoration(handItem);
+        String giftBox = service.itemFactory().giftBoxType(handItem);
+
+        if (event.getAction() == Action.RIGHT_CLICK_AIR || (event.getAction() == Action.RIGHT_CLICK_BLOCK
+                && event.useInteractedBlock() != org.bukkit.event.Event.Result.DENY)) {
+            Block ground = event.getClickedBlock();
+            if (service.inFarmWorld(player) && (player.isSneaking() || handItem == null || handItem.getType().isAir()
+                    || CropItemFactory.TOOL_WATERING_CAN.equals(toolId))) {
+                CropDatabase.Decoration hit = findDecoration(service, player, ground);
+                if (hit != null) {
+                    event.setCancelled(true);
+                    service.interactDecoration(player, hit, handItem);
+                    return;
+                }
+            }
+            if (decoration != null && ground != null) {
+                event.setCancelled(true);
+                if (event.getBlockFace() == org.bukkit.block.BlockFace.UP) {
+                    service.placeDecoration(player, ground, decoration, handItem);
+                }
+                return;
+            }
+        }
+
+        // 右键开启农场礼盒（支持在农场和大厅任意处开启）
+        if ((event.getAction() == Action.RIGHT_CLICK_AIR || event.getAction() == Action.RIGHT_CLICK_BLOCK) && giftBox != null) {
+            event.setCancelled(true);
+            openGiftBox(player, service, handItem, giftBox);
+            return;
+        }
 
         // 任何在非 mlcworld 世界使用农场种子/工具的行为都直接拦截
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK || event.getAction() == Action.RIGHT_CLICK_AIR) {
@@ -47,9 +79,10 @@ public final class CropListener implements Listener {
                 if (seedId != null) {
                     event.setCancelled(true);
                     player.sendActionBar(Component.text("该种子只能在 mlcworld 农场世界种植。", NamedTextColor.RED));
-                } else if (CropItemFactory.TOOL_HOE.equals(toolId) || CropItemFactory.TOOL_WATERING_CAN.equals(toolId)) {
+                } else if (CropItemFactory.TOOL_HOE.equals(toolId) || CropItemFactory.TOOL_WATERING_CAN.equals(toolId)
+                        || fert != null || sprinkler != null || decoration != null) {
                     event.setCancelled(true);
-                    player.sendActionBar(Component.text("农场工具只能在 mlcworld 农场世界使用。", NamedTextColor.RED));
+                    player.sendActionBar(Component.text("农场工具与设施只能在 mlcworld 农场世界使用。", NamedTextColor.RED));
                 }
                 return;
             }
@@ -59,11 +92,26 @@ public final class CropListener implements Listener {
         if ((event.getAction() == Action.RIGHT_CLICK_AIR || event.getAction() == Action.RIGHT_CLICK_BLOCK)
                 && CropItemFactory.TOOL_WATERING_CAN.equals(toolId)
                 && isWaterRefillTarget(player, event.getClickedBlock(), event.getBlockFace())) {
-            int cap = service.itemFactory().canCapacity(handItem);
-            service.itemFactory().setWaterLevel(handItem, cap);
-            player.playSound(player.getLocation(), Sound.ITEM_BUCKET_FILL, 0.7f, 1.2f);
-            player.sendActionBar(Component.text("水壶已装满（" + cap + "/" + cap + "）。", NamedTextColor.AQUA));
+            CropService.refillCan(player, service.itemFactory(), handItem);
             event.setCancelled(true);
+            return;
+        }
+
+        if (event.getAction() == Action.RIGHT_CLICK_AIR) {
+            Block rayFarmland = findCropFarmlandAlongSight(player, service);
+            if (rayFarmland != null) {
+                CropInstance rayCrop = service.database().get(rayFarmland.getX(), rayFarmland.getY(), rayFarmland.getZ());
+                if (rayCrop != null) {
+                    event.setCancelled(true);
+                    if (player.isSneaking() && CropItemFactory.TOOL_HOE.equals(toolId)) {
+                        service.uproot(player, rayFarmland, rayCrop);
+                    } else if (CropItemFactory.TOOL_WATERING_CAN.equals(toolId)) {
+                        service.water(player, rayFarmland, handItem);
+                    } else {
+                        service.interactCrop(player, rayFarmland, rayCrop);
+                    }
+                }
+            }
             return;
         }
 
@@ -76,8 +124,28 @@ public final class CropListener implements Listener {
             return;
         }
 
+        // 先检查是否点击了已放置的自动洒水器
+        if (service.pickupSprinkler(player, clicked)) {
+            event.setCancelled(true);
+            return;
+        }
+
+        // 放置自动洒水器
+        if (sprinkler != null) {
+            if (service.placeSprinkler(player, clicked, handItem)) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+
         // 玩家可能点到了作物上方的空气或下方的耕地；统一以耕地坐标查找作物实例
         Block farmlandBlock = clicked.getType() == Material.FARMLAND ? clicked : null;
+        if (fert != null && farmlandBlock != null) {
+            if (service.applyFertilizer(player, farmlandBlock, handItem)) {
+                event.setCancelled(true);
+            }
+            return;
+        }
         CropInstance crop = farmlandBlock != null
                 ? service.database().get(farmlandBlock.getX(), farmlandBlock.getY(), farmlandBlock.getZ())
                 : null;
@@ -178,6 +246,38 @@ public final class CropListener implements Listener {
         }
     }
 
+    private CropDatabase.Decoration findDecoration(CropService service, Player player, Block ground) {
+        if (ground != null && ground.getY() + 1 < ground.getWorld().getMaxHeight()) {
+            var direct = service.decorationAt(ground.getRelative(org.bukkit.block.BlockFace.UP));
+            if (direct != null) return direct;
+        }
+        var ray = new org.bukkit.util.BlockIterator(player, 5);
+        while (ray.hasNext()) {
+            Block cell = ray.next();
+            var hit = service.decorationAt(cell);
+            if (hit != null) return hit;
+            if (!cell.isPassable()) break;
+        }
+        return null;
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPlace(org.bukkit.event.block.BlockPlaceEvent event) {
+        CropService service = CropService.instance();
+        if (service != null && service.decorationAt(event.getBlockPlaced()) != null) event.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBreak(org.bukkit.event.block.BlockBreakEvent event) {
+        CropService service = CropService.instance();
+        Block base = event.getBlock();
+        if (service != null && base.getY() + 1 < base.getWorld().getMaxHeight()
+                && service.decorationAt(base.getRelative(org.bukkit.block.BlockFace.UP)) != null) {
+            event.setCancelled(true);
+            event.getPlayer().sendActionBar(Component.text("请先空手右键收回装饰。", NamedTextColor.YELLOW));
+        }
+    }
+
     private boolean isWaterRefillTarget(Player player, Block clicked, org.bukkit.block.BlockFace face) {
         Block eyeTarget = player.getTargetBlockExact(6, org.bukkit.FluidCollisionMode.ALWAYS);
         if (isWaterSource(eyeTarget)) {
@@ -196,6 +296,97 @@ public final class CropListener implements Listener {
             }
         }
         return false;
+    }
+
+    private Block findCropFarmlandAlongSight(Player player, CropService service) {
+        org.bukkit.Location eye = player.getEyeLocation();
+        org.bukkit.util.Vector dir = eye.getDirection().normalize();
+        org.bukkit.World world = player.getWorld();
+        int lastX = Integer.MIN_VALUE;
+        int lastY = Integer.MIN_VALUE;
+        int lastZ = Integer.MIN_VALUE;
+        for (double dist = 0.5; dist <= 5.0; dist += 0.25) {
+            org.bukkit.Location sample = eye.clone().add(dir.clone().multiply(dist));
+            int bx = sample.getBlockX();
+            int by = sample.getBlockY();
+            int bz = sample.getBlockZ();
+            if (bx == lastX && by == lastY && bz == lastZ) {
+                continue;
+            }
+            lastX = bx;
+            lastY = by;
+            lastZ = bz;
+            Block cur = world.getBlockAt(bx, by, bz);
+            if (!cur.isPassable()) {
+                // 视线被实心方块阻挡（如地面/围栏）
+                return cur.getType() == Material.FARMLAND
+                        && service.database().get(bx, by, bz) != null ? cur : null;
+            }
+            // 检查正下方 1 格或 2 格的耕地（兼容 1 格与 2 格高作物）
+            for (int dy = 1; dy <= 2; dy++) {
+                if (service.database().get(bx, by - dy, bz) != null) {
+                    Block below = world.getBlockAt(bx, by - dy, bz);
+                    if (below.getType() == Material.FARMLAND) {
+                        return below;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private void openGiftBox(Player player, CropService service, ItemStack boxItem, String giftType) {
+        if (player.getGameMode() != org.bukkit.GameMode.CREATIVE) {
+            boxItem.setAmount(boxItem.getAmount() - 1);
+        }
+        java.util.concurrent.ThreadLocalRandom rng = java.util.concurrent.ThreadLocalRandom.current();
+        if (CropItemFactory.GIFT_GOLDEN.equals(giftType)) {
+            int bonusCoins = 200 + rng.nextInt(251);
+            var rsp = org.bukkit.Bukkit.getServicesManager().getRegistration(net.milkbowl.vault.economy.Economy.class);
+            if (rsp != null && rsp.getProvider() != null) {
+                rsp.getProvider().depositPlayer(player, bonusCoins);
+            }
+            FarmFertilizer[] ferts = FarmFertilizer.values();
+            FarmFertilizer pickedFert = ferts[rng.nextInt(ferts.length)];
+            int fertQty = 2 + rng.nextInt(3);
+            giveItem(player, service.itemFactory().createFertilizer(pickedFert, fertQty));
+
+            String baitInfo = "";
+            var fishService = com.mlc.mlc.mlcmain.mlcworld.fishing.SeasonalFishingService.instance();
+            if (fishService != null) {
+                var baits = new java.util.ArrayList<>(fishService.gearConfig().allBaits());
+                if (!baits.isEmpty()) {
+                    var pickedBait = baits.get(rng.nextInt(baits.size()));
+                    int baitQty = 2 + rng.nextInt(3);
+                    giveItem(player, fishService.gearItemFactory().createBait(pickedBait, baitQty));
+                    baitInfo = "、" + pickedBait.displayName() + " ×" + baitQty;
+                }
+            }
+            player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.85f, 1.25f);
+            player.getWorld().spawnParticle(org.bukkit.Particle.END_ROD, player.getLocation().add(0, 1.2, 0), 20, 0.4, 0.4, 0.4, 0.05);
+            player.sendMessage(Component.text("[黄金礼盒] 开启获得：+" + bonusCoins + " 水晶币、"
+                    + pickedFert.displayName() + " ×" + fertQty + baitInfo + "！", NamedTextColor.GOLD));
+        } else if (CropItemFactory.GIFT_MYSTERY_SEED.equals(giftType)) {
+            var crops = service.registry().cropsForSeason(service.currentSeason());
+            if (!crops.isEmpty()) {
+                var picked = crops.get(rng.nextInt(crops.size()));
+                int qty = 6 + rng.nextInt(5);
+                giveItem(player, service.itemFactory().createSeed(picked, qty));
+                String extra = "";
+                if (rng.nextDouble() < 0.35) {
+                    giveItem(player, service.itemFactory().createFertilizer(FarmFertilizer.QUALITY, 2));
+                    extra = " + 品质星光肥 ×2";
+                }
+                player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.3f);
+                player.getWorld().spawnParticle(org.bukkit.Particle.HAPPY_VILLAGER, player.getLocation().add(0, 1.1, 0), 16, 0.4, 0.3, 0.4, 0.03);
+                player.sendMessage(Component.text("[神秘种子礼盒] 开出了 " + picked.displayName() + "种子 ×" + qty + extra + "！", NamedTextColor.GREEN));
+            }
+        }
+    }
+
+    private static void giveItem(Player player, ItemStack item) {
+        var overflow = player.getInventory().addItem(item);
+        overflow.values().forEach(rest -> player.getWorld().dropItemNaturally(player.getLocation(), rest));
     }
 
     private boolean isWaterSource(Block block) {

@@ -39,6 +39,7 @@ public record MlcWorldConfig(
 ) {
     public record FarmConfig(
             boolean enabled,
+            boolean requireOpForMenu,
             int plotSize,
             int plotSpacing,
             int baseY,
@@ -136,6 +137,7 @@ public record MlcWorldConfig(
 
         FarmConfig farm = new FarmConfig(
                 farmEnabled,
+                cfg.getBoolean("farm.require-op-for-menu", true),
                 plotSize,
                 plotSpacing,
                 baseY,

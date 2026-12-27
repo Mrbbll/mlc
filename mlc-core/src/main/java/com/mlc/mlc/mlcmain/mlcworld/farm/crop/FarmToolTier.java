@@ -97,6 +97,29 @@ public enum FarmToolTier {
         };
     }
 
+    public String hoeModel() {
+        return switch (this) {
+            case IRON -> "mlc:crops/farm_hoe";
+            case COPPER -> "mlc:crops/farm_hoe_copper";
+            case GOLD -> "mlc:crops/farm_hoe_gold";
+            case IRIDIUM -> "mlc:crops/farm_hoe_iridium";
+        };
+    }
+
+    public String canModel() {
+        return canModel(false);
+    }
+
+    public String canModel(boolean empty) {
+        String base = switch (this) {
+            case IRON -> "mlc:crops/watering_can";
+            case COPPER -> "mlc:crops/watering_can_copper";
+            case GOLD -> "mlc:crops/watering_can_gold";
+            case IRIDIUM -> "mlc:crops/watering_can_iridium";
+        };
+        return empty ? base + "_empty" : base;
+    }
+
     public FarmToolTier next() {
         FarmToolTier[] vals = values();
         int idx = ordinal() + 1;

@@ -35,7 +35,7 @@ public final class CropRegistry {
         return loadFrom(cfg, plugin.getLogger());
     }
 
-    boolean loadFrom(FileConfiguration cfg, Logger logger) {
+    public boolean loadFrom(FileConfiguration cfg, Logger logger) {
         ConfigurationSection section = cfg.getConfigurationSection("crops");
         if (section == null) {
             if (logger != null) {

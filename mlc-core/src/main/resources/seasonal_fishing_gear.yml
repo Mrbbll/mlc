@@ -12,7 +12,7 @@ rods:
     description: "轻巧顺手的入门竹竿，仅支持装配鱼饵。"
     price: 60.0
     material: FISHING_ROD
-    item-model: ""
+    item-model: "mlc:seasonal_gear/bamboo_rod"
     color: "#8ce89b"
     glint: false
     allow-bobber: false
@@ -29,7 +29,7 @@ rods:
     description: "韧性出色的进阶钓竿，支持装配鱼漂与鱼饵。"
     price: 350.0
     material: FISHING_ROD
-    item-model: ""
+    item-model: "mlc:seasonal_gear/fiberglass_rod"
     color: "#76baff"
     glint: false
     allow-bobber: true
@@ -46,7 +46,7 @@ rods:
     description: "精雕橡木打造的满配专业钓竿，开放鱼漂、鱼钩、鱼饵三槽。"
     price: 1200.0
     material: FISHING_ROD
-    item-model: ""
+    item-model: "mlc:seasonal_gear/oak_master_rod"
     color: "#ffd166"
     glint: false
     allow-bobber: true
@@ -63,7 +63,7 @@ rods:
     description: "流淌着星尘光泽的顶级钓竿，三槽全开并大幅提升鱼王与高星几率。"
     price: 3800.0
     material: FISHING_ROD
-    item-model: ""
+    item-model: "mlc:seasonal_gear/starlight_rod"
     color: "#c792ff"
     glint: true
     allow-bobber: true
@@ -75,13 +75,30 @@ rods:
     quality-bonus: 0.24
     size-bonus: 0.18
 
+  moonlight_rod:
+    name: "月华琉璃竿"
+    description: "缀满冰蓝月辉的终极收藏钓竿，三槽全开且对各季传说鱼王具有无与伦比的亲和力。"
+    price: 6800.0
+    material: FISHING_ROD
+    item-model: "mlc:seasonal_gear/moonlight_rod"
+    color: "#9cd0ff"
+    glint: true
+    allow-bobber: true
+    allow-hook: true
+    allow-bait: true
+    wait-reduction: 0.48
+    rare-bonus: 0.50
+    legendary-bonus: 0.55
+    quality-bonus: 0.32
+    size-bonus: 0.24
+
 bobbers:
   cork_bobber:
     name: "软木轻漂"
     description: "轻盈灵敏的传统软木浮漂，有效缩短咬钩等待。"
     price: 80.0
     material: OAK_BUTTON
-    item-model: ""
+    item-model: "mlc:seasonal_gear/cork_bobber"
     color: "#e6c385"
     glint: false
     wait-reduction: 0.10
@@ -96,7 +113,7 @@ bobbers:
     description: "轻若无物的羽翎浮漂，大幅提速并吸引更大体型的鱼。"
     price: 220.0
     material: FEATHER
-    item-model: ""
+    item-model: "mlc:seasonal_gear/feather_bobber"
     color: "#f2fbff"
     glint: false
     wait-reduction: 0.20
@@ -111,7 +128,7 @@ bobbers:
     description: "散发柔光的夜钓浮漂，显著吸引稀有夜行鱼类并伴随星光水花。"
     price: 480.0
     material: GLOWSTONE_DUST
-    item-model: ""
+    item-model: "mlc:seasonal_gear/glow_bobber"
     color: "#ffe478"
     glint: true
     wait-reduction: 0.12
@@ -126,7 +143,7 @@ bobbers:
     description: "温润玉雕浮漂，兼具迅捷咬钩与高星品质加成。"
     price: 950.0
     material: EMERALD
-    item-model: ""
+    item-model: "mlc:seasonal_gear/jade_bobber"
     color: "#6ee0b5"
     glint: true
     wait-reduction: 0.25
@@ -136,13 +153,28 @@ bobbers:
     size-bonus: 0.10
     particle: "HAPPY_VILLAGER"
 
+  prism_bobber:
+    name: "棱镜彩虹漂"
+    description: "折射七彩虹光的水晶浮漂，兼具极速咬钩、高星品质与鱼王引力。"
+    price: 1800.0
+    material: AMETHYST_SHARD
+    item-model: "mlc:seasonal_gear/prism_bobber"
+    color: "#b5fff7"
+    glint: true
+    wait-reduction: 0.30
+    rare-bonus: 0.28
+    legendary-bonus: 0.25
+    quality-bonus: 0.20
+    size-bonus: 0.14
+    particle: "END_ROD"
+
 hooks:
   barbed_hook:
     name: "倒刺精钩"
     description: "精密倒刺设计，更容易牢牢挂住大体型记录鱼。"
     price: 120.0
     material: TRIPWIRE_HOOK
-    item-model: ""
+    item-model: "mlc:seasonal_gear/barbed_hook"
     color: "#d8e3dc"
     glint: false
     wait-reduction: 0.0
@@ -156,7 +188,7 @@ hooks:
     description: "泛着银白光泽的星纹鱼钩，大幅提高银星与金星品质几率。"
     price: 360.0
     material: IRON_NUGGET
-    item-model: ""
+    item-model: "mlc:seasonal_gear/silver_hook"
     color: "#bfe3ff"
     glint: false
     wait-reduction: 0.05
@@ -170,7 +202,7 @@ hooks:
     description: "雕刻幸运纹样的轻巧鱼钩，稀有与传说鱼种更易上钩。"
     price: 720.0
     material: AMETHYST_SHARD
-    item-model: ""
+    item-model: "mlc:seasonal_gear/lucky_hook"
     color: "#8ce89b"
     glint: true
     wait-reduction: 0.05
@@ -184,7 +216,7 @@ hooks:
     description: "专为各季传说鱼王锻造的黄金鱼钩，传说鱼权重飙升。"
     price: 1600.0
     material: GOLD_NUGGET
-    item-model: ""
+    item-model: "mlc:seasonal_gear/golden_king_hook"
     color: "#ffd166"
     glint: true
     wait-reduction: 0.08
@@ -193,13 +225,27 @@ hooks:
     quality-bonus: 0.15
     size-bonus: 0.16
 
+  dragon_hook:
+    name: "沧龙秘钩"
+    description: "铭刻青金龙鳞秘纹的传奇弯钩，大幅突破巨型体长与传说鱼王上限。"
+    price: 2800.0
+    material: PRISMARINE_SHARD
+    item-model: "mlc:seasonal_gear/dragon_hook"
+    color: "#6ee0b5"
+    glint: true
+    wait-reduction: 0.12
+    rare-bonus: 0.40
+    legendary-bonus: 0.80
+    quality-bonus: 0.22
+    size-bonus: 0.25
+
 baits:
   earthworm_bait:
     name: "活蚯蚓饵"
     description: "新鲜肥美的通用活饵，明显加快鱼群咬钩节奏。"
     price: 8.0
     material: STRING
-    item-model: ""
+    item-model: "mlc:seasonal_gear/earthworm_bait"
     color: "#ffad99"
     glint: false
     wait-reduction: 0.15
@@ -214,7 +260,7 @@ baits:
     description: "拌入农场花蜜的香甜饵团，提升高星渔获概率。"
     price: 18.0
     material: HONEYCOMB
-    item-model: ""
+    item-model: "mlc:seasonal_gear/honey_dough_bait"
     color: "#ffe078"
     glint: false
     wait-reduction: 0.08
@@ -229,7 +275,7 @@ baits:
     description: "蕴含微弱水雾气息的奇异鱼饵，晴天也能吸引雨天限定鱼上钩！"
     price: 35.0
     material: PRISMARINE_CRYSTALS
-    item-model: ""
+    item-model: "mlc:seasonal_gear/rain_lure_bait"
     color: "#6ad8ff"
     glint: true
     wait-reduction: 0.10
@@ -244,7 +290,7 @@ baits:
     description: "萃取当季草木芬芳的秘制鱼饵，提速且大幅提升稀有鱼出现率。"
     price: 45.0
     material: SLIME_BALL
-    item-model: ""
+    item-model: "mlc:seasonal_gear/seasonal_aroma_bait"
     color: "#b8ffde"
     glint: false
     wait-reduction: 0.20
@@ -259,7 +305,7 @@ baits:
     description: "以微光嫩虾调制的奢华钓饵，对传说鱼王与超大体型有极强吸引力。"
     price: 60.0
     material: GLOW_INK_SAC
-    item-model: ""
+    item-model: "mlc:seasonal_gear/star_shrimp_bait"
     color: "#c792ff"
     glint: true
     wait-reduction: 0.12
@@ -268,3 +314,18 @@ baits:
     quality-bonus: 0.18
     size-bonus: 0.14
     ignore-weather: false
+
+  royal_jelly_bait:
+    name: "蜂王浆秘饵"
+    description: "由农场百花王浆凝炼而成的顶级鱼饵，无视晴雨限制且全属性拉满。"
+    price: 95.0
+    material: HONEY_BOTTLE
+    item-model: "mlc:seasonal_gear/royal_jelly_bait"
+    color: "#ffd166"
+    glint: true
+    wait-reduction: 0.25
+    rare-bonus: 0.45
+    legendary-bonus: 0.65
+    quality-bonus: 0.25
+    size-bonus: 0.18
+    ignore-weather: true

@@ -1,5 +1,6 @@
 package com.mlc.mlc;
 
+import com.mlc.mlc.mlcmain.mlcworld.farm.FarmCommand;
 import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.command.Command;
@@ -19,8 +20,14 @@ final class ExecutorCommand extends Command implements BasicCommand {
 
     ExecutorCommand(String name, String description, String usage, String permission, CommandExecutor executor) {
         super(name, description, usage, List.of());
-        setPermission(permission);
+        // Farm access depends on the active world config, including after reload.
+        setPermission(executor instanceof FarmCommand ? null : permission);
         this.executor = executor;
+    }
+
+    @Override
+    public boolean canUse(CommandSender sender) {
+        return executor instanceof FarmCommand ? FarmCommand.canOpen(sender) : BasicCommand.super.canUse(sender);
     }
 
     @Override
