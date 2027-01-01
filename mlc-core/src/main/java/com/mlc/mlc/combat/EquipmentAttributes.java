@@ -1,5 +1,7 @@
 package com.mlc.mlc.combat;
 
+import com.mlc.mlc.totalassault.reforge.ReforgeData;
+import com.mlc.mlc.totalassault.reforge.ReforgeRoller;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
@@ -25,22 +27,31 @@ public final class EquipmentAttributes {
     private final NamespacedKey defenseType;
     private final NamespacedKey criticalChance;
     private final NamespacedKey criticalDamage;
+    private final NamespacedKey reforgeAffixes;
 
     public EquipmentAttributes(JavaPlugin plugin) {
         this(
                 new NamespacedKey(plugin, ATTACK_TYPE_KEY),
                 new NamespacedKey(plugin, DEFENSE_TYPE_KEY),
                 new NamespacedKey(plugin, CRITICAL_CHANCE_KEY),
-                new NamespacedKey(plugin, CRITICAL_DAMAGE_KEY)
+                new NamespacedKey(plugin, CRITICAL_DAMAGE_KEY),
+                ReforgeData.affixesKey(plugin)
         );
     }
 
     EquipmentAttributes(NamespacedKey attackType, NamespacedKey defenseType,
                         NamespacedKey criticalChance, NamespacedKey criticalDamage) {
+        this(attackType, defenseType, criticalChance, criticalDamage, null);
+    }
+
+    EquipmentAttributes(NamespacedKey attackType, NamespacedKey defenseType,
+                        NamespacedKey criticalChance, NamespacedKey criticalDamage,
+                        NamespacedKey reforgeAffixes) {
         this.attackType = attackType;
         this.defenseType = defenseType;
         this.criticalChance = criticalChance;
         this.criticalDamage = criticalDamage;
+        this.reforgeAffixes = reforgeAffixes;
     }
 
     public CombatAttributes.Attacker read(Entity damager) {
@@ -53,13 +64,82 @@ public final class EquipmentAttributes {
 
     public CombatAttributes.Attacker read(ItemStack item) {
         if (item == null || item.getType().isAir() || !item.hasItemMeta()) {
-            return new CombatAttributes.Attacker(CombatTypes.Attack.NONE, 0.1, 1.5);
+            return new CombatAttributes.Attacker(CombatTypes.Attack.NONE, 0.0, 1.0);
         }
         PersistentDataContainer data = item.getItemMeta().getPersistentDataContainer();
         CombatTypes.Attack attack = CombatTypes.Attack.parse(data.get(attackType, PersistentDataType.STRING));
-        double chance = number(data.get(criticalChance, PersistentDataType.DOUBLE), 0.1);
-        double damage = number(data.get(criticalDamage, PersistentDataType.DOUBLE), 1.5);
-        return new CombatAttributes.Attacker(attack, Math.clamp(chance, 0, 1), Math.max(1, damage));
+        double chance = number(data.get(criticalChance, PersistentDataType.DOUBLE), 0.0);
+        double critMult = number(data.get(criticalDamage, PersistentDataType.DOUBLE), 1.0);
+        double flatDmg = 0.0;
+        double flatCritDmg = 0.0;
+        double atkBonus = 0.0;
+        double stability = 0.0;
+        double stunEff = 0.0;
+        double dodgeRes = 0.0;
+        if (reforgeAffixes != null) {
+            for (ReforgeRoller.Affix affix : ReforgeData.read(item, reforgeAffixes)) {
+                switch (affix.stat()) {
+                    case CRIT_CHANCE -> chance += affix.value();
+                    case CRIT_MULTIPLIER -> critMult += Math.max(0.0, affix.value() - 1.0);
+                    case CRIT_DAMAGE -> flatCritDmg += affix.value();
+                    case BASE_DAMAGE -> flatDmg += affix.value();
+                    case ATTACK_BONUS -> atkBonus += affix.value();
+                    case STABILITY -> stability += affix.value();
+                    case STUN_EFFICIENCY -> stunEff += affix.value();
+                    case DODGE_RESISTANCE -> dodgeRes += affix.value();
+                    default -> { }
+                }
+            }
+        }
+        return new CombatAttributes.Attacker(
+                attack,
+                Math.max(0.0, chance),
+                Math.max(1.0, critMult),
+                Math.max(0.0, flatDmg),
+                Math.max(0.0, flatCritDmg),
+                Math.max(0.0, atkBonus),
+                Math.max(0.0, stability),
+                Math.max(0.0, stunEff),
+                Math.max(0.0, dodgeRes)
+        );
+    }
+
+    /** 读取受击实体的完整防御属性（头盔防御类型 + 全身四件防具的洗练词条累加）。 */
+    public CombatAttributes.Defender readDefenseAttributes(LivingEntity entity) {
+        if (entity == null) return CombatAttributes.Defender.DEFAULT;
+        EntityEquipment equipment = entity.getEquipment();
+        if (equipment == null) return CombatAttributes.Defender.DEFAULT;
+        CombatTypes.Defense defense = readDefense(equipment.getHelmet());
+        double critRes = 0.0;
+        double critMultRes = 0.0;
+        double dmgReduce = 0.0;
+        double healBonus = 0.0;
+        double dodge = 0.0;
+        double flatReduce = 0.0;
+        if (reforgeAffixes != null) {
+            for (ItemStack armor : equipment.getArmorContents()) {
+                for (ReforgeRoller.Affix affix : ReforgeData.read(armor, reforgeAffixes)) {
+                    switch (affix.stat()) {
+                        case CRIT_RESISTANCE -> critRes += affix.value();
+                        case CRIT_MULT_RESISTANCE -> critMultRes += affix.value();
+                        case DAMAGE_REDUCTION -> dmgReduce += affix.value();
+                        case HEALING_BONUS -> healBonus += affix.value();
+                        case DODGE_CHANCE -> dodge += affix.value();
+                        case FLAT_DAMAGE_REDUCTION -> flatReduce += affix.value();
+                        default -> { }
+                    }
+                }
+            }
+        }
+        return new CombatAttributes.Defender(
+                defense,
+                Math.max(0.0, critRes),
+                Math.max(0.0, critMultRes),
+                Math.max(0.0, dmgReduce),
+                Math.max(0.0, healBonus),
+                Math.max(0.0, dodge),
+                Math.max(0.0, flatReduce)
+        );
     }
 
     /** 按头盔的防御类型读取受击实体防御属性；未戴头盔或未配置时返回无属性。 */

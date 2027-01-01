@@ -45,6 +45,7 @@ public final class Saint implements AssaultBoss {
         ));
     }
     @Override public CombatTypes.Attack attackType(String difficulty) { return SaintDifficulty.attackType(difficulty); }
+    @Override public CombatAttributes.BossAttack bossAttack(String difficulty) { return SaintDifficulty.bossAttack(difficulty); }
     @Override public CombatAttributes.Defender combatAttributes(String difficulty) { return SaintDifficulty.combatAttributes(difficulty); }
     @Override public Set<String> bannedModels() { return Set.of(); }
     @Override public Set<Material> bannedMaterials() { return Set.of(); }

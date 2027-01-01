@@ -1,6 +1,7 @@
 package com.mlc.mlc.totalassault.battle;
 
 import com.mlc.mlc.Task;
+import com.mlc.mlc.combat.CombatAttributes;
 import com.mlc.mlc.combat.CombatTypes;
 import com.mlc.mlc.combat.DamageCalculator;
 import com.mlc.mlc.combat.EquipmentAttributes;
@@ -26,6 +27,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.Location;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.LivingEntity;
@@ -37,7 +39,9 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -79,8 +83,8 @@ public final class BattleManager implements Listener {
     private final NamespacedKey controlKey;
     private final EquipmentAttributes equipmentAttributes;
     private final AccessoryEffects accessoryEffects;
-    /** 记录伤害事件的暴击判定，供最终有效伤害触发眩晕使用。 */
-    private final Map<EntityDamageByEntityEvent, Boolean> criticalHits = new java.util.IdentityHashMap<>();
+    /** 记录伤害事件的暴击眩晕倍率，供最终有效伤害触发眩晕使用。 */
+    private final Map<EntityDamageByEntityEvent, Double> criticalHits = new java.util.IdentityHashMap<>();
     private final Map<UUID, Battle> battles = new HashMap<>();
     private final Map<UUID, MockSession> mockSessions = new HashMap<>();
     private final Set<UUID> internalTeleports = new java.util.HashSet<>();
@@ -149,6 +153,10 @@ public final class BattleManager implements Listener {
         this.equipmentAttributes = new EquipmentAttributes(plugin);
         this.accessoryEffects = new AccessoryEffects(plugin);
         Bukkit.getPluginManager().registerEvents(this, plugin);
+    }
+
+    public boolean isBattling(UUID playerId) {
+        return battles.containsKey(playerId);
     }
 
     public boolean hasMockSession(UUID playerId) {
@@ -332,8 +340,9 @@ public final class BattleManager implements Listener {
             return;
         }
         // 超过四分钟才击败 Boss 时，按超时保存剩余进度处理。
-        if (action.equals("通关") && System.nanoTime() - battle.startNanos() >= 240_000_000_000L) action = "保存";
-        if (battle.startNanos() == 0 && action.equals("保存")) {
+        if (action.equals("通关") && battle.startNanos() != 0
+                && System.nanoTime() - battle.startNanos() >= 240_000_000_000L) action = "保存";
+        if (battle.startNanos() == 0 && (action.equals("保存") || action.equals("通关"))) {
             logRollback(player, Level.INFO, "入场演出尚未结束，无法保存出战进度", null);
             action = "回退";
         }
@@ -884,14 +893,41 @@ public final class BattleManager implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
-        if (!returnToLobby.remove(id) && !player.getWorld().getName().startsWith("ta_")) return;
+        boolean pendingReturn = returnToLobby.remove(id);
+        boolean inArena = player.getWorld().getName().startsWith("ta_");
+        boolean hadControlItem = !battles.containsKey(id) && removeResidualControlItems(player);
+        if (!pendingReturn && !inArena && !hadControlItem) return;
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (!player.isOnline()) {
-                returnToLobby.add(id);
+                if (pendingReturn || inArena || hadControlItem) returnToLobby.add(id);
                 return;
             }
-            if (!battles.containsKey(id) && player.getWorld().getName().startsWith("ta_")) returnToLobby(player);
+            if (battles.containsKey(id)) return;
+            if ((inArena || hadControlItem)
+                    && (player.getGameMode() == GameMode.ADVENTURE || player.getGameMode() == GameMode.SPECTATOR)) {
+                player.setGameMode(GameMode.SURVIVAL);
+            }
+            if (player.getWorld().getName().startsWith("ta_") || hadControlItem) returnToLobby(player);
         });
+    }
+
+    /** 清理异常崩溃后残留在玩家背包或光标上的总力战操作时钟。 */
+    private boolean removeResidualControlItems(Player player) {
+        boolean removed = false;
+        var inventory = player.getInventory();
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            ItemStack item = inventory.getItem(slot);
+            if (isControl(item)) {
+                inventory.setItem(slot, null);
+                removed = true;
+            }
+        }
+        ItemStack cursor = player.getItemOnCursor();
+        if (isControl(cursor)) {
+            player.setItemOnCursor(null);
+            removed = true;
+        }
+        return removed;
     }
     @EventHandler(priority = EventPriority.HIGH)
     public void onDeath(PlayerDeathEvent event) {
@@ -902,6 +938,27 @@ public final class BattleManager implements Listener {
         event.getDrops().clear();
         finish(event.getEntity(), "保存", false);
     }
+    /** 总力战期间关闭原版弓/弩满蓄力箭矢暴击，统一由总力战战斗属性系统结算暴击。 */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onProjectileLaunch(ProjectileLaunchEvent event) {
+        if (event.getEntity() instanceof AbstractArrow arrow
+                && arrow.getShooter() instanceof Player shooter
+                && battles.containsKey(shooter.getUniqueId())) {
+            arrow.setCritical(false);
+        }
+    }
+
+    /** 总力战期间按防具「受治疗强化」词条提升玩家的生命回复量。 */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPlayerHeal(EntityRegainHealthEvent event) {
+        if (!(event.getEntity() instanceof Player player) || !battles.containsKey(player.getUniqueId())) return;
+        if (event.getAmount() <= 0) return;
+        double bonus = equipmentAttributes.readDefenseAttributes(player).healingBonus();
+        if (bonus > 0) {
+            event.setAmount(event.getAmount() * (1.0 + bonus));
+        }
+    }
+
     /** 为本场玩家（含远程投射物）与 Boss 的攻击计算总力战倍率。 */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCombatDamage(EntityDamageByEntityEvent event) {
@@ -911,12 +968,23 @@ public final class BattleManager implements Listener {
             if (battle == null || !battle.boss().isCombatTarget(event.getEntity().getUniqueId())) return;
             AssaultBoss definition = bosses.find(battle.battleActivity().bossId()).orElse(null);
             if (definition == null || event.getDamage() <= 0) return;
+            // 抵消原版近战跳劈 1.5x 暴击倍率，仅保留总力战洗练与饰品暴击结算。
+            double baseDamage = event.getDamager() instanceof Player && event.isCritical()
+                    ? event.getDamage() / 1.5
+                    : event.getDamage();
             var attackerAttrs = accessoryEffects.applyOffHand(equipmentAttributes.read(event.getDamager()),
                     attacker.getInventory().getItemInOffHand());
             var defenderAttrs = definition.combatAttributes(battle.difficulty());
-            var result = DamageCalculator.playerAttack(event.getDamage(), attackerAttrs, defenderAttrs);
-            event.setDamage(result.damage());
-            criticalHits.put(event, result.critical());
+            var result = DamageCalculator.playerAttack(baseDamage, attackerAttrs, defenderAttrs);
+            if (result.dodged()) {
+                event.setDamage(0.0);
+                attacker.sendActionBar(TaText.line("<#aab8b0>Boss 闪避了你的攻击！"));
+            } else {
+                event.setDamage(result.damage());
+                if (result.critical()) {
+                    criticalHits.put(event, 1.0 + attackerAttrs.stunEfficiency());
+                }
+            }
             DamageIndicatorService indicator = Task.damageIndicator();
             if (indicator != null) {
                 indicator.recordCombatHit(event, attackerAttrs.type(), defenderAttrs.type(), result.critical());
@@ -925,14 +993,24 @@ public final class BattleManager implements Listener {
             Battle battle = battles.get(player.getUniqueId());
             if (battle != null && battle.boss().entityId().equals(event.getDamager().getUniqueId()) && event.getDamage() > 0) {
                 AssaultBoss definition = bosses.find(battle.battleActivity().bossId()).orElse(null);
-                CombatTypes.Attack bossAttack = definition == null
-                        ? CombatTypes.Attack.NONE
-                        : definition.attackType(battle.difficulty());
-                CombatTypes.Defense playerDefense = equipmentAttributes.readDefense(player);
-                event.setDamage(DamageCalculator.bossAttack(event.getDamage(), bossAttack, playerDefense));
+                CombatAttributes.BossAttack bossAttack = definition == null
+                        ? CombatAttributes.BossAttack.DEFAULT
+                        : definition.bossAttack(battle.difficulty());
+                CombatAttributes.Defender playerDefense = equipmentAttributes.readDefenseAttributes(player);
+                var result = DamageCalculator.bossAttack(event.getDamage(), bossAttack, playerDefense);
+                if (result.dodged()) {
+                    event.setCancelled(true);
+                    player.sendActionBar(TaText.line("<#b8ffde>✦ 闪避了 Boss 的攻击！"));
+                    return;
+                }
+                if (result.damage() <= 0.0) {
+                    event.setCancelled(true);
+                    return;
+                }
+                event.setDamage(result.damage());
                 DamageIndicatorService indicator = Task.damageIndicator();
                 if (indicator != null) {
-                    indicator.recordCombatHit(event, bossAttack, playerDefense, false);
+                    indicator.recordCombatHit(event, bossAttack.type(), playerDefense.type(), result.critical());
                 }
             }
         }
@@ -941,11 +1019,13 @@ public final class BattleManager implements Listener {
     /** 仅在伤害最终有效且触发战斗系统暴击时累计眩晕。 */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onCritical(EntityDamageByEntityEvent event) {
-        Boolean critical = criticalHits.remove(event);
+        Double stunMultiplier = criticalHits.remove(event);
         Player player = attackingPlayer(event.getDamager());
-        if (event.isCancelled() || !Boolean.TRUE.equals(critical) || player == null || event.getFinalDamage() <= 0) return;
+        if (event.isCancelled() || stunMultiplier == null || player == null || event.getFinalDamage() <= 0) return;
         Battle battle = battles.get(player.getUniqueId());
-        if (battle != null && battle.boss().entityId().equals(event.getEntity().getUniqueId())) battle.boss().onCritical();
+        if (battle != null && battle.boss().entityId().equals(event.getEntity().getUniqueId())) {
+            battle.boss().onCritical(stunMultiplier);
+        }
     }
 
     static Player attackingPlayer(Entity damager) {

@@ -85,15 +85,17 @@ public final class EquipmentCheck {
 
         ItemMeta meta = item.getItemMeta();
         String key;
+        boolean alreadyUsed = false;
         if (auxiliary) {
             key = auxiliaryIdentity(item, meta);
         } else {
             // 没有模型的装备只按物品标记判断；随机键只用于保存快照，不按材质限制其他装备。
             key = original.startsWith("MODEL:") ? original : "MATERIAL:gear:" + UUID.randomUUID();
             String previous = meta.getPersistentDataContainer().get(attemptKey, PersistentDataType.STRING);
-            if (previous != null && savedAttempts.contains(previous)) errors.add(label + "的物品已在本次挑战中使用过。");
+            if (previous != null && savedAttempts.contains(previous)) alreadyUsed = true;
         }
-        if (used.contains(key)) errors.add(label + "的物品已在本次挑战中使用过。");
+        if (used.contains(key)) alreadyUsed = true;
+        if (alreadyUsed) errors.add(label + "的物品已在本次挑战中使用过。");
         int separator = key.indexOf(':');
         items.add(new TotalAssaultStorage.AttemptItem(slot, key.substring(0, separator), key.substring(separator + 1), item.serializeAsBytes()));
     }

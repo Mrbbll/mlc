@@ -11,6 +11,7 @@ import com.mlc.mlc.mlcmain.fish.FishBait;
 import com.mlc.mlc.mlcmain.fish.FishItemFactory;
 import com.mlc.mlc.mlcmain.fish.FishTreasureConfig;
 import com.mlc.mlc.mlcmain.items.itemfunc.magnet.ItemMagnetManager;
+import com.mlc.mlc.totalassault.reforge.ReforgeData;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -64,6 +65,7 @@ public class Mlcitems {
     public static ItemStack fishBaitHeatproof;
     public static ItemStack netheriteFishingRod;
     public static ItemStack netheriteShield;
+    public static ItemStack taReforgeStone;
     public static ItemStack fishTreasureChest;
     public static Map<Integer,ItemStack> itemsmap;
 
@@ -379,6 +381,23 @@ public class Mlcitems {
         itemsmap.put(33,fishBaitHeatproof);
         itemsmap.put(34,netheriteFishingRod);
         itemsmap.put(35,netheriteShield);
+
+        taReforgeStone = createReforgeStone();
+        itemsmap.put(36, taReforgeStone);
+    }
+
+    private static ItemStack createReforgeStone() {
+        ItemStack stone = ItemStack.of(Material.AMETHYST_SHARD);
+        ItemMeta meta = stone.getItemMeta();
+        meta.itemName(miniMessage.deserialize("<#ff9f43>熔岩洗练石"));
+        meta.lore(List.of(
+                miniMessage.deserialize("<!i><#aab8b0>在下方放有岩浆块的铁砧（熔岩锻砧）中使用"),
+                miniMessage.deserialize("<!i><#aab8b0>为武器或防具重塑总力战词条"),
+                miniMessage.deserialize("<!i><#71877a>重复洗练会覆盖旧词条，保留属性核心与附魔")
+        ));
+        meta.getPersistentDataContainer().set(ReforgeData.stoneKey(instance), PersistentDataType.BYTE, (byte) 1);
+        stone.setItemMeta(meta);
+        return stone;
     }
 
     private static ItemStack createAttributeCore(String coreId, String displayName, String modelKey,

@@ -1,5 +1,6 @@
 package com.mlc.mlc.mlcmain.web.source;
 
+import com.mlc.mlc.totalassault.Totalassault;
 import com.mlc.mlc.totalassault.data.Datamanager;
 import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
 import com.mlc.mlc.totalassault.data.difficulties;
@@ -72,7 +73,8 @@ public final class TotalAssaultSource {
     }
 
     private Leaderboard convert(List<TotalAssaultStorage.ActivitySummary> registeredActivities, List<TotalAssaultStorage.HistoryScore> scores) {
-        var current = Datamanager.readActivityConfig(plugin);
+        var current = Totalassault.currentActivity();
+        if (current == null) current = Datamanager.readActivityConfig(plugin);
         Map<String, Activity> activities = new LinkedHashMap<>();
         activities.put(current.id(), new Activity(current.id(), current.name(), current.bossId()));
         for (var activity : registeredActivities) {

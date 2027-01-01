@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Set;
 import static com.mlc.mlc.totalassault.boss.wyvern.WyvernDifficulty.Skill.*;
 
-record WyvernDifficulty(double health, double damage, int recovery, double resistance, Set<Skill> skills) {
+record WyvernDifficulty(double health, double damage, int recovery, double resistance,
+                        double critChance, double critMultiplier, double dodgeChance, double flatDamageReduction,
+                        Set<Skill> skills) {
     static final String INTRO_TITLE = Wyvern.NAME;
     static final String INTRO_SUBTITLE = "<#98eaff>—— 极光之上的守望者 ——";
     static final String INTRO_DIALOGUE = "<#c4f6ff>「风停之时，万物封冻。」";
@@ -23,13 +25,13 @@ record WyvernDifficulty(double health, double damage, int recovery, double resis
 
     static WyvernDifficulty of(String id) {
         return switch (id) {
-            case "normal" -> new WyvernDifficulty(40, 2, 48, 0, Set.of(CRYSTAL, DIVE, BREATH, ULTIMATE));
-            case "hard" -> new WyvernDifficulty(100, 5, 44, 0, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, ULTIMATE));
-            case "hardcore" -> new WyvernDifficulty(300, 10, 40, 0, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, ULTIMATE));
-            case "ex" -> new WyvernDifficulty(500, 20, 38, 0, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, WINTER, ULTIMATE));
-            case "ins" -> new WyvernDifficulty(1500, 40, 36, .1, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, WINTER, ULTIMATE));
-            case "tm" -> new WyvernDifficulty(4000, 55, 34, .18, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, WINTER, ULTIMATE));
-            case "lu" -> new WyvernDifficulty(8000, 75, 32, .25, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, WINTER, ULTIMATE));
+            case "normal" -> new WyvernDifficulty(40, 1, 48, 0, 0.0, 1.5, 0.0, 0.0, Set.of(CRYSTAL, DIVE, BREATH, ULTIMATE));
+            case "hard" -> new WyvernDifficulty(100, 2.5, 44, 0, 0.0, 1.5, 0.0, 0.0, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, ULTIMATE));
+            case "hardcore" -> new WyvernDifficulty(300, 5, 40, 0, 0.05, 1.5, 0.05, 0.0, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, ULTIMATE));
+            case "ex" -> new WyvernDifficulty(500, 10, 38, 0, 0.20, 2.0, 0.10, 0.5, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, WINTER, ULTIMATE));
+            case "ins" -> new WyvernDifficulty(1500, 20, 36, .1, 0.30, 4.0, 0.15, 1.5, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, WINTER, ULTIMATE));
+            case "tm" -> new WyvernDifficulty(4000, 27.5, 34, .18, 0.40, 6.0, 0.20, 2.5, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, WINTER, ULTIMATE));
+            case "lu" -> new WyvernDifficulty(8000, 37.5, 32, .25, 0.50, 8.0, 0.30, 4.0, Set.of(CRYSTAL, DIVE, BREATH, WING, SKIM, HAIL, SWEEP, WINTER, ULTIMATE));
             default -> throw new IllegalArgumentException("未知飞龙难度：" + id);
         };
     }
@@ -38,8 +40,12 @@ record WyvernDifficulty(double health, double damage, int recovery, double resis
         return resistance > 0 ? CombatTypes.Attack.MYSTIC : CombatTypes.Attack.NONE;
     }
 
+    CombatAttributes.BossAttack bossAttack() {
+        return new CombatAttributes.BossAttack(attackType(), critChance, critMultiplier);
+    }
+
     CombatAttributes.Defender combatAttributes() {
-        return new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, resistance);
+        return new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, resistance, 0, 0, 0, dodgeChance, flatDamageReduction);
     }
 
     enum Skill {

@@ -87,6 +87,8 @@ public final class RuinsWeaver implements AssaultBoss {
 
     @Override public CombatTypes.Attack attackType(String difficulty) { return WeaverDifficulty.of(difficulty).attackType(); }
 
+    @Override public CombatAttributes.BossAttack bossAttack(String difficulty) { return WeaverDifficulty.of(difficulty).bossAttack(); }
+
     @Override public CombatAttributes.Defender combatAttributes(String difficulty) {
         return WeaverDifficulty.of(difficulty).combatAttributes();
     }

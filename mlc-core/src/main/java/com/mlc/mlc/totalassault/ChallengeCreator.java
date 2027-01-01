@@ -170,6 +170,11 @@ public final class ChallengeCreator implements Listener {
             fail(playerId, worldName, "玩家已经离线，取消挑战准备。", null);
             return;
         }
+        Filereader.ActivityConfig current = activitySupplier.get();
+        if (current == null || !current.id().equals(activity.id())) {
+            fail(playerId, worldName, "活动配置已变更，取消挑战准备，没有消耗挑战票。", null);
+            return;
+        }
         try {
             AssaultBoss boss = bosses.find(activity.bossId())
                     .orElseThrow(() -> new IllegalStateException("本期 Boss 尚未注册：" + activity.bossId()));
@@ -190,6 +195,11 @@ public final class ChallengeCreator implements Listener {
         if (closed || !plugin.isEnabled()) return;
         if (disconnected.contains(playerId) || player == null || !player.isOnline()) {
             failMock(playerId, worldName, "玩家已经离线，取消模拟战准备。", null);
+            return;
+        }
+        Filereader.ActivityConfig current = activitySupplier.get();
+        if (current == null || !current.id().equals(activity.id())) {
+            failMock(playerId, worldName, "活动配置已变更，取消模拟战准备。", null);
             return;
         }
         preparing.remove(playerId);

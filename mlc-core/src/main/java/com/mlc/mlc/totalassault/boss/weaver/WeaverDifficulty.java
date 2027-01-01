@@ -10,8 +10,9 @@ import java.util.Set;
 import static com.mlc.mlc.totalassault.boss.weaver.WeaverDifficulty.Skill.*;
 
 /** 数值为属性克制结算前的伤害，时间以服务器刻计。 */
-record WeaverDifficulty(double health, double damage, int recovery, double resistance, int broodSize,
-                        Set<Skill> skills) {
+record WeaverDifficulty(double health, double damage, int recovery, double resistance,
+                        double critChance, double critMultiplier, double dodgeChance, double flatDamageReduction,
+                        int broodSize, Set<Skill> skills) {
     static final String INTRO_TITLE = RuinsWeaver.NAME;
     public static final String INTRO_SUBTITLE = "<#8eb87a>—— 丛林遗迹的织网者 ——";
     public static final String INTRO_DIALOGUE = "<#d9e8d0>「……踏入……禁地者……」";
@@ -36,19 +37,19 @@ record WeaverDifficulty(double health, double damage, int recovery, double resis
 
     static WeaverDifficulty of(String id) {
         return switch (id) {
-            case "normal" -> new WeaverDifficulty(40, 2, 48, 0, 2,
+            case "normal" -> new WeaverDifficulty(40, 1, 48, 0, 0.0, 1.5, 0.0, 0.0, 2,
                     Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE));
-            case "hard" -> new WeaverDifficulty(100, 5, 44, 0, 2,
+            case "hard" -> new WeaverDifficulty(100, 2.5, 44, 0, 0.0, 1.5, 0.0, 0.0, 2,
                     Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH));
-            case "hardcore" -> new WeaverDifficulty(300, 10, 40, 0, 2,
+            case "hardcore" -> new WeaverDifficulty(300, 5, 40, 0, 0.05, 1.5, 0.05, 0.5, 2,
                     Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL));
-            case "ex" -> new WeaverDifficulty(500, 20, 36, 0, 3,
+            case "ex" -> new WeaverDifficulty(1000, 10, 36, 0, 0.20, 2.0, 0.10, 1.0, 3,
                     Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL, STAB, BURROW));
-            case "ins" -> new WeaverDifficulty(1500, 40, 36, .10, 3,
+            case "ins" -> new WeaverDifficulty(5000, 20, 36, .10, 0.30, 3.0, 0.15, 2.0, 3,
                     Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL, STAB, BURROW, BLOOM, WALL));
-            case "tm" -> new WeaverDifficulty(4000, 55, 32, .18, 4,
+            case "tm" -> new WeaverDifficulty(10000, 30, 32, .18, 0.50, 5.0, 0.20, 3.5, 4,
                     Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL, STAB, BURROW, BLOOM, WALL, RAGE));
-            case "lu" -> new WeaverDifficulty(8000, 75, 28, .25, 4,
+            case "lu" -> new WeaverDifficulty(30000, 40, 28, .25, 0.90, 10.0, 0.20, 5.0, 4,
                     Set.of(BITE, SILK, SLAM, AWAKEN, ULTIMATE, DASH, SUMMON, PULL, STAB, BURROW, BLOOM, WALL, RAGE));
             default -> throw new IllegalArgumentException("未知蛛王难度：" + id);
         };
@@ -58,8 +59,12 @@ record WeaverDifficulty(double health, double damage, int recovery, double resis
         return resistance > 0 ? CombatTypes.Attack.PIERCING : CombatTypes.Attack.NONE;
     }
 
+    CombatAttributes.BossAttack bossAttack() {
+        return new CombatAttributes.BossAttack(attackType(), critChance, critMultiplier);
+    }
+
     CombatAttributes.Defender combatAttributes() {
-        return new CombatAttributes.Defender(CombatTypes.Defense.HEAVY, resistance);
+        return new CombatAttributes.Defender(CombatTypes.Defense.HEAVY, resistance, 0, 0, 0, dodgeChance, flatDamageReduction);
     }
 
     double youngHealth() { return Math.max(2, health * .025); }

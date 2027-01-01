@@ -28,9 +28,13 @@ enum AccessoryType {
     CombatAttributes.Attacker apply(CombatAttributes.Attacker source, double bonus) {
         return switch (this) {
             case CRITICAL_CHANCE -> new CombatAttributes.Attacker(source.type(),
-                    Math.min(1, source.criticalChance() + bonus), source.criticalDamage());
-            case CRITICAL_DAMAGE -> new CombatAttributes.Attacker(source.type(), source.criticalChance(),
-                    source.criticalDamage() + bonus);
+                    source.criticalChance() + bonus, source.criticalDamage(),
+                    source.flatDamage(), source.flatCritDamage(), source.attackBonus(),
+                    source.stability(), source.stunEfficiency(), source.dodgeResistance());
+            case CRITICAL_DAMAGE -> new CombatAttributes.Attacker(source.type(),
+                    source.criticalChance(), source.criticalDamage() + bonus,
+                    source.flatDamage(), source.flatCritDamage(), source.attackBonus(),
+                    source.stability(), source.stunEfficiency(), source.dodgeResistance());
         };
     }
 }

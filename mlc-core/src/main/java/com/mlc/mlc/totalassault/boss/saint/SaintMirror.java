@@ -179,6 +179,10 @@ final class SaintMirror {
         if (hit) player.damage(settings.damage(), boss);
     }
 
+    java.util.UUID entityId() {
+        return entity.getUniqueId();
+    }
+
     void close() {
         warning.clear();
         try {

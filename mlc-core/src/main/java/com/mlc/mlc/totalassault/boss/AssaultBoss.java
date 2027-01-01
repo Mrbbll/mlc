@@ -30,6 +30,10 @@ public interface AssaultBoss {
     default Optional<IntroConfig> intro() { return Optional.empty(); }
     /** 未设置时为无属性攻击。 */
     default CombatTypes.Attack attackType(String difficulty) { return CombatTypes.Attack.NONE; }
+    /** Boss 攻击属性、暴击率与暴击倍率；默认不暴击。 */
+    default CombatAttributes.BossAttack bossAttack(String difficulty) {
+        return new CombatAttributes.BossAttack(attackType(difficulty), 0, 1.0);
+    }
     /** 未设置时不参与属性克制，也没有暴击抗性。 */
     default CombatAttributes.Defender combatAttributes(String difficulty) { return CombatAttributes.Defender.DEFAULT; }
     BossAttributes attributes(String difficulty);

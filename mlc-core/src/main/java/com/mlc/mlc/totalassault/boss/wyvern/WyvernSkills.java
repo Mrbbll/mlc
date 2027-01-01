@@ -122,8 +122,12 @@ final class WyvernSkills implements BossHandle, Listener {
     }
 
     @Override public void onCritical() {
+        onCritical(1.0);
+    }
+
+    @Override public void onCritical(double stunMultiplier) {
         if (removed || task == null || stunned > 0) return;
-        stun = Math.min(100, stun + WyvernDifficulty.STUN_PER_CRITICAL);
+        stun = Math.min(100, stun + WyvernDifficulty.STUN_PER_CRITICAL * Math.max(0.0, stunMultiplier));
         // 受击只占用空闲时间，不能盖掉施法、迫降或暴击眩晕。
         if (stun < 100 && phase == Phase.AIR && skill == null && idleAfter == 0) {
             flight.stagger();

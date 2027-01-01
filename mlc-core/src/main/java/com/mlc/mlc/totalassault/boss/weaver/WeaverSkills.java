@@ -157,8 +157,14 @@ final class WeaverSkills implements BossHandle, Listener {
     }
 
     @Override public void onCritical() {
+        onCritical(1.0);
+    }
+
+    @Override public void onCritical(double stunMultiplier) {
         // BattleManager 只转发实际造成伤害的暴击。
-        if (!removed && task != null && stunned == 0) stun = Math.min(100, stun + WeaverDifficulty.STUN_PER_CRITICAL);
+        if (!removed && task != null && stunned == 0) {
+            stun = Math.min(100, stun + WeaverDifficulty.STUN_PER_CRITICAL * Math.max(0.0, stunMultiplier));
+        }
     }
 
     private void retainChunk(Location at) {

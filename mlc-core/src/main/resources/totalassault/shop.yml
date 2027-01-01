@@ -74,3 +74,9 @@ items:
     cost: 50
     limit-type: "ACTIVITY"
     limit: 5
+
+  reforge_stone:
+    item: "mlc:36 1"
+    cost: 25
+    limit-type: "UNLIMITED"
+    limit: 0

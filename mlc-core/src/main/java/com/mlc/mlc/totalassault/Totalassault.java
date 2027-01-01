@@ -5,6 +5,7 @@ import com.mlc.mlc.totalassault.data.Datamanager;
 import com.mlc.mlc.totalassault.data.Filereader;
 import com.mlc.mlc.totalassault.data.TotalAssaultStorage;
 import com.mlc.mlc.totalassault.menu.tamenu;
+import com.mlc.mlc.totalassault.reforge.ReforgeMenu;
 import com.mlc.mlc.totalassault.reward.RewardService;
 import com.mlc.mlc.totalassault.shop.TaShopMenu;
 import com.mlc.mlc.totalassault.world.Worldmanager;
@@ -28,6 +29,7 @@ public final class Totalassault {
     private static BattleManager battleManager;
     private static RewardService rewardService;
     private static TaShopMenu shopMenu;
+    private static ReforgeMenu reforgeMenu;
 
     private Totalassault() {}
 
@@ -55,6 +57,7 @@ public final class Totalassault {
                 plugin.getLogger().info("[总力战] 启动时已补发 " + recoveredRewards + " 笔待投递奖励。");
             }
             battleManager = new BattleManager(plugin, Totalassault::currentActivity, bosses, rewardService);
+            reforgeMenu = new ReforgeMenu(plugin, battleManager);
             challengeCreator = new ChallengeCreator(plugin, Totalassault::currentActivity, bosses, battleManager);
             tamenu.init(plugin, Totalassault::currentActivity, challengeCreator, battleManager, rewardService, shopMenu);
             // Paper 插件需要通过接口注册命令，不能从插件描述文件中获取命令。
@@ -71,6 +74,7 @@ public final class Totalassault {
                 }
             }, 20L, 20L);
         } catch (SQLException | RuntimeException e) {
+            if (reforgeMenu != null) { reforgeMenu.shutdown(); reforgeMenu = null; }
             if (shopMenu != null) { shopMenu.shutdown(); shopMenu = null; }
             rewardService = null;
             currentActivity = null;
@@ -154,6 +158,10 @@ public final class Totalassault {
         if (expirationTask != null) {
             expirationTask.cancel();
             expirationTask = null;
+        }
+        if (reforgeMenu != null) {
+            reforgeMenu.shutdown();
+            reforgeMenu = null;
         }
         if (shopMenu != null) {
             shopMenu.shutdown();

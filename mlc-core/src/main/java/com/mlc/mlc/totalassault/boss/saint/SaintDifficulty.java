@@ -65,16 +65,30 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
         };
     }
 
-    /** 按难度设置防御类型与暴击抗性；概率使用零至一的小数。 */
+    /** 按难度设置攻击类型、暴击率与暴击倍率。 */
+    public static CombatAttributes.BossAttack bossAttack(String difficulty) {
+        CombatTypes.Attack type = attackType(difficulty);
+        return switch (difficulty) {
+            case "normal", "hard" -> new CombatAttributes.BossAttack(type, 0.0, 1.5);
+            case "hardcore" -> new CombatAttributes.BossAttack(type, 0.05, 1.5);
+            case "ex" -> new CombatAttributes.BossAttack(type, 0.10, 1.5);
+            case "ins" -> new CombatAttributes.BossAttack(type, 0.20, 2.0);
+            case "tm" -> new CombatAttributes.BossAttack(type, 0.40, 2.0);
+            case "lu" -> new CombatAttributes.BossAttack(type, 0.80, 2.0);
+            default -> throw new IllegalArgumentException("未知圣徒难度：" + difficulty);
+        };
+    }
+
+    /** 按难度设置防御类型、暴击抗性、闪避率与基础减伤；概率使用零至一的小数。 */
     public static CombatAttributes.Defender combatAttributes(String difficulty) {
         return switch (difficulty) {
-            case "normal" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
-            case "hard" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
-            case "hardcore" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
-            case "ex" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0);
-            case "ins" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0.10);
-            case "tm" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0.18);
-            case "lu" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0.25);
+            case "normal" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0, 0, 0, 0, 0.10, 0.0);
+            case "hard" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0, 0, 0, 0, 0.20, 0.0);
+            case "hardcore" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0, 0, 0, 0, 0.30, 0.0);
+            case "ex" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0, 0, 0, 0, 0.40, 0.5);
+            case "ins" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0.10, 0, 0, 0, 0.60, 1.0);
+            case "tm" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0.18, 0, 0, 0, 0.70, 2.0);
+            case "lu" -> new CombatAttributes.Defender(CombatTypes.Defense.SPECIAL, 0.25, 0, 0, 0, 0.80, 3.0);
             default -> throw new IllegalArgumentException("未知圣徒难度：" + difficulty);
         };
     }
@@ -177,78 +191,78 @@ public record SaintDifficulty(double health, Map<Skill, SkillSettings> skills) {
     public static SaintDifficulty of(String id) {
         return switch (id) {
             case "normal" -> new SaintDifficulty(40, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(2, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(3, 3, 180, 30, 12, 1, 0, 60, 0, 0, 0.8, 80, 4)), // 落雷 + 持续伤害区
-                    Map.entry(Skill.MOVE, new ProjectileSkill(4, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(9, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(1, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(1.5, 3, 180, 30, 12, 1, 0, 60, 0, 0, 0.4, 80, 4)), // 落雷 + 持续伤害区
+                    Map.entry(Skill.MOVE, new ProjectileSkill(2, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(4.5, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "hard" -> new SaintDifficulty(100, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(5, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(6, 3, 180, 30, 12, 1, 0, 60, 0, 0, 1.2, 80, 4)), // 落雷 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(7, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(10, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(20, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(2.5, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(3, 3, 180, 30, 12, 1, 0, 60, 0, 0, 0.6, 80, 4)), // 落雷 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(3.5, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(5, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(10, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "hardcore" -> new SaintDifficulty(300, Map.ofEntries(
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(5, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(7.5, 3, 180, 30, 12, 1, 0, 60, 0, 0, 0.8, 100, 4)), // 落雷 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(10, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(5, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
+                    Map.entry(Skill.STAR_RING, new RiteSkill(5.75, SaintLightShow.DURATION, 18)), // 星环爆破
+                    Map.entry(Skill.CROSS_BURST, new RiteSkill(7.25, 40, 18)), // 神罚十字
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(24, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
+            case "ex" -> new SaintDifficulty(500, Map.ofEntries(
                     Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(10, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(15, 3, 180, 30, 12, 1, 0, 60, 0, 0, 1.6, 100, 4)), // 落雷 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(20, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(12.5, 3, 180, 30, 12, 1, 0, 60, 0, 0, 1.2, 100, 4)), // 落雷 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(15, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
                     Map.entry(Skill.MOVE, new ProjectileSkill(10, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(9.6, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
                     Map.entry(Skill.STAR_RING, new RiteSkill(11.5, SaintLightShow.DURATION, 18)), // 星环爆破
                     Map.entry(Skill.CROSS_BURST, new RiteSkill(14.5, 40, 18)), // 神罚十字
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(48, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
-            case "ex" -> new SaintDifficulty(500, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(20, 3, 180, 20, 8, 5, 12, 60)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(25, 3, 180, 30, 12, 1, 0, 60, 0, 0, 2.4, 100, 4)), // 落雷 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(30, 12, 45, 40, 16, 1, 0, 60)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(20, 18, 0.30, 10, 40, 1, 0.75, 0.5, 60)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(19.2, 20, 0.45, 5, 80, 2.5, 0.75, 0.5, 60)), // 头顶弹幕
-                    Map.entry(Skill.STAR_RING, new RiteSkill(23, SaintLightShow.DURATION, 18)), // 星环爆破
-                    Map.entry(Skill.CROSS_BURST, new RiteSkill(29, 40, 18)), // 神罚十字
                     Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 18)), // 圣痕觉醒
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(78, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(39, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "ins" -> new SaintDifficulty(1500, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(40, 3, 180, 20, 8, 5, 12, 62)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(88, 3, 180, 30, 12, 1, 0, 62, 60, 0, 4.2, 120, 4)), // 落雷：迟缓 60 刻，一级 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(82, 12, 45, 40, 16, 1, 0, 62, 60, 0)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(42, 18, 0.32, 10, 40, 1, 0.75, 0.5, 62, 140)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(34, 20, 0.48, 5, 80, 2.5, 0.75, 0.5, 62)), // 头顶弹幕
-                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(32, 120, 24)), // 神圣囚笼
-                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(60, 56, 120, 50, 24)), // 镜像分身
-                    Map.entry(Skill.STAR_RING, new RiteSkill(46, SaintLightShow.DURATION, 24)), // 星环爆破
-                    Map.entry(Skill.CROSS_BURST, new RiteSkill(58, 40, 24)), // 神罚十字
-                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(60, 48, 24)), // 万象牵引
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(20, 3, 180, 20, 8, 5, 12, 62)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(44, 3, 180, 30, 12, 1, 0, 62, 60, 0, 2.1, 120, 4)), // 落雷：迟缓 60 刻，一级 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(41, 12, 45, 40, 16, 1, 0, 62, 60, 0)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(21, 18, 0.32, 10, 40, 1, 0.75, 0.5, 62, 140)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(17, 20, 0.48, 5, 80, 2.5, 0.75, 0.5, 62)), // 头顶弹幕
+                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(16, 120, 24)), // 神圣囚笼
+                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(60, 28, 120, 50, 24)), // 镜像分身
+                    Map.entry(Skill.STAR_RING, new RiteSkill(23, SaintLightShow.DURATION, 24)), // 星环爆破
+                    Map.entry(Skill.CROSS_BURST, new RiteSkill(29, 40, 24)), // 神罚十字
+                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(30, 48, 24)), // 万象牵引
                     Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 24)), // 圣痕觉醒
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(138, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(69, 20, 180, 60, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "tm" -> new SaintDifficulty(4000, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(45, 3, 180, 18, 7, 5, 11, 56)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(120, 3, 180, 28, 11, 1, 0, 56, 120, 1, 5.8, 120, 4)), // 落雷：迟缓 120 刻，二级 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(114, 12, 45, 36, 15, 1, 0, 56, 80, 0)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(58, 16, 0.34, 9, 40, 1, 0.75, 0.5, 56, 160)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(50, 18, 0.50, 5, 85, 2.5, 0.75, 0.5, 56)), // 头顶弹幕
-                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(36, 120, 24)), // 神圣囚笼
-                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(120, 63, 110, 50, 24)), // 镜像分身
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(22.5, 3, 180, 18, 7, 5, 11, 56)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(60, 3, 180, 28, 11, 1, 0, 56, 120, 1, 2.9, 120, 4)), // 落雷：迟缓 120 刻，二级 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(57, 12, 45, 36, 15, 1, 0, 56, 80, 0)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(29, 16, 0.34, 9, 40, 1, 0.75, 0.5, 56, 160)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(25, 18, 0.50, 5, 85, 2.5, 0.75, 0.5, 56)), // 头顶弹幕
+                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(18, 120, 24)), // 神圣囚笼
+                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(120, 31.5, 110, 50, 24)), // 镜像分身
                     Map.entry(Skill.SANCTUARY, new RiteSkill(0, 60, 24)), // 圣域庇护
-                    Map.entry(Skill.STAR_RING, new RiteSkill(51.75, SaintLightShow.DURATION, 24)), // 星环爆破
-                    Map.entry(Skill.BLINK, new RiteSkill(56.25, 24, 24)), // 瞬身降临
-                    Map.entry(Skill.CROSS_BURST, new RiteSkill(65.25, 40, 24)), // 神罚十字
-                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(67.5, 48, 24)), // 万象牵引
+                    Map.entry(Skill.STAR_RING, new RiteSkill(25.875, SaintLightShow.DURATION, 24)), // 星环爆破
+                    Map.entry(Skill.BLINK, new RiteSkill(28.125, 24, 24)), // 瞬身降临
+                    Map.entry(Skill.CROSS_BURST, new RiteSkill(32.625, 40, 24)), // 神罚十字
+                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(33.75, 48, 24)), // 万象牵引
                     Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 24)), // 圣痕觉醒
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(186, 20, 180, 56, 0, 1, 0, 0)))); // 大招，进度满时触发
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(93, 20, 180, 56, 0, 1, 0, 0)))); // 大招，进度满时触发
             case "lu" -> new SaintDifficulty(8000, Map.ofEntries(
-                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(50, 3.2, 180, 16, 6, 5, 10, 50)), // 普通攻击
-                    Map.entry(Skill.LIGHTNING, new AreaSkill(162, 3.2, 180, 26, 10, 1, 0, 50, 180, 1, 8.0, 140, 4)), // 落雷：迟缓 180 刻，二级 + 持续伤害区
-                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(156, 13, 48, 34, 14, 1, 0, 50, 100, 1)), // 冲击波
-                    Map.entry(Skill.MOVE, new ProjectileSkill(82, 15, 0.36, 8, 40, 1, 0.75, 0.5, 50, 180)), // 移动追踪弹
-                    Map.entry(Skill.BARRAGE, new ProjectileSkill(74, 16, 0.52, 4, 90, 2.5, 0.75, 0.5, 50)), // 头顶弹幕
-                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(40, 120, 24)), // 神圣囚笼
-                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(200, 70, 100, 50, 24)), // 镜像分身
+                    Map.entry(Skill.NORMAL_ATTACK, new AreaSkill(25, 3.2, 180, 16, 6, 5, 10, 50)), // 普通攻击
+                    Map.entry(Skill.LIGHTNING, new AreaSkill(81, 3.2, 180, 26, 10, 1, 0, 50, 180, 1, 4.0, 140, 4)), // 落雷：迟缓 180 刻，二级 + 持续伤害区
+                    Map.entry(Skill.SHOCKWAVE, new AreaSkill(78, 13, 48, 34, 14, 1, 0, 50, 100, 1)), // 冲击波
+                    Map.entry(Skill.MOVE, new ProjectileSkill(41, 15, 0.36, 8, 40, 1, 0.75, 0.5, 50, 180)), // 移动追踪弹
+                    Map.entry(Skill.BARRAGE, new ProjectileSkill(37, 16, 0.52, 4, 90, 2.5, 0.75, 0.5, 50)), // 头顶弹幕
+                    Map.entry(Skill.HOLY_PRISON, new RiteSkill(20, 120, 24)), // 神圣囚笼
+                    Map.entry(Skill.MIRROR_SPLIT, new MirrorSkill(200, 35, 100, 50, 24)), // 镜像分身
                     Map.entry(Skill.SANCTUARY, new RiteSkill(0, 60, 24)), // 圣域庇护
-                    Map.entry(Skill.STAR_RING, new RiteSkill(57.5, SaintLightShow.DURATION, 24)), // 星环爆破
-                    Map.entry(Skill.BLINK, new RiteSkill(62.5, 24, 24)), // 瞬身降临
-                    Map.entry(Skill.CROSS_BURST, new RiteSkill(72.5, 40, 24)), // 神罚十字
-                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(75, 48, 24)), // 万象牵引
+                    Map.entry(Skill.STAR_RING, new RiteSkill(28.75, SaintLightShow.DURATION, 24)), // 星环爆破
+                    Map.entry(Skill.BLINK, new RiteSkill(31.25, 24, 24)), // 瞬身降临
+                    Map.entry(Skill.CROSS_BURST, new RiteSkill(36.25, 40, 24)), // 神罚十字
+                    Map.entry(Skill.GRAVITY_PULL, new RiteSkill(37.5, 48, 24)), // 万象牵引
                     Map.entry(Skill.AWAKEN, new RiteSkill(0, 60, 24)), // 圣痕觉醒
                     Map.entry(Skill.LAST_PRAYER, new RiteSkill(0, 80, 24)), // 最后的祈祷
-                    Map.entry(Skill.ULTIMATE, new AreaSkill(240, 20, 180, 52, 0, 1, 0, 0)))); // 大招，进度满时触发
+                    Map.entry(Skill.ULTIMATE, new AreaSkill(120, 20, 180, 52, 0, 1, 0, 0)))); // 大招，进度满时触发
             default -> throw new IllegalArgumentException("未知圣徒难度：" + id);
         };
     }

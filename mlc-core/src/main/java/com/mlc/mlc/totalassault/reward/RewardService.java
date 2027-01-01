@@ -41,6 +41,7 @@ public final class RewardService {
     private final JavaPlugin plugin;
     private final Supplier<Filereader.ActivityConfig> activitySupplier;
     private volatile RewardConfig config;
+    private volatile String settledActivityId;
 
     public RewardService(JavaPlugin plugin, Supplier<Filereader.ActivityConfig> activitySupplier) {
         this.plugin = plugin;
@@ -54,6 +55,7 @@ public final class RewardService {
 
     public void reload() {
         this.config = RewardConfig.load(plugin);
+        this.settledActivityId = null;
     }
 
     public static String clearKey(String challengeId) {
@@ -170,10 +172,16 @@ public final class RewardService {
     /** 定时检查活动是否已结束；结束后自动完成一次排行结算，并补发未完成的奖励。 */
     public void tick(Instant now) throws SQLException {
         Filereader.ActivityConfig activity = activitySupplier.get();
+        if (activity == null || activity.id().equals(settledActivityId)) return;
         Instant end = activity.start().plusSeconds(ACTIVITY_DURATION_SECONDS);
-        if (!now.isBefore(end) && !Datamanager.isActivitySettled(activity.id())) {
+        if (!now.isBefore(end)) {
+            if (Datamanager.isActivitySettled(activity.id())) {
+                settledActivityId = activity.id();
+                return;
+            }
             SettlementResult result = settleRanking(false, now);
             if (result.executed()) {
+                settledActivityId = activity.id();
                 plugin.getLogger().info("[总力战] 自动排行结算完成：" + result.message());
             }
         }
@@ -191,6 +199,7 @@ public final class RewardService {
             return new SettlementResult(false, "当前活动尚未结束，无法结算排行奖励（如需强制结算请使用 /ta settle force）。", 0, 0, 0);
         }
         if (Datamanager.isActivitySettled(activity.id())) {
+            settledActivityId = activity.id();
             int retried = deliverPending(now);
             return new SettlementResult(false, "本期活动已完成过排行结算"
                     + (retried > 0 ? "，已补发 " + retried + " 笔待投递奖励。" : "。"), 0, 0, retried);
@@ -223,6 +232,7 @@ public final class RewardService {
         }
 
         Datamanager.markActivitySettled(activity.id(), total, now);
+        settledActivityId = activity.id();
         int delivered = deliverPending(now);
         String summary = "参与 " + total + " 人，入队 " + enqueued + " 笔排行奖励，已投递 " + delivered + " 笔。";
         return new SettlementResult(true, summary, total, enqueued, delivered);

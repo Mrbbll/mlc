@@ -211,10 +211,14 @@ public final class tamenu {
             lore.add("<#aab8b0>Boss：<#ffffff>" + escape(definition.displayName()));
             lore.add("<#aab8b0>最大血量：<#ffffff>" + definition.attributes(difficulty).health());
             var combat = definition.combatAttributes(difficulty);
-            lore.add("<#aab8b0>攻击类型：<#ffffff>" + escape(definition.attackType(difficulty).displayName()));
+            var bossAtk = definition.bossAttack(difficulty);
+            lore.add("<#aab8b0>攻击类型：<#ffffff>" + escape(bossAtk.type().displayName()));
             lore.add("<#aab8b0>防御类型：<#ffffff>" + escape(combat.type().displayName()));
-            lore.add("<#aab8b0>暴击抗性：<#ffffff>" + (combat.criticalResistance() * 100) + "%");
-            lore.add("<#aab8b0>伤害浮动：<#ffffff>±5%");
+            lore.add("<#aab8b0>Boss 暴击：<#ffffff>" + Math.round(bossAtk.criticalChance() * 100) + "% <#aab8b0>（倍率 <#ffffff>"
+                    + Math.round(bossAtk.criticalMultiplier() * 100) + "%<#aab8b0>）");
+            lore.add("<#aab8b0>暴击抗性：<#ffffff>" + Math.round(combat.criticalResistance() * 100) + "%　<#aab8b0>闪避率：<#ffffff>"
+                    + Math.round(combat.dodgeChance() * 100) + "%　<#aab8b0>基础减伤：<#ffffff>" + combat.flatDamageReduction());
+            lore.add("<#aab8b0>伤害浮动：<#ffffff>80%~105%（可由安定值提升）");
             List<AssaultBoss.SkillInfo> skills = definition.skillInfo(difficulty);
             if (!skills.isEmpty()) {
                 int page = Math.floorMod(requestedPage, skills.size());
@@ -312,8 +316,10 @@ public final class tamenu {
         if (tiers.isEmpty()) {
             lore.add("<#71877a>本期未配置排行奖励");
         } else {
+            int previousMaxRank = 0;
             for (RewardConfig.RankTier tier : tiers) {
-                String range = formatTierRange(tier);
+                String range = formatTierRange(tier, previousMaxRank);
+                if (tier.maxRank() > previousMaxRank) previousMaxRank = tier.maxRank();
                 String summary = tier.reward().isEmpty() ? "<#71877a>无奖励" : formatRewardSummary(tier.reward());
                 lore.add(tier.displayName() + " <#aab8b0>(" + range + ")：" + summary);
             }
@@ -321,8 +327,13 @@ public final class tamenu {
         return icon(Material.CHEST, "<#ffd166>排行奖励预览", lore.toArray(String[]::new));
     }
 
-    private static String formatTierRange(RewardConfig.RankTier tier) {
-        if (tier.maxRank() > 0) return "第 1~" + tier.maxRank() + " 名";
+    private static String formatTierRange(RewardConfig.RankTier tier, int previousMaxRank) {
+        if (tier.maxRank() > 0) {
+            int start = previousMaxRank + 1;
+            return start >= tier.maxRank()
+                    ? "第 " + tier.maxRank() + " 名"
+                    : "第 " + start + "~" + tier.maxRank() + " 名";
+        }
         if (tier.maxPercent() > 0.0) {
             String pct = tier.maxPercent() == Math.rint(tier.maxPercent())
                     ? String.valueOf((long) tier.maxPercent())

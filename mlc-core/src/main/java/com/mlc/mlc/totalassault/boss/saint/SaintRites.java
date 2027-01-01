@@ -89,6 +89,13 @@ final class SaintRites implements Listener {
     boolean shieldBroken() { return broken; }
     void interrupted() { tactics.interrupt(casting); }
 
+    boolean ownsMirror(java.util.UUID entityId) {
+        for (SaintMirror mirror : mirrors) {
+            if (mirror != null && mirror.entityId().equals(entityId)) return true;
+        }
+        return false;
+    }
+
     private Skill chooseRite() {
         double distance = horizontal(player.getLocation(),boss.getLocation());
         int high = Integer.MIN_VALUE;

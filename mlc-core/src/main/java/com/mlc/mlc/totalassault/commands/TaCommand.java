@@ -306,18 +306,16 @@ public final class TaCommand implements BasicCommand {
             return;
         }
 
-        UUID playerId;
-        try {
-            playerId = UUID.fromString(args[1]);
-        } catch (IllegalArgumentException exception) {
-            OfflinePlayer target = Bukkit.getOfflinePlayerIfCached(args[1]);
-            if (target == null) {
-                sender.sendMessage(TaText.line("<#ffb4a8>找不到该玩家，请使用已登录过的玩家名或 UUID。"));
-                return;
-            }
-            playerId = target.getUniqueId();
+        UUID playerId = resolvePlayerId(args[1]);
+        if (playerId == null) {
+            sender.sendMessage(TaText.line("<#ffb4a8>找不到该玩家，请使用已登录过的玩家名或 UUID。"));
+            return;
         }
         Filereader.ActivityConfig activity = Totalassault.currentActivity();
+        if (activity == null) {
+            sender.sendMessage(TaText.line("<#ffb4a8>当前没有加载总力战活动。"));
+            return;
+        }
         Instant now = Instant.now();
         if (now.isBefore(activity.start()) || !now.isBefore(activity.start().plusSeconds(ACTIVITY_DURATION_SECONDS))) {
             sender.sendMessage(TaText.line("<#ffb4a8>当前活动未开放，无法发放挑战票。"));

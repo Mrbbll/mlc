@@ -67,6 +67,8 @@ public final class Wyvern implements AssaultBoss {
 
     @Override public CombatTypes.Attack attackType(String difficulty) { return WyvernDifficulty.of(difficulty).attackType(); }
 
+    @Override public CombatAttributes.BossAttack bossAttack(String difficulty) { return WyvernDifficulty.of(difficulty).bossAttack(); }
+
     @Override public CombatAttributes.Defender combatAttributes(String difficulty) {
         return WyvernDifficulty.of(difficulty).combatAttributes();
     }

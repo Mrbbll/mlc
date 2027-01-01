@@ -187,6 +187,9 @@ final class SaintSkills implements BossHandle {
         this.difficulty = difficulty;
     }
     @Override public UUID entityId() { return entity.getUniqueId(); }
+    @Override public boolean isCombatTarget(UUID entityId) {
+        return entity.getUniqueId().equals(entityId) || (rites != null && rites.ownsMirror(entityId));
+    }
     @Override public double health() { return entity.getHealth(); }
     @Override public String saveStateJson() {
         return GSON.toJson(rites == null ? new Saint.Progress(ultimate, stun)
@@ -225,8 +228,13 @@ final class SaintSkills implements BossHandle {
 
     @Override
     public void onCritical() {
+        onCritical(1.0);
+    }
+
+    @Override
+    public void onCritical(double stunMultiplier) {
         if (task == null || waitingActivation || recovering || stunnedUntil > System.nanoTime() || pendingStun) return;
-        stun = Math.min(FULL, stun + SaintDifficulty.STUN_PER_CRITICAL);
+        stun = Math.min(FULL, stun + SaintDifficulty.STUN_PER_CRITICAL * Math.max(0.0, stunMultiplier));
         if (stun < FULL) return;
         stun = 0;
         if (current == 3) pendingStun = true;
